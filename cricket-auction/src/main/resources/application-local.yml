@@ -1,0 +1,28 @@
+# Local development on a laptop: IDE runs and docker compose.
+# Needs PostgreSQL (and MinIO) from docker compose:
+#   docker compose -f docker/docker-compose.yml up -d postgres minio
+# All values below are fixed, local-only and NOT secrets. Never reuse them in any shared environment.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cricket_auction}
+    username: ${DB_USERNAME:cricket}
+    password: ${DB_PASSWORD:cricket}
+
+app:
+  security:
+    jwt:
+      # Local-only signing key (Base64 of "local-only-dev-key-NOT-a-secret-0123456789").
+      secret: ${APP_JWT_SECRET:bG9jYWwtb25seS1kZXYta2V5LU5PVC1hLXNlY3JldC0wMTIzNDU2Nzg5}
+  blob:
+    endpoint: ${BLOB_ENDPOINT:http://localhost:9000}
+    access-key: ${BLOB_ACCESS_KEY:cricket-minio}
+    secret-key: ${BLOB_SECRET_KEY:cricket-minio-local}
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.cricketauction: DEBUG

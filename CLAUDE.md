@@ -28,8 +28,8 @@ Future microservices become new sibling Maven modules next to `cricket-auction/`
 ./mvnw verify                                        # everything: unit, component, modularity + functional tests (Docker must run)
 ./mvnw -pl cricket-auction test                      # unit/component tests only (surefire)
 ./mvnw -pl cricket-auction verify -DskipUnitTests    # functional tests only (failsafe, *FT)
-cp .env.example .env   # once, then set APP_JWT_SECRET etc.
-docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+docker compose -f docker/docker-compose.yml up -d --build          # whole local stack, app in a container
+docker compose -f docker/docker-compose.yml up -d postgres minio   # only infra; run CricketAuctionApplication in the IDE
 kubectl kustomize k8s/overlays/dev
 python scripts/ci/test_guard.py                      # guardrail self-test
 ```
@@ -41,7 +41,8 @@ URLs: app :8080 (`/actuator/health`, `/swagger-ui.html`), Grafana :3000, Prometh
 - Security: JWT bearer on everything except `POST /api/v1/auth/login`, health, metrics, docs. Roles from the `roles` claim; check with `@PreAuthorize("hasRole('AUCTIONEER')")`. Passwords with BCrypt (`PasswordEncoder` bean).
 - Amounts: integer types until Open Question Q7 is answered. Times: `Instant`/`timestamptz`.
 - Background work: inject `@Qualifier(ExecutorConfig.BULK_UPLOAD_EXECUTOR)`; it propagates the request context.
-- Config: no secrets in the repo; everything sensitive comes from env vars (`.env` locally, K8s Secrets, Actions secrets).
+- Profiles: `local` (default; laptop/IDE + docker compose, fixed local-only values, PostgreSQL on localhost:5432 db `cricket_auction` user/password `cricket`), `dev` (shared K8s dev), `uat`, `prod`. Tests: `test` (unit/component) and the functional base sets its own DB.
+- Config: no real secrets in the repo; `dev`/`uat`/`prod` get everything sensitive from env vars (K8s Secrets, Actions secrets).
 
 ## Logging rules
 - All logs are JSON on stdout. `FinalLogFilter` writes exactly **one `final_log` event per `/api/**` request** (timings, user, masked request/response, lifecycle events, error, threads) and echoes `X-Request-Id`.

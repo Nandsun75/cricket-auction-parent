@@ -1,14 +1,9 @@
-# Local development (docker compose). Values here are for local use only and are not secrets.
-spring:
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/cricket_auction}
-    username: ${DB_USERNAME:cricket}
-    password: ${DB_PASSWORD:cricket}
-
+# Shared dev environment (Kubernetes overlay k8s/overlays/dev).
+# All connection settings and secrets come from the ConfigMap and the cricket-auction-secrets Secret.
 management:
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
 
 logging:
   level:

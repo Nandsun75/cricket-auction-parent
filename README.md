@@ -9,9 +9,13 @@ Prerequisites: JDK 25, Docker Desktop (with WSL2 on Windows), kubectl (optional)
 
 ```bash
 ./mvnw verify                       # build + unit, component, modularity and functional tests
-cp .env.example .env                # then set APP_JWT_SECRET (Base64, >= 32 bytes) and passwords
-docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+docker compose -f docker/docker-compose.yml up -d --build   # whole stack, app on the "local" profile
 curl localhost:8080/actuator/health
+```
+
+Run from the IDE instead: start only the infrastructure, then run `CricketAuctionApplication` (profile `local` is the default, so no settings are needed):
+```bash
+docker compose -f docker/docker-compose.yml up -d postgres minio
 ```
 
 | Service | URL |

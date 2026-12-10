@@ -1,6 +1,7 @@
-# Local dev stack. From the repository root:
-#   cp .env.example .env            (once; then set APP_JWT_SECRET)
-#   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+# Local stack (Spring profile "local"). From the repository root:
+#   docker compose -f docker/docker-compose.yml up -d --build              everything, app in a container
+#   docker compose -f docker/docker-compose.yml up -d postgres minio       only infra; run the app in the IDE
+# Uses fixed local-only defaults; override any of them in a git-ignored .env (see .env.example).
 # App http://localhost:8080 | Grafana http://localhost:3000 | Prometheus http://localhost:9090
 # MinIO console http://localhost:9001 | Loki http://localhost:3100
 name: cricket-auction
@@ -11,7 +12,7 @@ services:
     environment:
       POSTGRES_DB: cricket_auction
       POSTGRES_USER: ${DB_USERNAME:-cricket}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cricket}
     ports: ["5432:5432"]
     volumes: [postgres-data:/var/lib/postgresql]
     healthcheck:
@@ -25,8 +26,8 @@ services:
     image: chainguard/minio:latest
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: ${BLOB_ACCESS_KEY:?set BLOB_ACCESS_KEY in .env}
-      MINIO_ROOT_PASSWORD: ${BLOB_SECRET_KEY:?set BLOB_SECRET_KEY in .env}
+      MINIO_ROOT_USER: ${BLOB_ACCESS_KEY:-cricket-minio}
+      MINIO_ROOT_PASSWORD: ${BLOB_SECRET_KEY:-cricket-minio-local}
     ports: ["9000:9000", "9001:9001"]
     volumes: [minio-data:/data]
 
@@ -39,14 +40,13 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: dev
+      SPRING_PROFILES_ACTIVE: local
       DB_URL: jdbc:postgresql://postgres:5432/cricket_auction
       DB_USERNAME: ${DB_USERNAME:-cricket}
-      DB_PASSWORD: ${DB_PASSWORD}
-      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET in .env}
+      DB_PASSWORD: ${DB_PASSWORD:-cricket}
       BLOB_ENDPOINT: http://minio:9000
-      BLOB_ACCESS_KEY: ${BLOB_ACCESS_KEY}
-      BLOB_SECRET_KEY: ${BLOB_SECRET_KEY}
+      BLOB_ACCESS_KEY: ${BLOB_ACCESS_KEY:-cricket-minio}
+      BLOB_SECRET_KEY: ${BLOB_SECRET_KEY:-cricket-minio-local}
     ports: ["8080:8080"]
     labels:
       logging: "alloy"

@@ -123,8 +123,9 @@
     </dependencies>
 
     <properties>
-        <!-- -DskipUnitTests runs only the functional tests (used by the functional-tester agent). -->
-        <skipUnitTests>false</skipUnitTests>
+        <!-- -DskipTests skips everything; -DskipUnitTests runs only the functional tests (functional-tester). -->
+        <skipTests>false</skipTests>
+        <skipUnitTests>${skipTests}</skipUnitTests>
     </properties>
 
     <build>
