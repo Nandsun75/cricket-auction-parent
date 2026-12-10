@@ -31,7 +31,7 @@ jobs:
         run: python scripts/ci/check_ownership.py "origin/${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}"
 
   build:
-    name: Build, unit and integration tests
+    name: Build, unit and functional tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
