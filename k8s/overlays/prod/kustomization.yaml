@@ -1,0 +1,11 @@
+# Placeholder: fill in when the prod environment exists (namespace, image tag, replicas, host, profile).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cricket-auction-prod
+resources:
+  - ../../base
+configMapGenerator:
+  - name: cricket-auction-config
+    behavior: merge
+    literals:
+      - SPRING_PROFILES_ACTIVE=prod

@@ -1,0 +1,91 @@
+# Local dev stack. From the repository root:
+#   cp .env.example .env            (once; then set APP_JWT_SECRET)
+#   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+# App http://localhost:8080 | Grafana http://localhost:3000 | Prometheus http://localhost:9090
+# MinIO console http://localhost:9001 | Loki http://localhost:3100
+name: cricket-auction
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: cricket_auction
+      POSTGRES_USER: ${DB_USERNAME:-cricket}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d cricket_auction"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    # MinIO no longer publishes images on Docker Hub; Chainguard builds the MinIO server from source.
+    image: chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${BLOB_ACCESS_KEY:?set BLOB_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${BLOB_SECRET_KEY:?set BLOB_SECRET_KEY in .env}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: cricket-auction:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_URL: jdbc:postgresql://postgres:5432/cricket_auction
+      DB_USERNAME: ${DB_USERNAME:-cricket}
+      DB_PASSWORD: ${DB_PASSWORD}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET in .env}
+      BLOB_ENDPOINT: http://minio:9000
+      BLOB_ACCESS_KEY: ${BLOB_ACCESS_KEY}
+      BLOB_SECRET_KEY: ${BLOB_SECRET_KEY}
+    ports: ["8080:8080"]
+    labels:
+      logging: "alloy"
+      service: "cricket-auction"
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki.yml:/etc/loki/loki.yml:ro
+    ports: ["3100:3100"]
+
+  alloy:
+    # Ships the logs of containers labelled logging=alloy to Loki.
+    image: grafana/alloy:v1.22.1
+    command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus, loki]
+
+volumes:
+  postgres-data:
+  minio-data:

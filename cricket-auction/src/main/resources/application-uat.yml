@@ -1,0 +1,9 @@
+# UAT. All connection settings and secrets come from environment variables / K8s Secrets.
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+
+logging:
+  level:
+    com.cricketauction: INFO

@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: cricket-auction
+    folder: CricketAuction
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

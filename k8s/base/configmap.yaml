@@ -1,0 +1,14 @@
+# Non-secret settings. Secrets (DB_PASSWORD, APP_JWT_SECRET, BLOB_*_KEY) live in cricket-auction-secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cricket-auction-config
+data:
+  SPRING_PROFILES_ACTIVE: dev
+  DB_URL: jdbc:postgresql://postgres:5432/cricket_auction
+  DB_USERNAME: cricket
+  DB_POOL_MAX_SIZE: "10"
+  BLOB_ENDPOINT: http://minio:9000
+  BLOB_BUCKET: cricket-auction
+  BULK_UPLOAD_POOL_CORE: "4"
+  BULK_UPLOAD_POOL_MAX: "8"

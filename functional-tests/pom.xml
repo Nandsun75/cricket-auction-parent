@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.cricketauction</groupId>
+        <artifactId>cricket-auction-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>functional-tests</artifactId>
+    <name>CricketAuction functional tests (black-box, running environment)</name>
+    <description>
+        Owned by the functional-tester agent. RestAssured tests written from the Notion story's acceptance
+        criteria and API contract only. They run against an already running environment, so they are
+        skipped unless -Pfunctional is given:
+          ./mvnw -pl functional-tests verify -Pfunctional -Dfunctional.baseUrl=http://localhost:8080
+    </description>
+
+    <properties>
+        <functional.baseUrl>http://localhost:8080</functional.baseUrl>
+        <skipFunctionalTests>true</skipFunctionalTests>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>rest-assured</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- JSON path engine for body("...") assertions (RestAssured 7 needs one explicitly) -->
+            <groupId>io.rest-assured</groupId>
+            <artifactId>json-path-jayway</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <profile>
+            <id>functional</id>
+            <properties>
+                <skipFunctionalTests>false</skipFunctionalTests>
+            </properties>
+        </profile>
+    </profiles>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <skipTests>true</skipTests>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <skipITs>${skipFunctionalTests}</skipITs>
+                    <includes>
+                        <include>**/*FT.java</include>
+                    </includes>
+                    <systemPropertyVariables>
+                        <functional.baseUrl>${functional.baseUrl}</functional.baseUrl>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

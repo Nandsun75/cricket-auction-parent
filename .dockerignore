@@ -1,0 +1,11 @@
+**/target/
+.git/
+.github/
+.claude/
+.idea/
+.vscode/
+*.iml
+.env
+docs/
+k8s/
+docker/

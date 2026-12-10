@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cricket-auction-dev
+resources:
+  - ../../base
+images:
+  - name: cricket-auction
+    newName: ghcr.io/nandsun75/cricket-auction
+    newTag: dev
+patches:
+  - target: { kind: Deployment, name: cricket-auction }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: { kind: HorizontalPodAutoscaler, name: cricket-auction }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target: { kind: Ingress, name: cricket-auction }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: cricket-auction.dev.local
+configMapGenerator:
+  - name: cricket-auction-config
+    behavior: merge
+    literals:
+      - SPRING_PROFILES_ACTIVE=dev

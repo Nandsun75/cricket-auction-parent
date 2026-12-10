@@ -1,0 +1,5 @@
+# Test-only values. Not secrets.
+app:
+  security:
+    jwt:
+      secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtMzItYnl0ZXMtbG9uZyEhIQ==

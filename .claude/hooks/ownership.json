@@ -1,0 +1,20 @@
+{
+  "_comment": "Path ownership for AI agents. Read by .claude/hooks/guard.py (local, every tool call) and scripts/ci/check_ownership.py (CI, every commit). Paths are repo-relative prefixes. The lead/main session and humans are not restricted here.",
+  "agents": {
+    "ba-analyst": {
+      "write": [".claude/agent-memory/ba-analyst/"],
+      "noRead": []
+    },
+    "developer": {
+      "write": ["cricket-auction/", "docker/", "k8s/", ".claude/agent-memory/developer/"],
+      "noRead": []
+    },
+    "functional-tester": {
+      "write": ["functional-tests/", "integration-tests/", ".claude/agent-memory/functional-tester/"],
+      "noRead": ["cricket-auction/"]
+    }
+  },
+  "agentMemoryRoot": ".claude/agent-memory/",
+  "protected": [".claude/", ".github/", "scripts/", "CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd", ".mvn/"],
+  "testPaths": ["functional-tests/", "integration-tests/"]
+}

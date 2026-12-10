@@ -1,0 +1,14 @@
+# Production. All connection settings and secrets come from environment variables / K8s Secrets.
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+
+springdoc:
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    com.cricketauction: INFO

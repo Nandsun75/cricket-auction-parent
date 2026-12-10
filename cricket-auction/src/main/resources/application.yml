@@ -1,0 +1,77 @@
+# Shared settings. Environment files (application-<env>.yml) override these.
+# No secrets here: everything sensitive comes from environment variables or K8s Secrets.
+spring:
+  application:
+    name: cricket-auction
+  profiles:
+    default: dev
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cricket_auction}
+    username: ${DB_USERNAME:cricket}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: cricket-auction-db
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:5000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1800000}
+  flyway:
+    # Each module keeps its migrations in db/migration/<module>/ (scanned recursively).
+    locations: classpath:db/migration
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+app:
+  security:
+    jwt:
+      secret: ${APP_JWT_SECRET:}
+      issuer: cricket-auction
+      ttl: ${APP_JWT_TTL:8h}
+  logging:
+    max-body-chars: 1000
+  executors:
+    bulk-upload:
+      core-pool-size: ${BULK_UPLOAD_POOL_CORE:4}
+      max-pool-size: ${BULK_UPLOAD_POOL_MAX:8}
+      queue-capacity: ${BULK_UPLOAD_QUEUE:100}
+  blob:
+    endpoint: ${BLOB_ENDPOINT:http://localhost:9000}
+    bucket: ${BLOB_BUCKET:cricket-auction}
+    access-key: ${BLOB_ACCESS_KEY:}
+    secret-key: ${BLOB_SECRET_KEY:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  structured:
+    format:
+      console: logstash
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs

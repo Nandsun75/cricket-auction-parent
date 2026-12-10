@@ -1,0 +1,11 @@
+# Placeholder: fill in when the uat environment exists (namespace, image tag, replicas, host, profile).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cricket-auction-uat
+resources:
+  - ../../base
+configMapGenerator:
+  - name: cricket-auction-config
+    behavior: merge
+    literals:
+      - SPRING_PROFILES_ACTIVE=uat

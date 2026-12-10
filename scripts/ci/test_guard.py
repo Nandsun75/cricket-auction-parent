@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Self-test for .claude/hooks/guard.py. Run from the repo root: python scripts/ci/test_guard.py"""
+import json, os, subprocess, sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+GUARD = os.path.join(ROOT, ".claude", "hooks", "guard.py")
+
+def run(agent, tool, inp):
+    data = {"tool_name": tool, "tool_input": inp, "cwd": ROOT}
+    if agent:
+        data["agent_type"] = agent
+    p = subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True)
+    return p.returncode
+
+A, B = "allow", "block"
+J = lambda *p: os.path.join(ROOT, *p)
+CASES = [
+    # lead / main session: unrestricted
+    (None, "Edit", {"file_path": J("functional-tests", "pom.xml")}, A),
+    # developer
+    ("developer", "Edit", {"file_path": J("cricket-auction", "src", "main", "java", "X.java")}, A),
+    ("developer", "Write", {"file_path": J("cricket-auction", "src", "test", "java", "XTest.java")}, A),
+    ("developer", "Write", {"file_path": J("functional-tests", "src", "test", "java", "AFT.java")}, B),
+    ("developer", "Edit", {"file_path": J("integration-tests", "pom.xml")}, B),
+    ("developer", "Edit", {"file_path": J("CLAUDE.md")}, B),
+    ("developer", "Edit", {"file_path": J(".claude", "hooks", "guard.py")}, B),
+    ("developer", "Write", {"file_path": J(".claude", "agent-memory", "developer", "MEMORY.md")}, A),
+    ("developer", "Read", {"file_path": J(".claude", "agent-memory", "functional-tester", "MEMORY.md")}, B),
+    ("developer", "Read", {"file_path": J("functional-tests", "pom.xml")}, A),
+    ("developer", "Bash", {"command": "./mvnw -pl cricket-auction -am verify"}, A),
+    ("developer", "Bash", {"command": "sed -i 's/a/b/' functional-tests/pom.xml"}, B),
+    ("developer", "Bash", {"command": "rm -rf integration-tests/src"}, B),
+    ("developer", "Bash", {"command": "echo x > .claude/hooks/ownership.json"}, B),
+    ("developer", "Bash", {"command": "gh pr merge 3"}, B),
+    ("developer", "Bash", {"command": "git push --force origin feature/FEAT-001-auth"}, B),
+    ("developer", "Bash", {"command": "git push origin main"}, B),
+    ("developer", "Bash", {"command": "git add -A && git commit -m x"}, B),
+    ("developer", "Bash", {"command": "git commit -m 'feat: x'"}, B),
+    ("developer", "Bash", {"command": "gh pr create --title 'FEAT-001: auth' --body x"}, A),
+    # functional tester
+    ("functional-tester", "Read", {"file_path": J("cricket-auction", "src", "main", "java", "X.java")}, B),
+    ("functional-tester", "Read", {"file_path": J("cricket-auction", "pom.xml")}, B),
+    ("functional-tester", "Grep", {"pattern": "class", "path": ROOT}, B),
+    ("functional-tester", "Grep", {"pattern": "class"}, B),
+    ("functional-tester", "Glob", {"pattern": "**/*.java", "path": J("functional-tests")}, A),
+    ("functional-tester", "Write", {"file_path": J("functional-tests", "src", "test", "java", "AFT.java")}, A),
+    ("functional-tester", "Write", {"file_path": J("integration-tests", "src", "test", "java", "AIT.java")}, A),
+    ("functional-tester", "Edit", {"file_path": J("cricket-auction", "src", "test", "java", "XTest.java")}, B),
+    ("functional-tester", "Read", {"file_path": J("docs", "architecture.md")}, A),
+    ("functional-tester", "Bash", {"command": "cat cricket-auction/src/main/java/X.java"}, B),
+    ("functional-tester", "Bash", {"command": "grep -r Bid src/main"}, B),
+    ("functional-tester", "Bash", {"command": "git diff develop"}, B),
+    ("functional-tester", "Bash", {"command": "git diff develop -- functional-tests"}, A),
+    ("functional-tester", "Bash", {"command": "./mvnw -B -pl cricket-auction -am package -DskipTests"}, A),
+    ("functional-tester", "Bash", {"command": "./mvnw -pl integration-tests verify"}, A),
+    ("functional-tester", "Bash", {"command": "unzip -l cricket-auction.jar"}, B),
+    # Notion
+    ("developer", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_properties", "properties": {"Dev Done": "__YES__"}}, A),
+    ("developer", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_properties", "properties": {"Tests Passed": "__YES__"}}, B),
+    ("functional-tester", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_properties", "properties": {"Dev Done": "__YES__"}}, B),
+    ("functional-tester", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_properties", "properties": {"Tests Passed": "__YES__"}}, A),
+    ("developer", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "replace_content", "new_str": "x"}, B),
+    ("developer", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "insert_content", "content": "| 2026-12-11 | developer | In Progress |"}, A),
+    ("ba-analyst", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "replace_content", "new_str": "x"}, A),
+    ("functional-tester", "mcp__claude_ai_Notion__notion-delete-pages", {"page_ids": ["x"]}, B),
+    # BA
+    ("ba-analyst", "Write", {"file_path": J("docs", "x.md")}, B),
+    ("ba-analyst", "Write", {"file_path": J(".claude", "agent-memory", "ba-analyst", "MEMORY.md")}, A),
+    ("ba-analyst", "Read", {"file_path": J("docs", "architecture.md")}, A),
+]
+
+fails = 0
+for agent, tool, inp, want in CASES:
+    got = B if run(agent, tool, inp) == 2 else A
+    ok = got == want
+    fails += not ok
+    print(("PASS" if ok else "FAIL"), f"{agent or 'lead'} {tool} {json.dumps(inp)[:90]} -> {got}")
+print(f"\n{len(CASES) - fails}/{len(CASES)} passed")
+sys.exit(1 if fails else 0)
