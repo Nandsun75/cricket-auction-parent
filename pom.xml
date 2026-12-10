@@ -18,16 +18,12 @@
     <description>Parent build for CricketAuction. Each deployable service is a sibling module.</description>
 
     <!--
-      Module ownership (enforced by .claude/hooks/guard.py and CI):
-        cricket-auction    : the modular monolith          -> developer agent
-        integration-tests  : black-box tests, Testcontainers -> functional-tester agent
-        functional-tests   : black-box tests, running env    -> functional-tester agent
-      Future microservices are added here as new sibling modules.
+      Each deployable service is a module with its own unit tests (developer) and its own functional tests
+      in src/test/java/com/cricketauction/functional (functional-tester). Ownership is enforced by
+      .claude/hooks/guard.py and CI. Future microservices are added here as new sibling modules.
     -->
     <modules>
         <module>cricket-auction</module>
-        <module>integration-tests</module>
-        <module>functional-tests</module>
     </modules>
 
     <properties>

@@ -8,7 +8,7 @@
 The app starts as a modular monolith but may be split into microservices. Testing must be independent of the application code.
 
 ## Decision
-The git root holds a Maven parent POM (`cricket-auction-parent`). The monolith is the module `cricket-auction/`. Black-box tests are separate modules: `integration-tests/` and `functional-tests/`. Future services become new sibling modules.
+The git root holds a Maven parent POM (`cricket-auction-parent`). The monolith is the module `cricket-auction/`. Each service keeps its own functional tests in `src/test/java/com/cricketauction/functional` (user decision 2026-12-10, replacing separate `integration-tests/` and `functional-tests/` modules). Future services become new sibling modules with the same layout.
 
 ## Consequences
-Splitting a module out later is a move, not a restructure. Test modules have no compile dependency on the app, which makes the tester's black-box rule enforceable by path.
+Splitting a module out later is a move, not a restructure, and its functional tests move with it. The tester's black-box rule is enforced by path inside the module (ADR-0009). Functional tests run in the same JVM as the app, so they could technically call application classes; the hook stops the tester from reading them and review catches imports.

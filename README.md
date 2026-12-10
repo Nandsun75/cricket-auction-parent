@@ -8,11 +8,10 @@ Built by a small team of AI agents (BA, developer, functional tester) with enfor
 Prerequisites: JDK 25, Docker Desktop (with WSL2 on Windows), kubectl (optional).
 
 ```bash
-./mvnw verify                       # build + unit, component, modularity and integration tests
+./mvnw verify                       # build + unit, component, modularity and functional tests
 cp .env.example .env                # then set APP_JWT_SECRET (Base64, >= 32 bytes) and passwords
 docker compose --env-file .env -f docker/docker-compose.yml up -d --build
 curl localhost:8080/actuator/health
-./mvnw -pl functional-tests verify -Pfunctional
 ```
 
 | Service | URL |
@@ -28,8 +27,7 @@ Kubernetes: `kubectl kustomize k8s/overlays/dev` (create the `cricket-auction-se
 ```
 cricket-auction-parent/
 ├── cricket-auction/       the modular monolith (developer)
-├── integration-tests/     black-box tests with Testcontainers (functional tester)
-├── functional-tests/      black-box tests against a running env (functional tester)
+│   └── src/test/java/com/cricketauction/functional/   functional tests (functional tester)
 ├── docker/                Dockerfile, docker-compose, Prometheus/Loki/Alloy/Grafana config
 ├── k8s/                   Kustomize base + overlays (dev, uat, prod)
 ├── docs/                  architecture, ADRs, templates
@@ -42,5 +40,5 @@ cricket-auction-parent/
 Agents use the GitHub CLI: `gh auth login` (or `GH_TOKEN` env var). Required token scopes: `repo` (PRs, comments) and `workflow` (pushing `.github/workflows/`). Agents can create, read, comment on and update PRs; they cannot merge.
 
 ## Guardrails
-- The developer cannot change functional/integration tests; the tester cannot read or change application code; each agent has private memory.
+- The developer cannot change the functional tests; the tester cannot read or change application code; each agent has private memory.
 - Enforced locally by `.claude/hooks/guard.py` (rules in `.claude/hooks/ownership.json`) and in CI by `scripts/ci/check_ownership.py` on every agent commit (`Agent:` trailer).

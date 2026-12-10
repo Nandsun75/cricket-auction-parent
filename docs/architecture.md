@@ -52,6 +52,5 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 ## Testing pyramid and ownership
 | Level | Where | Owner |
 |---|---|---|
-| Unit + Spring component tests, modularity test | `cricket-auction/src/test` | developer |
-| Integration (black box: packaged jar + real PostgreSQL via Testcontainers) | `integration-tests/` | functional-tester |
-| Functional (black box against a running env) | `functional-tests/` | functional-tester |
+| Unit + Spring component tests, modularity test | `cricket-auction/src/test` (all packages except `functional`) | developer |
+| Functional (whole app on a random port + real PostgreSQL, RestAssured over HTTP, one+ test per AC) | `cricket-auction/src/test/java/com/cricketauction/functional` | functional-tester |

@@ -8,15 +8,14 @@ LLDs, defects and story status**; this repo holds code, ADRs and this file, neve
 | Path | What | Owner (enforced) |
 |---|---|---|
 | `cricket-auction/` | The modular monolith (Spring Boot app) + its unit/component tests | `developer` |
-| `integration-tests/` | Black-box tests: packaged jar + real PostgreSQL in Testcontainers (`*IT.java`) | `functional-tester` |
-| `functional-tests/` | Black-box RestAssured tests against a running env (`*FT.java`, `-Pfunctional`) | `functional-tester` |
+| `cricket-auction/src/test/java/com/cricketauction/functional/` (+ `src/test/resources/functional/`) | Functional tests: whole app on a random port + real PostgreSQL, RestAssured over HTTP (`*FT.java`) | `functional-tester` |
 | `docker/` | Dockerfile, docker-compose (app, postgres, minio, prometheus, loki, alloy, grafana) | `developer` |
 | `k8s/` | Kustomize `base/` + `overlays/{dev,uat,prod}` | `developer` |
 | `docs/` | `architecture.md`, ADRs in `decisions/`, `templates/adr.md` | lead |
 | `.claude/` | agents, hooks, commands, settings, agent memory | lead |
 | `.github/`, `scripts/`, root `pom.xml` | CI and build | lead |
 
-Future microservices become new sibling Maven modules next to `cricket-auction/`.
+Future microservices become new sibling Maven modules next to `cricket-auction/`, each with its own `functional` test package.
 
 ## Modules (package `com.cricketauction.<module>`)
 `auth` · `auction` · `team` · `player` · `bidding` · `media` · `common` (shared infrastructure, OPEN module).
@@ -26,13 +25,11 @@ Future microservices become new sibling Maven modules next to `cricket-auction/`
 
 ## Commands (from the repo root)
 ```bash
-./mvnw verify                                        # everything: unit, component, modularity, integration tests
-./mvnw -pl cricket-auction -am verify                # the app only
-./mvnw -pl cricket-auction -am package -DskipTests   # build the jar (integration tests need it)
-./mvnw -pl integration-tests verify                  # integration tests (Docker must run)
+./mvnw verify                                        # everything: unit, component, modularity + functional tests (Docker must run)
+./mvnw -pl cricket-auction test                      # unit/component tests only (surefire)
+./mvnw -pl cricket-auction verify -DskipUnitTests    # functional tests only (failsafe, *FT)
 cp .env.example .env   # once, then set APP_JWT_SECRET etc.
 docker compose --env-file .env -f docker/docker-compose.yml up -d --build
-./mvnw -pl functional-tests verify -Pfunctional -Dfunctional.baseUrl=http://localhost:8080
 kubectl kustomize k8s/overlays/dev
 python scripts/ci/test_guard.py                      # guardrail self-test
 ```
@@ -75,8 +72,8 @@ Defects: `Title`, `Defect ID` (DEF-n, auto), `Story`, `AC Ref`, `Severity`, `Sta
 | Agent | Model | Does | Must not (enforced by `.claude/hooks/guard.py` + CI) |
 |---|---|---|---|
 | `ba-analyst` | opus | Writes the Notion story (rules, ACs, API contract, Mermaid LLD), raises questions, Backlog → In Analysis → Awaiting Approval; Ready for Dev after the user approves | write any repo file; tick boxes; Ready for Dev without approval |
-| `developer` | sonnet | Implements from Notion, unit/component tests, PR, fixes defects, ticks **Dev Done** | touch `functional-tests/`, `integration-tests/`, `.claude/`, `.github/`, `scripts/`; edit story content; tick Tests Passed |
-| `functional-tester` | sonnet | Black-box tests per AC in `integration-tests/` + `functional-tests/`, logs/verifies defects, ticks **Tests Passed** | read or edit anything in `cricket-auction/`; edit story content; tick Dev Done |
+| `developer` | sonnet | Implements from Notion, unit/component tests, PR, fixes defects, ticks **Dev Done** | touch the `functional` test package, `.claude/`, `.github/`, `scripts/`, `docs/`; edit story content; tick Tests Passed |
+| `functional-tester` | sonnet | Functional tests per AC in the `functional` package (real HTTP to the controllers), logs/verifies defects, ticks **Tests Passed** | read or edit anything else in `cricket-auction/` (code, unit tests, pom); edit story content; tick Dev Done |
 
 Each agent has its own context window and its own memory (`.claude/agent-memory/<agent>/`, `memory: project`); agents cannot read each other's memory.
 

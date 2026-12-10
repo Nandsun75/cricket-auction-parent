@@ -1,20 +1,40 @@
 {
-  "_comment": "Path ownership for AI agents. Read by .claude/hooks/guard.py (local, every tool call) and scripts/ci/check_ownership.py (CI, every commit). Paths are repo-relative prefixes. The lead/main session and humans are not restricted here.",
+  "_comment": "Path ownership for AI agents. Read by .claude/hooks/guard.py (local, every tool call) and scripts/ci/check_ownership.py (CI, every commit). Paths are repo-relative prefixes; a path is writable when it is under 'write' and not under 'noWrite', and readable unless it is under 'noRead' and not under 'readAllow'. The lead/main session and humans are not restricted.",
+  "functionalTestPaths": [
+    "cricket-auction/src/test/java/com/cricketauction/functional/",
+    "cricket-auction/src/test/resources/functional/"
+  ],
   "agents": {
     "ba-analyst": {
       "write": [".claude/agent-memory/ba-analyst/"],
-      "noRead": []
+      "noWrite": [],
+      "noRead": [],
+      "readAllow": []
     },
     "developer": {
       "write": ["cricket-auction/", "docker/", "k8s/", ".claude/agent-memory/developer/"],
-      "noRead": []
+      "noWrite": [
+        "cricket-auction/src/test/java/com/cricketauction/functional/",
+        "cricket-auction/src/test/resources/functional/"
+      ],
+      "noRead": [],
+      "readAllow": []
     },
     "functional-tester": {
-      "write": ["functional-tests/", "integration-tests/", ".claude/agent-memory/functional-tester/"],
-      "noRead": ["cricket-auction/"]
+      "write": [
+        "cricket-auction/src/test/java/com/cricketauction/functional/",
+        "cricket-auction/src/test/resources/functional/",
+        ".claude/agent-memory/functional-tester/"
+      ],
+      "noWrite": [],
+      "noRead": ["cricket-auction/"],
+      "readAllow": [
+        "cricket-auction/src/test/java/com/cricketauction/functional/",
+        "cricket-auction/src/test/resources/functional/",
+        "cricket-auction/target/failsafe-reports/"
+      ]
     }
   },
   "agentMemoryRoot": ".claude/agent-memory/",
-  "protected": [".claude/", ".github/", "scripts/", "CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd", ".mvn/"],
-  "testPaths": ["functional-tests/", "integration-tests/"]
+  "protected": [".claude/", ".github/", "scripts/", "CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd", ".mvn/", "docs/"]
 }

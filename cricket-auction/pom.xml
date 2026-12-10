@@ -73,7 +73,7 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Tests owned by the developer: unit + Spring component tests -->
+        <!-- Tests. Unit/component tests: developer. src/test/java/.../functional: functional-tester. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
@@ -109,7 +109,23 @@
             <artifactId>spring-modulith-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>rest-assured</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- JSON path engine for body("...") assertions (RestAssured 7 needs one explicitly) -->
+            <groupId>io.rest-assured</groupId>
+            <artifactId>json-path-jayway</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <properties>
+        <!-- -DskipUnitTests runs only the functional tests (used by the functional-tester agent). -->
+        <skipUnitTests>false</skipUnitTests>
+    </properties>
 
     <build>
         <finalName>cricket-auction</finalName>
@@ -117,6 +133,35 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <!-- Unit and component tests (developer): everything except the functional package. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <skipTests>${skipUnitTests}</skipTests>
+                    <excludes>
+                        <exclude>com/cricketauction/functional/**</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <!-- Functional tests (functional-tester): *FT classes, run in the verify phase. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <includes>
+                        <include>com/cricketauction/functional/**/*FT.java</include>
+                    </includes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

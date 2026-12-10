@@ -18,7 +18,11 @@ def git(*args):
 
 
 def under(path, prefixes):
-    return any(path == p.rstrip("/") or path.startswith(p if p.endswith("/") else p + "/") for p in prefixes)
+    return any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
+def can_write(path, rules):
+    return under(path, rules["write"]) and not under(path, rules.get("noWrite", []))
 
 
 def main(base, head):
@@ -34,7 +38,7 @@ def main(base, head):
             problems.append(f"{sha[:8]} '{subject}': unknown Agent trailer '{agent}'")
             continue
         files = git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
-        bad = [f for f in files if not under(f, policy[agent]["write"])]
+        bad = [f for f in files if not can_write(f, policy[agent])]
         if bad:
             problems.append(f"{sha[:8]} '{subject}' (Agent: {agent}) touches files it does not own: {', '.join(bad)}")
     if problems:

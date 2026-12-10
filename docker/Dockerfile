@@ -7,8 +7,6 @@ WORKDIR /src
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY cricket-auction/pom.xml cricket-auction/
-COPY integration-tests/pom.xml integration-tests/
-COPY functional-tests/pom.xml functional-tests/
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -pl cricket-auction -am dependency:resolve dependency:resolve-plugins
 COPY cricket-auction/src/ cricket-auction/src/
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -pl cricket-auction -am package -DskipTests \
