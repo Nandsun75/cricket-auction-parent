@@ -44,11 +44,12 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
      FROM auction_auction
     WHERE (owner_user_id = :me OR (:city IS NOT NULL AND lower(city) = lower(:city)))
       AND (cardinality(:statuses) = 0 OR status = ANY(:statuses))
-    ORDER BY mine DESC, scheduled_start_at, id
+    ORDER BY mine DESC, (status = 'COMPLETED'), scheduled_start_at, id   -- COMPLETED last in each group
     LIMIT :size OFFSET :offset;
    ```
    - Indexes: `(owner_user_id, scheduled_start_at)` and `(lower(city), scheduled_start_at)`.
    - No `city` claim: own auctions only.
+   - Within each group (own, then same city), COMPLETED auctions come last (user's FEAT-002 rule, 2026-12-11); the rest stay earliest first.
    - `lower()` follows the database's UTF-8 ctype. The value is stored and compared untrimmed, as the user decided.
    - The `city` claim is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
 5. **Opaque auction id (decided, E1-Q24).** The auction's external id is a random, immutable `public_id`:

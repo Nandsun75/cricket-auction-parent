@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Request an OTP with send limits</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --color-paper: #f5f5f5; --color-ink: #2d3142; --color-muted: #4f5d75; --color-accent: #bf4520;
+      --font-sans: 'Geist', system-ui, sans-serif; --font-serif: 'Instrument Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace; }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh;
+      display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1216px; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+      letter-spacing: -0.02em; line-height: 1.15; color: var(--color-ink); margin-bottom: 1.5rem; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 1136px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">EPIC-001 · LLD · Sequence (rev3)</p>
+    <h1>Request an OTP with send limits</h1>
+    <div class="scroll">
+    <svg viewBox="0 0 1136 1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-otp-request-title seq-otp-request-desc">
+      <title id="seq-otp-request-title">Request an OTP with send limits</title>
+      <desc id="seq-otp-request-desc">Sequence for POST /api/v1/auth/otp: the auth module normalizes the phone number, counts recent sends per number, per client IP and per day, stores a hashed one-time code, sends it through the SMS port after commit and returns 202 with a challenge id, or 400, 429 or 503.</desc>
+<defs>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+</defs>
+
+<rect x="0" y="0" width="1136" height="1000" fill="#f5f5f5"/>
+<rect x="0" y="0" width="1136" height="1000" fill="url(#dots)" opacity="0.55"/>
+<line x1="112" y1="128" x2="112" y2="800" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="368" y1="128" x2="368" y2="800" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="624" y1="128" x2="624" y2="800" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="880" y1="128" x2="880" y2="800" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="364" y="168" width="8" height="612" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="352" width="8" height="36" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="612" width="8" height="8" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="740" width="8" height="8" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="876" y="676" width="8" height="32" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="88" y="244" width="880" height="84" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<rect x="88" y="244" width="40" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<text x="108" y="256" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<rect x="96" y="263" width="172" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="272" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[not an Indian mobile number]</text>
+<rect x="88" y="408" width="880" height="384" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<rect x="88" y="408" width="40" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<text x="108" y="420" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<rect x="96" y="427" width="284" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="436" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[resend wait, per-number or per-IP limit reached]</text>
+<line x1="96" y1="488" x2="960" y2="488" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="96" y="499" width="140" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="508" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[daily SMS cap reached]</text>
+<line x1="96" y1="560" x2="960" y2="560" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="96" y="571" width="48" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="580" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else]</text>
+<path d="M 116,168 H 364" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="194" y="148" width="92" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="157" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">POST /AUTH/OTP</text>
+<path d="M 372,196 H 408 V 220 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="416" y="202" width="112" height="12" rx="2" fill="#f5f5f5"/>
+<text x="472" y="211" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">NORMALIZE TO E.164</text>
+<path d="M 364,308 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="198" y="288" width="84" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="297" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">400 BAD PHONE</text>
+<path d="M 372,352 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="456" y="332" width="80" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="341" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOCK + COUNT</text>
+<path d="M 620,384 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="472" y="364" width="48" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="373" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">COUNTS</text>
+<path d="M 364,468 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="192" y="448" width="96" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="457" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">429 RETRY-AFTER</text>
+<path d="M 364,540 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="192" y="520" width="96" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="529" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">503 UNAVAILABLE</text>
+<path d="M 372,612 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="448" y="592" width="96" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="601" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SUPERSEDE + ADD</text>
+<path d="M 372,676 H 876" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="724" y="656" width="56" height="12" rx="2" fill="#f5f5f5"/>
+<text x="752" y="665" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SEND OTP</text>
+<path d="M 876,708 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="714" y="688" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="752" y="697" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OK OR ERROR</text>
+<path d="M 372,740 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="458" y="720" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="729" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MARK RESULT</text>
+<path d="M 364,772 H 116" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<rect x="198" y="752" width="84" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="761" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">202 CHALLENGE</text>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="32" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+<text x="46" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="112" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Phone app</text>
+<text x="112" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">no token</text>
+<rect x="280" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="280" y="64" width="176" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="288" y="72" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+<text x="304" y="81" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+<text x="368" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">auth module</text>
+<text x="368" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">AuthController · Otp</text>
+<rect x="536" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="536" y="64" width="176" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="544" y="72" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+<text x="556" y="81" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PG</text>
+<text x="624" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
+<text x="624" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auth_otp_challenge</text>
+<rect x="792" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="792" y="64" width="176" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+<rect x="800" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+<text x="814" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SMS</text>
+<text x="880" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">SMS provider</text>
+<text x="880" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">OtpSender port · fake</text>
+<text x="40" y="832" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">REQUEST OTP (ADR-0019)</text>
+<text x="40" y="850" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The phone is normalized to E.164 (+91 and 10 digits starting 6-9). auth_user is never read here, so the answer is the same for known and unknown numbers.</text>
+<text x="40" y="866" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">pg_advisory_xact_lock on the phone serializes requests for one number across pods. Counts come from auth_otp_challenge rows: per number, per client IP and for the whole day.</text>
+<text x="40" y="882" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">429 OTP_RATE_LIMITED with Retry-After: resend wait 30 s, 5 per number per hour and 10 per day, 20 per IP per hour. 503 OTP_UNAVAILABLE when the daily SMS cap is reached.</text>
+<text x="40" y="898" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Older live challenges of the number are superseded; the new row stores HMAC-SHA256(secret, challengeId + code), never the code. It commits before the SMS is sent.</text>
+<text x="40" y="914" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The send runs after commit with a timeout. A failure marks the row FAILED and returns 503 OTP_SEND_FAILED; failed sends still count. The code is never logged.</text>
+<line x1="40" y1="936" x2="1096" y2="936" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="952" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="968" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="60" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
+<rect x="170" y="964" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<text x="186" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
+<path d="M 260,973 H 288" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="294" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
+<path d="M 377,973 H 405" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="411" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<path d="M 457,973 H 485" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="491" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
+<path d="M 583,973 H 611" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+<text x="617" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event (after commit)</text>
+<path d="M 737,973 H 765" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="771" y="976" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
+    </svg>
+    </div>
+  </div>
+</body>
+</html>

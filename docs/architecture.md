@@ -12,6 +12,7 @@ flowchart LR
     I --> APP[cricket-auction pods<br/>stateless, HPA]
     APP --> PG[(PostgreSQL)]
     APP --> S3[(MinIO / S3<br/>player photos)]
+    APP -->|OTP via OtpSender port| SMS[SMS provider<br/>fake in local/test]
     APP -->|stdout JSON| L[Alloy -> Loki]
     P[Prometheus] -->|/actuator/prometheus| APP
     G[Grafana] --> P
@@ -37,7 +38,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 
 | Module | Owns |
 |---|---|
-| auth | users (self-registration), login, refresh-token sessions per device, login rate limits, JWT issuing |
+| auth | users identified by phone number, OTP login and registration, OTP send limits, refresh-token sessions per device, JWT issuing |
 | auction | auction settings and lifecycle (DRAFT → LIVE → COMPLETED) |
 | team | teams, budgets, squad counts |
 | player | players, bulk upload jobs, sale status |
@@ -55,10 +56,13 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - COMPLETED: nothing.
 
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
-- **Accounts and sessions (ADR-0016):** anyone can self-register; every account has the role `AUCTIONEER`, and ownership is per auction.
-  - Login returns a 15-minute access JWT (`sub`, `roles`, and `city` when the phone sent one) and an opaque refresh token.
+- **Accounts and OTP login (ADR-0019):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
+  - One flow serves login and registration: request a code (`POST /auth/otp`, same answer for known and unknown numbers), then verify it; only a correct code reveals whether the number is registered.
+  - Codes are stored as HMAC-SHA256 with a server secret, expire after minutes and allow a few tries. Sends are limited per number, per client IP and by a daily SMS cap, counted in PostgreSQL across pods.
+  - SMS goes through the `OtpSender` port inside `auth`. The fake sender runs only in `local` and `test` (startup check), and tests read codes in-process; real provider credentials come from env vars.
+  - Every account has the role `AUCTIONEER`, and ownership is per auction.
+- **Sessions (ADR-0016):** a verified OTP returns a 15-minute access JWT (`sub` = user id, never the phone; `roles`; `city` when the phone sent one) and an opaque refresh token. A bad token gets 401 `UNAUTHENTICATED`, also on public GETs.
   - The refresh token is stored hashed, one row per device. It rotates on every refresh and expires after 90 days without use. Logout ends one device's session.
-  - Failed logins are counted in PostgreSQL, so the limits hold across pods: 5 per username and 20 per client IP per hour, then 429 `TOO_MANY_LOGIN_ATTEMPTS`.
   - The client IP comes from the ingress via Tomcat's `RemoteIpValve` (trusted proxies only).
 - **Access (ADR-0017):**
   - Reading an auction, its teams and players needs no login.
