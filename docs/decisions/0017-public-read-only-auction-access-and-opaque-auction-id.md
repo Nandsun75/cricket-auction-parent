@@ -1,0 +1,79 @@
+# ADR-0017: Public read-only access to auctions, owner-only writes, and an opaque auction id
+
+- Status: Proposed (EPIC-001 rev2, awaiting the user's approval; the opaque id is pending the user's answer to FEAT-001 FQ-10 / E1-Q24)
+- Date: 2026-12-11
+- Deciders: user (product owner), lead/architect
+
+## Context
+The approved EPIC-001 design (2026-12-11) gave access as follows:
+- the owner could read and write
+- an auctioneer whose JWT `city` matched could read only
+- everyone else got 404
+
+The user's answers on FEAT-001 (FQ-6, FQ-7) and FEAT-002 (OQ-1, OQ-2, OQ-4, OQ-6) replace that rule:
+- **Public view.** "If I share the auction link with my friend… he can see the live auction, live bidding, player name, base price, current price, teams, team players, team remaining balance, sold players, unsold, yet to participate. Everything without login or location. It is read only."
+- **Phone numbers** are not in that list, so they stay private.
+- **Writes** are for the owner only, whatever the city.
+- **The list** ("my auctions, then auctions in my city, earliest first, status filter") needs login. The city comes from the phone (token claim). It is free text, compared case-insensitively and **not trimmed** (user's decision).
+
+FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id (`/auctions/42`), anyone can walk the ids and read every auction of every city: names, teams, players and prices. Self-registration doesn't help, because login is not needed to read.
+
+## Decision
+1. **Reads are public.** These GETs need no token and no city:
+   - the auction
+   - its teams (list and one team)
+   - its players (list, one player, photo)
+   - later: team balances and the bidding state (FEAT-006/007)
+
+   `SecurityConfig` permits exactly these GET paths:
+   - `GET /api/v1/auctions/{id}`
+   - `GET /api/v1/auctions/{id}/teams/**`
+   - `GET /api/v1/auctions/{id}/players/**`, except `/players/bulk/**`
+
+   `GET /api/v1/auctions` (the list) stays authenticated. A bearer token sent to a public GET is still validated: an invalid or expired token gets 401 `UNAUTHENTICATED`, so the app refreshes it. A valid token is used only for `canManage` and owner-only fields. These GETs have no `@PreAuthorize`.
+2. **Owner-only data.**
+   - A player's `phone` is returned only to the auction owner; for everyone else the field is omitted.
+   - Bulk upload jobs (`/players/bulk/**`) are owner-only reads (FEAT-005 OQ-7).
+3. **Writes are owner-only.**
+   - Every write needs a token with role `AUCTIONEER` (every account has it, ADR-0016).
+   - Any account that isn't the owner gets 403 `NOT_AUCTION_OWNER`. An unknown auction gets 404 `AUCTION_NOT_FOUND`.
+   - City plays **no** part in access control; `AuctionGuard` (ADR-0015) already implements exactly this.
+4. **The list needs login.** `GET /api/v1/auctions?status=&page=&size=`:
+   ```sql
+   SELECT …, (owner_user_id = :me) AS mine
+     FROM auction_auction
+    WHERE (owner_user_id = :me OR (:city IS NOT NULL AND lower(city) = lower(:city)))
+      AND (cardinality(:statuses) = 0 OR status = ANY(:statuses))
+    ORDER BY mine DESC, scheduled_start_at, id
+    LIMIT :size OFFSET :offset;
+   ```
+   - Indexes: `(owner_user_id, scheduled_start_at)` and `(lower(city), scheduled_start_at)`.
+   - No `city` claim: own auctions only.
+   - `lower()` follows the database's UTF-8 ctype. The value is stored and compared untrimmed, as the user decided.
+   - The `city` claim is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
+5. **Opaque auction id (proposal, pending FQ-10).** The auction's external id is a random, immutable `public_id`:
+   - 12 characters base62 (~71 bits) from `SecureRandom`, generated on create, `UNIQUE`
+   - it is the `{id}` in every `/api/v1/auctions/{id}/…` path and the `id` / `auctionId` field in responses (a JSON string)
+   - the `bigint` primary key stays internal; team and player tables keep storing it (plain id, no FK)
+   - `AuctionGuard.lockForChange` and a read-side `AuctionDirectory.find(publicId)` take the public id and return `AuctionRef(id, publicId, ownerUserId, status)`, so team and player never parse or guess ids
+
+   If the user prefers the numeric id, the column and the resolver are dropped and everything else stands.
+
+### Options considered for the link
+- (a) Numeric id in public URLs. Simplest, but enumerable: every auction in every city can be scraped by counting. Kept only as the fallback if the user accepts that.
+- (b) **Proposed:** an opaque random id used everywhere. One identifier for the client, nothing to enumerate, no extra endpoints.
+- (c) A separate share code beside the numeric id (`/public/auctions/{code}` for anonymous reads, `/auctions/{id}` for logged-in reads). Rejected: two ids per auction in the client and two sets of read endpoints. Logged-in reads by numeric id would still be enumerable, because anyone can register.
+- (d) Signed, expiring share links. Rejected: the user wants a plain link that keeps working.
+
+## Consequences
+- **Easier.**
+  - One rule: read is public, write is owner. The city disappears from access control, along with the "same city" 403/404 cases in every story.
+  - Viewers need no account.
+- **Harder.**
+  - Anonymous traffic reaches the API. During a live auction many viewers may poll the auction and player lists. Caching or push is decided with live bidding (FEAT-007, Q10). Until then the reads are plain indexed queries.
+  - A leaked link can't be revoked. A "regenerate link" action can be added later (new `public_id`).
+- **Logging.** final_log records anonymous requests with no user. Player `phone` stays masked in final_log for everyone (`LogMasker`), including the owner's own responses.
+- **Story follow-ups.**
+  - FEAT-002 delivers the public-read matchers in `SecurityConfig` (in `common`) for all three read paths, so FEAT-003 and FEAT-004 don't touch it.
+  - FEAT-003, FEAT-004 and FEAT-005 replace their "same city read-only / other city 404" ACs with "public read / non-owner write 403".
+- This ADR replaces the access paragraph of the EPIC-001 design approved on 2026-12-11. The `AuctionGuard` contract in ADR-0015 is unchanged, apart from the id type in point 5 if FQ-10 is accepted.

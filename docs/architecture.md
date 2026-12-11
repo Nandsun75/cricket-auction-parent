@@ -7,7 +7,8 @@ An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds
 
 ```mermaid
 flowchart LR
-    A[Auctioneer client] -->|HTTPS + JWT| I[Ingress / API gateway]
+    A[Auctioneer app] -->|HTTPS + JWT| I[Ingress<br/>trusted proxy, X-Forwarded-For]
+    V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs| I
     I --> APP[cricket-auction pods<br/>stateless, HPA]
     APP --> PG[(PostgreSQL)]
     APP --> S3[(MinIO / S3<br/>player photos)]
@@ -36,7 +37,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 
 | Module | Owns |
 |---|---|
-| auth | users, login, JWT issuing, roles |
+| auth | users (self-registration), login, refresh-token sessions per device, login rate limits, JWT issuing |
 | auction | auction settings and lifecycle (DRAFT → LIVE → COMPLETED) |
 | team | teams, budgets, squad counts |
 | player | players, bulk upload jobs, sale status |
@@ -54,6 +55,18 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - COMPLETED: nothing.
 
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
+- **Accounts and sessions (ADR-0016):** anyone can self-register; every account has the role `AUCTIONEER`, and ownership is per auction.
+  - Login returns a 15-minute access JWT (`sub`, `roles`, and `city` when the phone sent one) and an opaque refresh token.
+  - The refresh token is stored hashed, one row per device. It rotates on every refresh and expires after 90 days without use. Logout ends one device's session.
+  - Failed logins are counted in PostgreSQL, so the limits hold across pods: 5 per username and 20 per client IP per hour, then 429 `TOO_MANY_LOGIN_ATTEMPTS`.
+  - The client IP comes from the ingress via Tomcat's `RemoteIpValve` (trusted proxies only).
+- **Access (ADR-0017):**
+  - Reading an auction, its teams and players needs no login.
+  - Only the owner sees player phone numbers.
+  - Every write is owner-only (403 `NOT_AUCTION_OWNER`).
+  - The auction list needs login: own auctions first, then same-city auctions (case-insensitive, untrimmed). The city plays no role in access control.
+  - Proposed: auctions are addressed by an opaque random id, so links can't be enumerated.
+- **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
