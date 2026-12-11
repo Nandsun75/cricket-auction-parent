@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>View auction with start delay</title>
+  <title>View auction: delay before start, start time after</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -23,11 +23,11 @@
 <body>
   <div class="frame">
     <p class="eyebrow">EPIC-001 · LLD · Sequence</p>
-    <h1>View auction with start delay</h1>
+    <h1>View auction: delay before start, start time after</h1>
     <div class="scroll">
-    <svg viewBox="0 0 1136 664" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-view-delay-title seq-view-delay-desc">
-      <title id="seq-view-delay-title">View auction with start delay</title>
-      <desc id="seq-view-delay-desc">Sequence for GET /api/v1/auctions/{id}: the auction module reads the row and computes the start delay from the scheduled time, the actual start time and the injected clock.</desc>
+    <svg viewBox="0 0 1136 696" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-view-delay-title seq-view-delay-desc">
+      <title id="seq-view-delay-title">View auction: delay before start, start time after</title>
+      <desc id="seq-view-delay-desc">Sequence for GET /api/v1/auctions/{id}: the auction module reads the row and computes the start delay before the start, or returns only the start time after it, using the injected clock.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -36,8 +36,8 @@
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
 </defs>
 
-<rect x="0" y="0" width="1136" height="664" fill="#f5f5f5"/>
-<rect x="0" y="0" width="1136" height="664" fill="url(#dots)" opacity="0.55"/>
+<rect x="0" y="0" width="1136" height="696" fill="#f5f5f5"/>
+<rect x="0" y="0" width="1136" height="696" fill="url(#dots)" opacity="0.55"/>
 <line x1="112" y1="128" x2="112" y2="480" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
 <line x1="368" y1="128" x2="368" y2="480" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
 <line x1="624" y1="128" x2="624" y2="480" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
@@ -97,26 +97,27 @@
 <text x="880" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
 <text x="880" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auction_auction</text>
 <text x="40" y="512" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">DELAY RULE (DERIVED, NOT STORED)</text>
-<text x="40" y="530" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT: delayed = now &gt; scheduledStartAt; delaySeconds = max(0, now − scheduledStartAt). Keeps growing; the status never changes by itself.</text>
-<text x="40" y="546" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">LIVE or COMPLETED: delaySeconds = max(0, startedAt − scheduledStartAt), fixed at start (E1-Q3: keep showing it?).</text>
-<text x="40" y="562" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Owner gets canManage=true; another auctioneer in the same city gets canManage=false (read-only, Q8/Q12); any other auction is 404 AUCTION_NOT_FOUND.</text>
-<text x="40" y="578" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Response block: timing { scheduledStartAt, startedAt, serverTime, delayed, delaySeconds }. Seconds as long; the client formats and ticks from serverTime.</text>
-<line x1="40" y1="592" x2="1096" y2="592" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-<text x="40" y="608" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
-<rect x="40" y="624" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-<text x="60" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
-<rect x="170" y="620" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
-<text x="186" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
-<path d="M 260,629 H 288" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<text x="294" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
-<path d="M 377,629 H 405" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-<text x="411" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
-<path d="M 457,629 H 485" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-<text x="491" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
-<path d="M 583,629 H 611" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
-<text x="617" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event (after commit)</text>
-<path d="M 737,629 H 765" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-<text x="771" y="632" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
+<text x="40" y="530" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT: delayed = now &gt; scheduledStartAt; delaySeconds = max(0, now − scheduledStartAt); client shows &quot;Delayed by N min&quot;. The status never changes by itself.</text>
+<text x="40" y="546" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">LIVE or COMPLETED: timing has only scheduledStartAt and startedAt (client shows &quot;Auction start time: hh:mm&quot;); no delay or early figure after the start.</text>
+<text x="40" y="562" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT also returns startReadiness { teams, players, minPlayersToStart, eligible } from the team/player count providers (no lock; Start re-checks).</text>
+<text x="40" y="578" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Owner gets canManage=true; another auctioneer in the same city gets canManage=false (read-only, Q8/Q12); any other auction is 404 AUCTION_NOT_FOUND.</text>
+<text x="40" y="594" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">timing (DRAFT): { scheduledStartAt, serverTime, delayed, delaySeconds }. Seconds as long; the client rounds to minutes and ticks from serverTime.</text>
+<line x1="40" y1="624" x2="1096" y2="624" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="656" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="60" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
+<rect x="170" y="652" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<text x="186" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
+<path d="M 260,661 H 288" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="294" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
+<path d="M 377,661 H 405" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="411" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<path d="M 457,661 H 485" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="491" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
+<path d="M 583,661 H 611" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+<text x="617" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event (after commit)</text>
+<path d="M 737,661 H 765" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="771" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
     </svg>
     </div>
   </div>

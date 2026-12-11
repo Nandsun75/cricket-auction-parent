@@ -27,7 +27,7 @@
     <div class="scroll">
     <svg viewBox="0 112 1136 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hld-title hld-desc">
       <title id="hld-title">Auction start and LIVE edit lock: modules and data</title>
-      <desc id="hld-desc">Architecture of EPIC-001: the auctioneer client calls the auction, team and player modules; team and player call the auction module&#x27;s guard and implement its start-check interface; auction publishes AuctionStarted; every module owns its own PostgreSQL tables.</desc>
+      <desc id="hld-desc">Architecture of EPIC-001: the auctioneer client calls the auction, team and player modules; team and player call the auction module&#x27;s guard and implement its count interfaces used at start; auction publishes AuctionStarted; every module owns its own PostgreSQL tables.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -82,7 +82,7 @@
 <text x="246" y="289" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MOD</text>
 <text x="308" y="308" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">team</text>
 <text x="308" y="323" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">owns team_team</text>
-<text x="308" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">implements StartCheck</text>
+<text x="308" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">TeamCountProvider</text>
 <rect x="472" y="272" width="184" height="80" rx="6" fill="#f5f5f5"/>
 <rect x="472" y="272" width="184" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
 <rect x="480" y="280" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
@@ -96,7 +96,7 @@
 <text x="758" y="289" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MOD</text>
 <text x="820" y="308" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">player</text>
 <text x="820" y="323" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">owns player_player</text>
-<text x="820" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">implements StartCheck</text>
+<text x="820" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">PlayerCountProvider</text>
 <rect x="984" y="272" width="112" height="80" rx="6" fill="#f5f5f5"/>
 <rect x="984" y="272" width="112" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
 <rect x="992" y="280" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
