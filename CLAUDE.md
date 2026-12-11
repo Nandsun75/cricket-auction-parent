@@ -39,7 +39,7 @@ URLs: app :8080 (`/actuator/health`, `/swagger-ui.html`), Grafana :3000, Prometh
 - **No JPA/Hibernate.** Spring JDBC (`JdbcClient`/`NamedParameterJdbcTemplate`); batch inserts for bulk work. Optimistic locking with a `version` column on bid/sale updates (`OptimisticLockingFailureException` → 409 `CONCURRENT_UPDATE`).
 - REST under `/api/v1`, OpenAPI via springdoc. Errors: throw `ApiException(status, "ERROR_CODE", message)`; `GlobalExceptionHandler` renders RFC 7807 with `errorCode` and `requestId`.
 - Security: JWT bearer on everything except `POST /api/v1/auth/login`, health, metrics, docs. Roles from the `roles` claim; check with `@PreAuthorize("hasRole('AUCTIONEER')")`. Passwords with BCrypt (`PasswordEncoder` bean).
-- Amounts: integer types until Open Question Q7 is answered. Times: `Instant`/`timestamptz`.
+- Amounts are points (no currency), up to 1,000,000,000 per team (Q7): `long` in Java, `bigint` in PostgreSQL (totals across teams exceed `int`); validate `0..1_000_000_000` at the API. Times: `Instant`/`timestamptz`.
 - Background work: inject `@Qualifier(ExecutorConfig.BULK_UPLOAD_EXECUTOR)`; it propagates the request context.
 - Profiles: `local` (default; laptop/IDE + docker compose, fixed local-only values, PostgreSQL on localhost:5432 db `cricket_auction` user/password `cricket`), `dev` (shared K8s dev), `uat`, `prod`. Tests: `test` (unit/component) and the functional base sets its own DB.
 - Config: no real secrets in the repo; `dev`/`uat`/`prod` get everything sensitive from env vars (K8s Secrets, Actions secrets).

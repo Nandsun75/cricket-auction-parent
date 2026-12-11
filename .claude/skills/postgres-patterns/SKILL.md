@@ -20,7 +20,7 @@ metadata:
 | Use | Type | Avoid |
 |---|---|---|
 | Ids | `bigint generated always as identity` | `serial`, random UUID as PK |
-| Amounts (until Q7 is answered) | `bigint` (smallest unit) | `float`, `double`, `money` |
+| Amounts (points, no currency, max 1,000,000,000 per team) | `bigint` + `check (x between 0 and 1000000000)` | `float`, `double`, `money` |
 | Text | `text` + `check (char_length(x) <= n)` | `varchar(255)` by habit |
 | Time | `timestamptz` | `timestamp` |
 | States | `text` + `check (status in ('DRAFT','LIVE','COMPLETED'))` | int codes |

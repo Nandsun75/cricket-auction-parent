@@ -124,7 +124,7 @@ public class AuctionService {
 
 - Business errors: `throw new ApiException(status, "UPPER_SNAKE_CODE", "message")`. The `errorCode` is the contract the tester asserts on: use exactly the code in the story's API Contract.
 - Inject a `Clock` for time; use `Instant` / `timestamptz`.
-- Amounts are integer types (`long`) until Open Question Q7 is answered.
+- Amounts are points (no currency), up to 1,000,000,000 per team: `long`, validated with `@PositiveOrZero @Max(1_000_000_000)`.
 - Cross-module side effects: publish an event (`ApplicationEventPublisher`), listen with `@ApplicationModuleListener` in the other module.
 
 ## Background work
