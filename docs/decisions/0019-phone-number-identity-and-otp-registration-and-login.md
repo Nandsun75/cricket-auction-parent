@@ -1,6 +1,6 @@
 # ADR-0019: Phone-number identity, OTP registration and OTP login with Twilio Verify
 
-- Status: Proposed (EPIC-002, awaiting the user's approval of the design). The user answered E2-Q1..E2-Q13 on 2026-12-12 and changed the OTP provider and code format later the same day; no product questions are open.
+- Status: Accepted (EPIC-002 design approved by the user on 2026-12-12). The user answered E2-Q1..E2-Q13 on 2026-12-12, changed the OTP provider and code format later the same day and confirmed the Twilio facts; no product questions are open. All auth stories (registration, login, tokens, refresh, logout) belong to EPIC-002.
 - Date: 2026-12-12
 - Deciders: user (product owner), lead/architect
 - Amends: ADR-0006 (no `PasswordEncoder`, no password login). Relies on: ADR-0016 (device sessions, client IP, refresh grace; EPIC-001, PR #4).
