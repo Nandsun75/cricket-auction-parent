@@ -27,7 +27,7 @@
     <div class="scroll">
     <svg viewBox="0 0 1136 904" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-verify-otp-title seq-verify-otp-desc">
       <title id="seq-verify-otp-title">Verify the OTP and open a session</title>
-      <desc id="seq-verify-otp-desc">Sequence for POST /api/v1/auth/register/verify and /login/verify: the auth module counts the try, compares the hashed code, answers 401 for an expired or wrong code, then creates the user (register) or updates the last login (login), opens a device session and returns the access and refresh tokens.</desc>
+      <desc id="seq-verify-otp-desc">Sequence for POST /api/v1/auth/register/verify and /login/verify: the auth module counts the try, compares the hashed code, answers 401 for an expired or wrong code, then creates the user if the number is new or updates the last login, opens a device session and returns the tokens with the stored first and last name.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -75,8 +75,8 @@
 <rect x="726" y="484" width="92" height="12" rx="2" fill="#f5f5f5"/>
 <text x="772" y="493" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CONSUME + USER</text>
 <path d="M 972,536 H 572" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-<rect x="726" y="516" width="92" height="12" rx="2" fill="#f5f5f5"/>
-<text x="772" y="525" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER ID OR 409</text>
+<rect x="732" y="516" width="80" height="12" rx="2" fill="#f5f5f5"/>
+<text x="772" y="525" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER + NAMES</text>
 <path d="M 572,568 H 972" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
 <rect x="734" y="548" width="76" height="12" rx="2" fill="#f5f5f5"/>
 <text x="772" y="557" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">NEW SESSION</text>
@@ -85,7 +85,7 @@
 <text x="666" y="615" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN ACCESS JWT</text>
 <path d="M 564,664 H 164" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 <rect x="318" y="644" width="92" height="12" rx="2" fill="#f5f5f5"/>
-<text x="364" y="653" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">201/200 TOKENS</text>
+<text x="364" y="653" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TOKENS + NAMES</text>
 <rect x="72" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
 <rect x="72" y="64" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
 <rect x="80" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
@@ -105,11 +105,11 @@
 <text x="976" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
 <text x="976" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auth_otp_request · auth_user</text>
 <text x="40" y="744" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">VERIFY THE OTP (ADR-0019, SESSIONS ADR-0016) · POST /API/V1/AUTH/REGISTER/VERIFY · POST /API/V1/AUTH/LOGIN/VERIFY · {CHALLENGEID, CODE, CITY?} · PUBLIC</text>
-<text x="40" y="762" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The try is counted before the compare: UPDATE ... SET attempts = attempts + 1 WHERE id, purpose of this endpoint, SENT, not consumed, not superseded, not expired, attempts &lt; 5 RETURNING.</text>
+<text x="40" y="762" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The try is counted before the compare: UPDATE ... SET attempts = attempts + 1 WHERE id, purpose of this endpoint, SENT or TEST_CODE, live, attempts &lt; max-attempts RETURNING.</text>
 <text x="40" y="778" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">No row: 401 OTP_EXPIRED, the app asks for a new code. Wrong code (MessageDigest.isEqual on the HMAC): 401 INVALID_OTP with attemptsLeft; the counted try stays committed.</text>
-<text x="40" y="794" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Right code, one transaction: consume the challenge. Register: INSERT auth_user with the names kept on the challenge; a number registered meanwhile gives 409 PHONE_ALREADY_REGISTERED.</text>
-<text x="40" y="810" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Login: UPDATE last_login_at of the user. Both then insert a device session (hash of a new refresh token, ADR-0016) and sign the access JWT: sub = user id, roles [AUCTIONEER], city if sent.</text>
-<text x="40" y="826" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Register answers 201, login 200, with { accessToken, tokenType, expiresIn, refreshToken }. FinalLog events carry the challenge id or user id, never the phone or the code.</text>
+<text x="40" y="794" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Right code, one transaction: consume the challenge. Register: INSERT auth_user ON CONFLICT (phone) DO NOTHING; a number that already had an account keeps its names and logs in.</text>
+<text x="40" y="810" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Login (or register of a known number): UPDATE last_login_at. Then insert a device session (ADR-0016) and sign the access JWT: sub = user id, roles [AUCTIONEER], city if sent.</text>
+<text x="40" y="826" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">201 when an account was created, otherwise 200: { accessToken, tokenType, expiresIn, refreshToken, firstName, lastName } with the stored names. Logs never hold the phone or code.</text>
 <line x1="40" y1="840" x2="1096" y2="840" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
 <text x="40" y="856" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
 <rect x="40" y="869" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
