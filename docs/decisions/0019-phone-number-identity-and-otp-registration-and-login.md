@@ -1,6 +1,6 @@
-# ADR-0019: Phone-number identity, OTP registration and OTP login through an SMS port
+# ADR-0019: Phone-number identity, OTP registration and OTP login with Twilio Verify
 
-- Status: Proposed (EPIC-002, awaiting the user's approval of the design). The user answered E2-Q1..E2-Q13 on 2026-12-12; no product questions are open.
+- Status: Proposed (EPIC-002, awaiting the user's approval of the design). The user answered E2-Q1..E2-Q13 on 2026-12-12 and changed the OTP provider and code format later the same day; no product questions are open.
 - Date: 2026-12-12
 - Deciders: user (product owner), lead/architect
 - Amends: ADR-0006 (no `PasswordEncoder`, no password login). Relies on: ADR-0016 (device sessions, client IP, refresh grace; EPIC-001, PR #4).
@@ -18,28 +18,31 @@ On 2026-12-12 the user replaced username/password authentication entirely (EPIC-
 | # | Answer |
 |---|---|
 | E2-Q1 | Registering a number that is already registered sends the OTP anyway; after verification the person is logged in. There is no "already registered" error. |
-| E2-Q2 | A 4-digit OTP, valid 10 minutes. The other limits are kept, except that tries are tightened by E2-Q10. |
-| E2-Q3 | Twilio is the SMS provider. |
+| E2-Q2 | ~~A 4-digit OTP, valid 10 minutes.~~ **Replaced 2026-12-12 by C2:** 6 digits, valid 5 minutes. The other limits are kept, except that tries are tightened by E2-Q10. |
+| E2-Q3 | Twilio is the provider. ~~Programmable Messaging with our own codes.~~ **Refined 2026-12-12 by C1:** Twilio Verify. |
 | E2-Q4 | dev: fixed test numbers that accept a fixed code (allow-list from config). uat and prod: real Twilio OTPs only. |
 | E2-Q5 | The app shows a fixed `+91`. The API accepts exactly 10 digits and nothing else. |
 | E2-Q6 | Names contain letters only (any script): `firstName` 1–100 characters, `lastName` up to 100, trimmed. See E2-Q11 for spaces. |
 | E2-Q7 | Recycled or changed numbers are out of scope. |
 | E2-Q8 | The verify responses return the tokens plus `firstName` and `lastName`. |
 | E2-Q9 | 60-second refresh grace period (ADR-0016 option b). |
-| E2-Q10 | 3 tries per code, and at most 10 wrong tries per number per day across all codes. |
+| E2-Q10 | 3 tries per code, and at most 10 wrong tries per number per day across all codes. Re-checked against 6 digits on 2026-12-12: kept (see "Guessing"). |
 | E2-Q11 | No spaces: `firstName` and `lastName` are each a single word of letters, with no spaces, dots, apostrophes, hyphens or digits. |
-| E2-Q12 | For now dev also sends real Twilio SMS to numbers that are not on the test list, capped at about 50 a day. Once the feature is in UAT, real SMS is turned off in dev, so only the test numbers work there. It must be a config switch, not a code change. (The user said "dev and QA"; QA is our `dev` profile. uat stays real Twilio only.) |
-| E2-Q13 | The user sets up Twilio (account, budget, India DLT registration). The message is English only. |
+| E2-Q12 | Dev also sends real OTPs (now through Twilio Verify) to numbers that are not on the test list, capped at about 50 a day. Once the feature works and is released to UAT, real SMS is turned off in dev only, with the existing config switch, so only the test numbers work there. uat and prod: real Twilio only. (The user said "dev and QA"; QA is our `dev` profile.) **Confirmed by the user 2026-12-12.** |
+| E2-Q13 | The user sets up Twilio (account, budget, India DLT registration). The message is English only. ~~Our own text "1234 is your CricketAuction OTP…".~~ **Replaced 2026-12-12 by C3:** Verify sends its own template; see "Message text and DLT". |
+| C1 (2026-12-12) | Use **Twilio Verify**, not Programmable Messaging. Twilio generates, sends and checks the code. The app keeps its own limits (per number, per IP, daily wrong-try budget, global SMS cap) and the dev test-number allow-list with a fixed code, which is checked locally and never sent to Twilio. |
+| C2 (2026-12-12) | The OTP is **6 digits, valid 5 minutes**, set on the Verify service. |
+| C3 (2026-12-12) | Record which text and language Verify uses and what DLT work remains for the user; mark Twilio facts that were not checked. |
 
 An earlier draft of this ADR (EPIC-001 rev3, 2026-12-11, never approved) used one combined OTP flow that hid whether a number is registered. The user asked for separate flows and an explicit "register first" error on login, so this ADR replaces that draft.
 
 Forces:
-- Every OTP SMS costs money.
+- Every OTP costs money.
 - Open OTP endpoints are an abuse target:
   - SMS pumping (bots sending SMS for revenue share)
   - SMS bombing of one victim
-  - guessing the code, which with 4 digits has only 10^4 values
-- The login endpoint reveals whether a number is registered (requested). The register endpoint no longer does, because it sends a code in both cases (E2-Q1).
+  - guessing the code (10^6 values with 6 digits)
+- The login endpoint reveals whether a number is registered (requested). The register endpoint does not, because it sends a code in both cases (E2-Q1).
 - Functional tests must receive OTPs without a real SMS, and so must manual testers in dev.
 - The app runs on 2–6 pods, so every limit must hold across pods.
 
@@ -50,23 +53,22 @@ Forces:
   - Login checks `auth_user` before sending and refuses unknown numbers with no SMS.
   - Register always sends; at verification a known number simply logs in (E2-Q1).
 
-**Where OTPs and counters live**
+**Who generates, sends and checks the code (C1)**
+- (a) Our app generates the code, stores an HMAC of it and sends the text through Twilio Programmable Messaging (the first version of this ADR). Replaced by the user's decision: it needs an `OTP_HMAC_SECRET`, our own message text and our own DLT template.
+- (b) **Chosen:** Twilio Verify generates, sends and checks the code. The app never sees or stores a real code. It keeps what Verify does not give it:
+  - our limits and the global SMS cap, across pods (Verify has its own protections, but not our business limits)
+  - the challenge (`challengeId`), so the flow stays bound to one request, one purpose and the names typed at registration
+  - the dev test numbers with a fixed code, checked locally
+- Costs of (b): the flow and its adapter are tied to one vendor; Verify is billed per verification (the price is for the user to check).
+
+**Where challenges and counters live**
 - (a) In memory per pod. Rejected: limits multiply by the pod count, and a verify can land on another pod.
 - (b) Redis with TTL keys. Rejected: new stateful infrastructure for a few rows per minute (same reason as in ADR-0016).
-- (c) Twilio Verify, where Twilio generates and checks the code. Rejected:
-  - the dev fixed-code test numbers and our own limits and SMS cap are still needed
-  - it ties the flow and the tests to the vendor
-  - it charges per verification on top of the SMS
-- (d) **Chosen:** an `auth_otp_request` table in PostgreSQL. One row per request is both the challenge and the counter. Twilio Programmable Messaging only delivers the text.
-
-**How the code is stored**
-- (a) Plain text. Rejected.
-- (b) SHA-256. Rejected: trivially reversed.
-- (c) **Chosen:** HMAC-SHA256 with a server secret that is not in the database (`OTP_HMAC_SECRET`), over the request id plus the code. With 4 digits the secret is what protects the codes, so it must never sit next to a database dump.
+- (c) **Chosen:** an `auth_otp_request` table in PostgreSQL. One row per request is both the challenge and the counter. It stores no code.
 
 **Codes for tests and for dev**
-- Functional tests (`local`, `test`): a fake `OtpSender` keeps the sent codes in memory, and the tests read them in the same JVM. No HTTP endpoint ever returns a code.
-- dev manual testing (E2-Q4): an allow-list of test numbers that accept one fixed code from config. No SMS is sent for them.
+- Functional tests (`local`, `test`): a fake `OtpProvider` generates 6-digit codes and keeps them in memory; the tests read them in the same JVM. No HTTP endpoint ever returns a code.
+- dev manual testing (E2-Q4): an allow-list of test numbers that accept one fixed code from config. Nothing is sent to Twilio for them, neither the start nor the check.
   - Rejected: enabling the fake in dev. Testers could not read codes from it.
   - Rejected: a code-returning endpoint. It would be an account-takeover endpoint if ever exposed.
   - Both the fake and the test numbers are refused at startup outside their profiles.
@@ -75,7 +77,7 @@ Forces:
 
 ### Phone number (E2-Q5)
 - The API field `phone` is **exactly 10 digits**, matching `^[6-9][0-9]{9}$`. No spaces, hyphens, `+91`, `91` or leading `0`. Otherwise 400 `INVALID_PHONE_NUMBER`.
-- It is stored and compared as E.164: `+91` followed by the 10 digits.
+- It is stored and compared as E.164: `+91` followed by the 10 digits. That is also the `To` sent to Twilio.
 - The app shows a fixed `+91`. Supporting more countries later means `libphonenumber` and a country allow-list.
 - The phone number is PII: never in the JWT, a log line or a FinalLog event.
 
@@ -99,30 +101,31 @@ CREATE TABLE auth_user (
   CONSTRAINT auth_user_phone_uk UNIQUE (phone_e164)                  -- the identity
 );
 
-CREATE TABLE auth_otp_request (             -- one row per register/login request; also the counters
-  id            uuid        PRIMARY KEY,                             -- random; the public challengeId when a code exists
-  purpose       text        NOT NULL CHECK (purpose IN ('REGISTER','LOGIN')),
-  phone_e164    text        NOT NULL,
-  first_name    text        NULL,                                    -- REGISTER only; used if the number is new
-  last_name     text        NULL,
-  client_ip     inet        NOT NULL,
-  outcome       text        NOT NULL CHECK (outcome IN ('PENDING','SENT','SEND_FAILED','TEST_CODE','NOT_REGISTERED')),
-  code_hash     bytea       NULL,                                    -- HMAC-SHA256(OTP_HMAC_SECRET, id || code); NULL when refused
-  created_at    timestamptz NOT NULL,
-  expires_at    timestamptz NULL,                                    -- created_at + validity (10 min); NULL when refused
-  attempts      integer     NOT NULL DEFAULT 0,
-  max_attempts  smallint    NOT NULL DEFAULT 0,                      -- tries allowed for this code: min(3, wrong-try budget left today)
-  consumed_at   timestamptz NULL,                                    -- right code entered
-  superseded_at timestamptz NULL,                                    -- a newer code was issued for the number
-  CONSTRAINT auth_otp_request_code_ck CHECK ((code_hash IS NULL) = (outcome = 'NOT_REGISTERED'))
+CREATE TABLE auth_otp_request (             -- one row per register/login request; also the counters. No code is stored.
+  id               uuid        PRIMARY KEY,                          -- random; the public challengeId when a code was started
+  purpose          text        NOT NULL CHECK (purpose IN ('REGISTER','LOGIN')),
+  phone_e164       text        NOT NULL,
+  first_name       text        NULL,                                 -- REGISTER only; used if the number is new
+  last_name        text        NULL,
+  client_ip        inet        NOT NULL,
+  outcome          text        NOT NULL CHECK (outcome IN ('PENDING','SENT','SEND_FAILED','TEST_CODE','NOT_REGISTERED')),
+  verification_sid text        NULL,                                 -- Twilio Verify SID (traceability only), when SENT
+  created_at       timestamptz NOT NULL,
+  expires_at       timestamptz NULL,                                 -- created_at + validity (5 min); NULL when refused
+  attempts         integer     NOT NULL DEFAULT 0,
+  max_attempts     smallint    NOT NULL DEFAULT 0,                   -- tries allowed for this code: min(3, wrong-try budget left today)
+  consumed_at      timestamptz NULL,                                 -- right code entered
+  superseded_at    timestamptz NULL,                                 -- a newer code was started for the number
+  CONSTRAINT auth_otp_request_expiry_ck CHECK ((expires_at IS NULL) = (outcome = 'NOT_REGISTERED'))
 );
 CREATE INDEX auth_otp_request_phone_idx   ON auth_otp_request (phone_e164, created_at);
 CREATE INDEX auth_otp_request_ip_idx      ON auth_otp_request (client_ip, created_at);
 CREATE INDEX auth_otp_request_created_idx ON auth_otp_request (created_at);
 ```
 - `auth_refresh_token` is ADR-0016's table, with an FK to `auth_user` in the same module.
-- There is no `username`, `password_hash`, login-failure table or registration token. Nothing of the earlier designs was built, so no migration has to undo them.
+- There is no `username`, `password_hash`, code hash, OTP secret, login-failure table or registration token. Nothing of the earlier designs was built, so no migration has to undo them.
 - Rows older than the longest counting window (1 day) are deleted opportunistically on each request, in small batches. No scheduler.
+- What Verify made redundant (C1): the code hash column, `OTP_HMAC_SECRET` and our code generation. What stays, because Verify does not cover it: the row per request (limits, SMS cap, purpose, names, single use, supersede), `attempts`/`max_attempts` (the daily wrong-try budget) and `expires_at` (our 5 minutes hold even if the service setting differs).
 
 ### Request a code
 - `POST /api/v1/auth/register` (public), body `{ firstName, lastName?, phone }`.
@@ -134,42 +137,46 @@ Both run the same service with a different `purpose`:
 3. **Per client IP:** 20 requests in the last hour, counting every outcome → 429. The client IP comes from Tomcat's `RemoteIpValve` (ADR-0016).
 4. **Login only:** read `auth_user` by phone.
    - No user → insert a `NOT_REGISTERED` row, commit, and return 404 `PHONE_NOT_REGISTERED` with detail "This mobile number is not registered. Please register first."
-   - The row must be committed although an error is returned: the service returns a result, or `noRollbackFor` on that exception. No SMS is sent.
+   - The row must be committed although an error is returned: the service returns a result, or `noRollbackFor` on that exception. Nothing is sent.
    - **Register never reads `auth_user` here.** A known number gets a code like a new one (E2-Q1).
-5. **Send limits.** Only rows with a code count (`PENDING`, `SENT`, `SEND_FAILED`, `TEST_CODE`), for both purposes together:
+5. **dev, real SMS off** (`app.sms.real-sms-enabled=false`, E2-Q12): a number that is not on the test list gets 400 `NOT_A_TEST_NUMBER`, with no row and nothing sent.
+6. **Send limits.** Only rows that started a code count (`PENDING`, `SENT`, `SEND_FAILED`, `TEST_CODE`), for both purposes together:
    - resend wait: the newest such row of the number is less than 30 s old → 429
    - per number: 5 in the last hour, 10 in the last day → 429
    - wrong tries per number (E2-Q10): `sum(attempts) - count(consumed_at)` over the number's rows of the last 24 h. At 10 or more → 429, with `Retry-After` until the oldest of those rows leaves the window. Otherwise the new row gets `max_attempts = min(3, 10 - wrongToday)`, so at most 10 wrong guesses a day can ever be made.
-   - global daily SMS cap: 1,000 SMS in the last 24 h, counting `PENDING`, `SENT` and `SEND_FAILED` (not `TEST_CODE`) → 503 `OTP_UNAVAILABLE`, plus `FinalLog.event("auth", "otp.daily-cap-reached")` for alerting.
+   - global daily SMS cap: 1,000 in the last 24 h, counting `PENDING`, `SENT` and `SEND_FAILED` (not `TEST_CODE`) → 503 `OTP_UNAVAILABLE`, plus `FinalLog.event("auth", "otp.daily-cap-reached")` for alerting. Test numbers do not count.
 
    Every 429 is `OTP_RATE_LIMITED` with `Retry-After`. Limit refusals are not stored. The per-IP and global counts are not serialized across numbers, so they can overshoot by a few concurrent requests; that is accepted.
-6. Mark the number's live codes `superseded_at = now`, so only the newest code works, whatever its purpose.
-7. **Test number in dev** (see below): the code is the configured fixed code; insert the row with outcome `TEST_CODE` and commit. No SMS.
-   - **A number that is not on the list, while real SMS is off** (`app.sms.real-sms-enabled=false`, dev only, E2-Q12): 400 `NOT_A_TEST_NUMBER`, with no row and no SMS. This check runs before step 5.
-8. **Otherwise:** generate the code with `SecureRandom`, uniform, zero-padded, **4 digits**. Insert the row (`PENDING`, plus the names for `REGISTER`) and commit.
-9. **After commit**, call `OtpSender.send(phone, code, validFor)` with a 5 s timeout.
-   - Success → `SENT`, 202 `{ challengeId, expiresIn, resendAfter }`.
-   - Error or timeout → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
+7. Mark the number's live challenges `superseded_at = now`, so only the newest challenge works, whatever its purpose.
+8. **Test number in dev** (see below): insert the row with outcome `TEST_CODE` (no code stored) and commit. Nothing is sent to Twilio; 202 at once.
+9. **Otherwise:** insert the row (`PENDING`, plus the names for `REGISTER`, `expires_at = now + 5 min`) and commit.
+10. **After commit**, call `OtpProvider.start(phone)` with a 5 s timeout. Twilio Verify generates the 6-digit code and sends the SMS.
+    - Success → `SENT` with the `verification_sid`, 202 `{ challengeId, expiresIn, resendAfter }`.
+    - Error or timeout (including a refusal by Twilio) → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
 
-   A `TEST_CODE` row answers the same 202 at once.
-
-Resending is simply calling `register` or `login` again after `resendAfter`; there is no separate resend endpoint.
+Resending is simply calling `register` or `login` again after `resendAfter`; there is no separate resend endpoint. It supersedes the earlier challenge and starts a new verification.
 
 ### Verify the code
 - `POST /api/v1/auth/register/verify` and `POST /api/v1/auth/login/verify` (public).
-- Body `{ challengeId, code, city? }`. `code` must be exactly 4 digits, otherwise 400 `VALIDATION_FAILED`.
+- Body `{ challengeId, code, city? }`. `code` must be exactly 6 digits, otherwise 400 `VALIDATION_FAILED`.
 
-1. **Count the try** in one statement, before the compare:
+1. **Count the try** in one statement, committed on its own, before any check:
    ```sql
    UPDATE auth_otp_request SET attempts = attempts + 1
     WHERE id = :id AND purpose = :purpose AND outcome IN ('SENT','TEST_CODE')
       AND consumed_at IS NULL AND superseded_at IS NULL
       AND expires_at > :now AND attempts < max_attempts
-   RETURNING phone_e164, first_name, last_name, code_hash, attempts;
+   RETURNING phone_e164, first_name, last_name, outcome, attempts, max_attempts;
    ```
    No row → 401 `OTP_EXPIRED`. That covers an unknown id, the other flow, an expired, used or replaced code, and tries used up.
-2. **Compare the HMAC** in constant time (`MessageDigest.isEqual`). Wrong → 401 `INVALID_OTP` with `attemptsLeft`; the counted try stays committed.
-3. **Right code, one transaction.** Set `consumed_at`, then:
+2. **Check the code**, outside any transaction:
+   - `TEST_CODE` row (dev): compare with `app.security.otp.test-code` in constant time (`MessageDigest.isEqual`). Twilio is never called.
+   - Otherwise `OtpProvider.check(phone, code)`, 5 s timeout, no retry:
+     - `APPROVED` → step 3
+     - `WRONG` (Verify answers that the verification is still pending) → 401 `INVALID_OTP` with `attemptsLeft`; the counted try stays
+     - `EXPIRED` (Verify has no pending verification for the number, reported as 404) → 401 `OTP_EXPIRED`
+     - error or timeout → 503 `OTP_CHECK_FAILED` (new error code). The counted try stays: we cannot know whether Twilio checked the code.
+3. **Right code, one transaction.** `UPDATE auth_otp_request SET consumed_at = :now WHERE id = :id AND consumed_at IS NULL AND superseded_at IS NULL`; 0 rows (a parallel verify won, or a new code was requested meanwhile) → 401 `OTP_EXPIRED`. Then:
    - **`REGISTER`:**
      - `INSERT INTO auth_user (...) VALUES (...) ON CONFLICT ON CONSTRAINT auth_user_phone_uk DO NOTHING RETURNING id, first_name, last_name`.
      - A row comes back → a new account, answer **201**.
@@ -181,51 +188,81 @@ Resending is simply calling `register` or `login` again after `resendAfter`; the
    - Response body (E2-Q8): `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken, firstName, lastName }`. `lastName` is `null` when absent.
    - The refresh response stays as in ADR-0016, with tokens only.
 
-**Guessing (4 digits, E2-Q10).** 3 tries per code and at most 10 wrong tries per number per day allow 10 guesses a day against 10^4 codes:
-- a success chance of 0.1 % per number per day
-- about 3 % for an attacker who keeps at it for a month against one known number
+Verify checks against the number, not against our challenge. Our row decides which challenge is live; the 5-minute `expires_at` is enforced by us even if the Verify service keeps a code longer.
 
-A real user who mistypes 10 times in a day waits until the window passes.
+**Guessing (6 digits, E2-Q10 re-checked).** 3 tries per code and at most 10 wrong tries per number per day allow 10 guesses a day against 10^6 codes:
+- a success chance of 0.001 % per number per day
+- about 0.03 % for an attacker who keeps at it for a month against one known number
+
+That is 100 times lower than with the earlier 4 digits. There is no security reason to change the limits, so they are kept. They could be relaxed for convenience later; that would be a product decision. A real user who mistypes 10 times in a day waits until the window passes. Verify's own per-verification check limit (UNVERIFIED, believed to be 5) is higher than our 3, so ours applies first.
 
 Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), never on 401 `OTP_EXPIRED` or `INVALID_OTP`.
 
-### SMS port and Twilio (E2-Q3)
-- `OtpSender` is an outbound port inside the auth module (`auth.internal.sms`), since no other module sends SMS: `send(PhoneNumber to, String code, Duration validFor)`.
-- **`TwilioOtpSender`** calls Twilio Programmable Messaging (`POST /2010-04-01/Accounts/{AccountSid}/Messages.json`) through Spring's `RestClient`, with HTTP basic auth, a 5 s timeout and no retry. That needs no new dependency (no Twilio SDK in `pom.xml`).
-  - Sender: a Twilio Messaging Service SID, or a DLT-registered sender ID.
-  - India requires TRAI DLT registration of the entity, the sender ID and the message template. **The user sets up the Twilio account, the budget and the DLT registration (E2-Q13).**
-  - Message (English only): "1234 is your CricketAuction OTP. It is valid for 10 minutes. Do not share it."
-- **Credentials** come only from environment variables (K8s Secrets, Actions secrets): `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` (or `TWILIO_FROM`), and the DLT template id if Twilio needs it in the request.
-- The adapter logs neither request nor response bodies, because the text contains the code. It logs only the Twilio message SID and status.
-- `app.sms.provider` selects `twilio` or `fake`.
+### OTP provider port and Twilio Verify (E2-Q3, C1)
+- `OtpProvider` is an outbound port inside the auth module (`auth.internal.otp`), since no other module uses OTPs:
+  - `start(PhoneNumber to)` → the verification SID
+  - `check(PhoneNumber to, String code)` → `APPROVED`, `WRONG` or `EXPIRED`
+  - both throw a provider exception on any error or timeout
+- **`TwilioVerifyOtpProvider`** calls the Twilio Verify v2 REST API through Spring's `RestClient`, with HTTP basic auth (Account SID, Auth Token), a 5 s timeout and no retry. That needs no new dependency (no Twilio SDK in `pom.xml`). The calls, **UNVERIFIED** (to be confirmed against Twilio's documentation when the adapter is built):
+  - start: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/Verifications` with `To` (E.164), `Channel=sms` and `Locale=en`
+  - check: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/VerificationCheck` with `To` and `Code`; `status` is `approved` when right and `pending` when wrong; 404 when no pending verification exists (expired, approved or too many tries)
+- **`FakeOtpProvider`** (`local`, `test`): generates a uniform 6-digit code with `SecureRandom`, keeps the latest code per number in memory, and `check` compares it. Functional tests read it in-process.
+- **Credentials** come only from environment variables (K8s Secrets, Actions secrets):
+  - `TWILIO_ACCOUNT_SID`
+  - `TWILIO_AUTH_TOKEN`
+  - `TWILIO_VERIFY_SERVICE_SID`
+- The adapter never logs request or response bodies (the check request contains the code). It logs only the verification SID and status.
+- `app.sms.provider` selects `twilio-verify` or `fake`.
 
-### Profiles: fake sender and dev test numbers (E2-Q4)
+### Verify service settings, message text and DLT (C2, C3)
+The user creates and configures the Verify service in Twilio. The app expects:
+- code length **6** (the API rejects any other length)
+- code validity **5 minutes** (our `expires_at` enforces it anyway)
+- friendly name **CricketAuction** (it appears in the message)
+
+The message text is Verify's own template, not ours. Twilio facts in this section are **UNVERIFIED** (from general knowledge, not checked against Twilio's current documentation); the user confirms them while setting up Twilio:
+- Text: Verify's default SMS template, believed to read like "Your CricketAuction verification code is: 123456", with the friendly name filled in.
+- Language: chosen per request by `Locale`; we always send `en` (E2-Q13, English only). Without it Verify is believed to pick English by default.
+- Code length: believed configurable on the service (4–10 digits).
+- Validity: the default is believed to be 10 minutes; whether a custom 5 minutes can be set on the service, or only by asking Twilio, must be checked. If it cannot, our 5 minutes still apply and the code simply stays valid longer at Twilio.
+- Resend: starting a new verification for a number with a pending one is believed to send the same code again rather than a new one. That is acceptable: the number is the same, and our row supersedes the older challenge.
+- India DLT: it must be checked whether Verify sends to Indian numbers through Twilio's own pre-registered sender and templates, or whether the user must register their own entity, sender ID (header) and template on a DLT platform and link them to the Verify service.
+
+**DLT and setup work left for the user** (E2-Q13):
+1. Create the Verify service with the settings above and note its SID.
+2. Confirm the India DLT route for Verify (previous point) and complete whatever registration it needs, including the template text if Twilio requires a custom one.
+3. Restrict SMS geo-permissions to India, and enable Twilio's own fraud protection for Verify if offered.
+4. Set the budget and alerts, and check the per-verification price.
+5. Put the three credentials into the dev, uat and prod secrets.
+
+### Profiles: fake provider and dev test numbers (E2-Q4, E2-Q12)
 | Profile | `app.sms.provider` | Test numbers |
 |---|---|---|
 | `local`, `test` | `fake` (in-memory, read by functional tests in-process) | not allowed |
-| `dev` (also used as "QA") | `twilio` for other numbers while `app.sms.real-sms-enabled=true` (now, cap about 50/day); refused with 400 `NOT_A_TEST_NUMBER` once it is set to false after UAT release (E2-Q12) | allowed: `app.security.otp.test-numbers` + `app.security.otp.test-code` |
-| `uat`, `prod` | `twilio` only | not allowed |
+| `dev` (also used as "QA") | `twilio-verify` for other numbers while `app.sms.real-sms-enabled=true` (now, cap about 50/day); refused with 400 `NOT_A_TEST_NUMBER` once it is set to false after the UAT release (E2-Q12) | allowed: `app.security.otp.test-numbers` + `app.security.otp.test-code` |
+| `uat`, `prod` | `twilio-verify` only | not allowed |
 
-- **Startup refusal.** An auth configuration check fails the application at startup in two cases:
+- **Startup refusal.** An auth configuration check fails the application at startup when:
   - `fake` is active together with any profile other than `local` or `test`
   - `test-numbers` or `test-code` is set (non-empty) together with any profile other than `dev`
   - `app.sms.real-sms-enabled=false` together with any profile other than `dev`: uat and prod must always send real SMS
+  - `twilio-verify` is selected and any of the three Twilio credentials is missing
 
-  That includes `local`, `test`, `uat` and `prod`. The fixed-code path therefore cannot be enabled outside dev by configuration alone; unit tests cover the check.
+  The fixed-code path therefore cannot be enabled outside dev by configuration alone; unit tests cover the check.
 - **Test numbers.**
   - They are 10-digit numbers in the same format as the API.
   - They come from config, i.e. env vars in the dev overlay, not hard-coded.
-  - The fixed `test-code` must be 4 digits.
+  - The fixed `test-code` must be 6 digits.
   - The numbers should be numbers the team owns: anyone who knows a test number can log in as it in dev.
   - A test number still goes through validation, the login registration check and all limits except the SMS cap.
-  - Its row has outcome `TEST_CODE`, and the code is still stored as an HMAC.
+  - Its row has outcome `TEST_CODE`; no code is stored and Twilio is never called for it.
 - No HTTP endpoint exposes codes in any profile.
 
 ### Limits are configuration (`app.security.otp.*`)
 | Property | Value |
 |---|---|
-| `code-length` | 4 (E2-Q2) |
-| `validity` | 10 min (E2-Q2) |
+| `code-length` | 6 (C2; must match the Verify service) |
+| `validity` | 5 min (C2) |
 | `max-attempts` | 3 (E2-Q10) |
 | `per-number.daily-wrong-tries` | 10 (E2-Q10) |
 | `resend-wait` | 30 s |
@@ -243,27 +280,29 @@ Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), nev
 - `LogMasker` already masks `phone`, `accessToken` and `refreshToken`. It must also mask the JSON key `code`.
 - FinalLog events carry the request id or user id, never the phone or the code:
   - `otp.requested`, `otp.refused` (reason), `otp.rate-limited`, `otp.send-failed`, `otp.test-code` (dev)
-  - `otp.verified`, `otp.invalid`
+  - `otp.verified`, `otp.invalid`, `otp.check-failed`
   - `user.registered`, `user.logged-in`
 
 ## Consequences
 - Easier:
   - No passwords to store, reset or brute-force; no BCrypt.
+  - No OTP code or OTP secret in our database or configuration; Twilio generates, sends and checks the code.
   - The register flow never says "already registered"; a returning user is simply logged in.
   - Limits and the SMS bill are bounded across pods without new infrastructure.
   - Tests and dev testers get codes without SMS, and neither path can run in uat or prod.
 - Harder:
   - The login endpoint tells anyone whether a number is registered, at 20 lookups per IP per hour (requested).
-  - 4-digit codes make guessing easier than 6 digits. The 10-wrong-tries-per-day budget (E2-Q10) keeps it to 0.1 % per day.
-  - Every login costs one SMS. The 60-second refresh grace (ADR-0016) avoids re-logins after lost refresh responses.
-  - A Twilio account with India DLT registration and a budget, set up by the user (E2-Q13), is needed before uat and prod can log in.
+  - Each verify makes a Twilio call (up to 5 s); a Twilio outage blocks both sending and checking (503).
+  - The flow depends on one vendor's API; the `OtpProvider` port limits a later switch to one adapter.
+  - Every login costs one verification. The 60-second refresh grace (ADR-0016) avoids re-logins after lost refresh responses.
+  - A Twilio account with a Verify service, India DLT as Twilio requires, and a budget, set up by the user (E2-Q13), is needed before dev real SMS, uat and prod can log in.
   - A recycled phone number gives its new holder the old account. This is out of scope (E2-Q7).
 - **Developer follow-ups** (outside `docs/`):
   - `SecurityConfig`: remove the `PasswordEncoder` bean and `BCryptPasswordEncoder`; permit the five public auth paths instead of `/api/v1/auth/login` alone.
   - `LogMasker`: mask the JSON key `code`.
-  - `application*.yml`: `app.sms.*` and `app.security.otp.*`; `OTP_HMAC_SECRET` and the Twilio credentials from env vars; dev test numbers, the test code and `APP_SMS_REAL_SMS_ENABLED` from env vars.
-  - `k8s/`: Secrets per overlay for `OTP_HMAC_SECRET` and Twilio; test numbers only in the dev overlay. `docker/`: env placeholders, with `fake` for local.
-  - The startup checks for `fake`, for test numbers and for `real-sms-enabled=false`.
+  - `application*.yml`: `app.sms.*` and `app.security.otp.*`; `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` from env vars; dev test numbers, the test code and `APP_SMS_REAL_SMS_ENABLED` from env vars.
+  - `k8s/`: Secrets per overlay for the three Twilio values; test numbers only in the dev overlay. `docker/`: env placeholders, with `fake` for local.
+  - The startup checks for `fake`, for test numbers, for `real-sms-enabled=false` and for missing Twilio credentials.
   - The functional base: `app.sms.provider=fake`, relaxed per-IP and daily limits.
 - **Lead follow-ups:**
   - `CLAUDE.md`: "Passwords with BCrypt (`PasswordEncoder` bean)" and "JWT bearer on everything except `POST /api/v1/auth/login`".
