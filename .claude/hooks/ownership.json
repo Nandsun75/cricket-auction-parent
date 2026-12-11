@@ -5,6 +5,12 @@
     "cricket-auction/src/test/resources/functional/"
   ],
   "agents": {
+    "architect": {
+      "write": ["docs/", ".claude/agent-memory/architect/"],
+      "noWrite": [],
+      "noRead": [],
+      "readAllow": []
+    },
     "ba-analyst": {
       "write": [".claude/agent-memory/ba-analyst/"],
       "noWrite": [],

@@ -1,8 +1,8 @@
 # CricketAuction
 
 Backend REST service to run cricket player auctions. Java 25, Spring Boot 4.2, modular monolith, PostgreSQL.
-Repo: `Nandsun75/cricket-auction-parent` (private, GitHub). **Notion is the single source of truth for stories,
-LLDs, defects and story status**; this repo holds code, ADRs and this file, never copies of stories.
+Repo: `Nandsun75/cricket-auction-parent` (private, GitHub). **Notion is the single source of truth for features,
+stories, HLD/LLD diagrams (as PNGs), defects and status**; this repo holds code, ADRs and this file, never copies of stories.
 
 ## Layout
 | Path | What | Owner (enforced) |
@@ -11,8 +11,8 @@ LLDs, defects and story status**; this repo holds code, ADRs and this file, neve
 | `cricket-auction/src/test/java/com/cricketauction/functional/` (+ `src/test/resources/functional/`) | Functional tests: whole app on a random port + real PostgreSQL, RestAssured over HTTP (`*FT.java`) | `functional-tester` |
 | `docker/` | Dockerfile, docker-compose (app, postgres, minio, prometheus, loki, alloy, grafana) | `developer` |
 | `k8s/` | Kustomize `base/` + `overlays/{dev,uat,prod}` | `developer` |
-| `docs/` | `architecture.md`, ADRs in `decisions/`, `templates/adr.md` | lead |
-| `.claude/` | agents, hooks, commands, settings, agent memory | lead |
+| `docs/` | `architecture.md`, ADRs in `decisions/`, `templates/adr.md`, diagram sources in `design/<EPIC-ID>/` | `architect` (and lead) |
+| `.claude/` | agents, hooks, commands, project skills (`skills/`), settings, agent memory | lead |
 | `.github/`, `scripts/`, root `pom.xml` | CI and build | lead |
 
 Future microservices become new sibling Maven modules next to `cricket-auction/`, each with its own `functional` test package.
@@ -39,7 +39,7 @@ URLs: app :8080 (`/actuator/health`, `/swagger-ui.html`), Grafana :3000, Prometh
 - **No JPA/Hibernate.** Spring JDBC (`JdbcClient`/`NamedParameterJdbcTemplate`); batch inserts for bulk work. Optimistic locking with a `version` column on bid/sale updates (`OptimisticLockingFailureException` → 409 `CONCURRENT_UPDATE`).
 - REST under `/api/v1`, OpenAPI via springdoc. Errors: throw `ApiException(status, "ERROR_CODE", message)`; `GlobalExceptionHandler` renders RFC 7807 with `errorCode` and `requestId`.
 - Security: JWT bearer on everything except `POST /api/v1/auth/login`, health, metrics, docs. Roles from the `roles` claim; check with `@PreAuthorize("hasRole('AUCTIONEER')")`. Passwords with BCrypt (`PasswordEncoder` bean).
-- Amounts: integer types until Open Question Q7 is answered. Times: `Instant`/`timestamptz`.
+- Amounts are points (no currency), up to 1,000,000,000 per team (Q7): `long` in Java, `bigint` in PostgreSQL (totals across teams exceed `int`); validate `0..1_000_000_000` at the API. Times: `Instant`/`timestamptz`.
 - Background work: inject `@Qualifier(ExecutorConfig.BULK_UPLOAD_EXECUTOR)`; it propagates the request context.
 - Profiles: `local` (default; laptop/IDE + docker compose, fixed local-only values, PostgreSQL on localhost:5432 db `cricket_auction` user/password `cricket`), `dev` (shared K8s dev), `uat`, `prod`. Tests: `test` (unit/component) and the functional base sets its own DB.
 - Config: no real secrets in the repo; `dev`/`uat`/`prod` get everything sensitive from env vars (K8s Secrets, Actions secrets).
@@ -62,25 +62,39 @@ URLs: app :8080 (`/actuator/health`, `/swagger-ui.html`), Grafana :3000, Prometh
 | Project page "CricketAuction" | `4325d7bfea048147bb88e4001eb97853` · https://app.notion.com/p/4325d7bfea048147bb88e4001eb97853 |
 | Stories database | `4325d7bfea0481f5a46cd96141ffeb4f` · data source `collection://4325d7bf-ea04-810a-9621-000b0bdb5209` |
 | Story template (Stories) | `4325d7bfea0481a88a0cc09fe6704aba` |
+| Features database | `4335d7bfea0481879d15e47489b5604e` · data source `collection://4335d7bf-ea04-81fc-a5f6-000bc806b0b8` |
+| Feature template (Features) | `4335d7bfea048177a8bce3721b4ebbca` |
 | Defects database | `4325d7bfea0481e0b4bcc6b6f5e33074` · data source `collection://4325d7bf-ea04-81c7-b2a1-000b4daeab6a` |
 | Open Questions page | `4325d7bfea0481fc8e2df5f13437151b` |
 | Architecture page | `4325d7bfea048151af22e7cc05676df4` |
 
-Stories: `Title`, `Story ID` (FEAT-001…), `Status`, `Dev Done`, `Tests Passed`, `Priority`, `Module`, `Branch`, `PR Link`, `Acceptance Criteria Count`, `Defects`.
+Features: `Title`, `Feature ID` (EPIC-001…), `Status` (Backlog → In Design → Awaiting Approval → Approved → In Delivery → Done / Blocked), `Modules`, `Priority`, `Stories`, `Design PR`, `ADRs`.
+Stories: `Title`, `Story ID` (FEAT-001…), `Feature`, `Status`, `Dev Done`, `Tests Passed`, `Priority`, `Module`, `Branch`, `PR Link`, `Acceptance Criteria Count`, `Defects`.
 Defects: `Title`, `Defect ID` (DEF-n, auto), `Story`, `AC Ref`, `Severity`, `Status` (Open → Fixed → Verified / Disputed / Closed), `Steps`, `Expected`, `Actual`, `Fix Commit`; discussion in page comments.
 
 ## Agent team and workflow
 | Agent | Model | Does | Must not (enforced by `.claude/hooks/guard.py` + CI) |
 |---|---|---|---|
-| `ba-analyst` | opus | Writes the Notion story (rules, ACs, API contract, Mermaid LLD), raises questions, Backlog → In Analysis → Awaiting Approval; Ready for Dev after the user approves | write any repo file; tick boxes; Ready for Dev without approval |
+| `architect` | opus | Writes the Notion feature: scope, HLD (architecture diagram) + LLD (sequence diagrams) drawn with `diagram-design`, exported to PNG and attached; ADRs; design PR from `design/<EPIC-ID>-…`; Approved after the user approves; reviews BA contracts | write outside `docs/`; write story content; tick boxes; Approved without approval |
+| `ba-analyst` | opus | Breaks an approved feature into Notion stories (rules, ACs, API contract, link to the feature's diagrams), raises questions, Backlog → In Analysis → Awaiting Approval; Ready for Dev after the user approves | write any repo file; change the feature design; tick boxes; Ready for Dev without approval |
 | `developer` | sonnet | Implements from Notion, unit/component tests, PR, fixes defects, ticks **Dev Done** | touch the `functional` test package, `.claude/`, `.github/`, `scripts/`, `docs/`; edit story content; tick Tests Passed |
 | `functional-tester` | sonnet | Functional tests per AC in the `functional` package (real HTTP to the controllers), logs/verifies defects, ticks **Tests Passed** | read or edit anything else in `cricket-auction/` (code, unit tests, pom); edit story content; tick Dev Done |
 
 Each agent has its own context window and its own memory (`.claude/agent-memory/<agent>/`, `memory: project`); agents cannot read each other's memory.
 
-**Feature flow** (the main session is the orchestrator; run `/new-feature <FEAT-ID> <request>`):
-1. `ba-analyst` writes the story → `Awaiting Approval` → **the user approves** → `ba-analyst` sets `Ready for Dev`.
+**Feature flow** (the main session is the orchestrator; run `/new-feature <EPIC-ID|FEAT-ID> <request>`):
+0. `architect` writes the feature (HLD/LLD PNGs, ADRs, design PR) → `Awaiting Approval` → **the user approves the design** → `Approved`. Small single-module changes without new infrastructure may skip this step (ADR-0013).
+1. `ba-analyst` breaks the feature into stories → `Awaiting Approval` → **the user approves each story** → `ba-analyst` sets `Ready for Dev`.
 2. `developer` and `functional-tester` work **in parallel** (separate branches/worktrees).
+   - **Developer**
+     - checks that `develop` is green (CI run for the current commit + full local `./mvnw verify`) before branching
+     - creates a new `feature/<FEAT-ID>-…` branch per story
+     - keeps all existing tests green (no deleted or disabled tests, additive migrations, no contract changes the story doesn't ask for)
+     - ticks Dev Done only when CI is green on the PR's latest commit
+   - **Tester**
+     - covers every scenario plus edge cases (a scenario matrix per AC, appended to the story as "Test Coverage")
+     - runs the whole functional suite as regression
+     - ticks Tests Passed only when nothing is pending, CI is green and no defect is `Open`/`Fixed`
 3. Defect loop **through Notion only**: tester creates DEF-n (Open) → developer comments + `Fixed` (or `Disputed` → BA clarifies the story) → tester `Verified` / `Open`.
 4. Both boxes ticked + PR raised + no `Open`/`Fixed` defect → `Completed` → the user reviews and merges.
 
@@ -88,4 +102,11 @@ Each agent has its own context window and its own memory (`.claude/agent-memory/
 - `In Progress → In Testing`: developer, once the first build is ready for testing.
 - `In Testing → Completed`: only when `Dev Done` and `Tests Passed` are both ticked, the PR is raised and no linked defect is `Open` or `Fixed`. Whoever ticks the second box completes it and logs date, PR link, test summary.
 - Reopened story: tester sets `In Testing` and clears `Tests Passed`.
+- A feature is `Done` when all its stories are `Completed` (lead sets it).
 - Every status change appends one Change Log line: date, agent, change, why.
+
+## Skills (ADR-0014)
+- Project skills in `.claude/skills/`: `spring-jdbc-patterns`, `spring-tdd`, `spring-security-review`, `java-coding-standards`, `postgres-patterns`, `functional-test-design`.
+- Project plugins: `diagram-design`, `andrej-karpathy-skills`, `mattpocock-skills`, `agent-skills` (Addy Osmani). Each agent preloads a few (`skills:` frontmatter) and loads others with the Skill tool.
+- Project rules (this file, ADRs, agent files) win over any skill. Stories and defects live in Notion, never in GitHub issues.
+- New plugins only after a lead review (hooks, MCP servers, agents, size, overlap).
