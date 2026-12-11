@@ -32,6 +32,8 @@ flowchart TB
 ```
 The arrows are the intended dependencies (to be confirmed story by story). `ModularityTest` rejects cycles and access to another module's internals. Each module owns its tables (prefixed) and Flyway scripts.
 
+`team` and `player` depend on `auction` in two ways (ADR-0015, EPIC-001): they call `AuctionGuard.lockForChange(...)` before every write, and they implement the `TeamCountProvider` / `PlayerCountProvider` interfaces that `auction` uses to check start eligibility. So `auction` never calls them directly. `auction` publishes `AuctionStarted` (after commit) for `bidding` and the later real-time push.
+
 | Module | Owns |
 |---|---|
 | auth | users, login, JWT issuing, roles |
@@ -45,7 +47,14 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 ## Cross-cutting
 - **Requests:** `/api/v1`, JWT bearer, RFC 7807 errors with `errorCode` + `requestId`.
 - **final_log:** one JSON event per API request (`FinalLogFilter`), with lifecycle events and masked bodies; see ADR-0007.
-- **Concurrency:** optimistic locking (`version`) on bid/sale; bulk upload runs on a bounded executor as an async job with a status endpoint.
+- **Concurrency:** optimistic locking (`version`) on bid/sale and on auction edits; bulk upload runs on a bounded executor as an async job with a status endpoint.
+- **Auction lifecycle guard (ADR-0015):** the auction is started only by its owner (`POST /api/v1/auctions/{id}/start`), never by the clock. Writes in an auction take `FOR SHARE` on the auction row through `AuctionGuard`; start/complete take `FOR UPDATE`. Lifecycle DRAFT → LIVE → COMPLETED, with no hold and no undo. Edit matrix:
+  - DRAFT: everything.
+  - LIVE: only single-add, edit and remove of players that are not sold.
+  - COMPLETED: nothing.
+
+  Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
+- **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
 

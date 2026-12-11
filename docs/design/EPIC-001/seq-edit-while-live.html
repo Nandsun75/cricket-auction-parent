@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edits while the auction is LIVE</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --color-paper: #f5f5f5; --color-ink: #2d3142; --color-muted: #4f5d75; --color-accent: #bf4520;
+      --font-sans: 'Geist', system-ui, sans-serif; --font-serif: 'Instrument Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace; }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh;
+      display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1216px; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+      letter-spacing: -0.02em; line-height: 1.15; color: var(--color-ink); margin-bottom: 1.5rem; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 1136px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">EPIC-001 · LLD · Sequence</p>
+    <h1>Edits while the auction is LIVE</h1>
+    <div class="scroll">
+    <svg viewBox="0 0 1136 768" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-edit-while-live-title seq-edit-while-live-desc">
+      <title id="seq-edit-while-live-title">Edits while the auction is LIVE</title>
+      <desc id="seq-edit-while-live-desc">Sequence showing a team edit rejected with 409 AUCTION_LOCKED while the auction is LIVE, and the removal of an unsold player that the auction guard allows, both checked under a shared lock on the auction row.</desc>
+<defs>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+</defs>
+
+<rect x="0" y="0" width="1136" height="768" fill="#f5f5f5"/>
+<rect x="0" y="0" width="1136" height="768" fill="url(#dots)" opacity="0.55"/>
+<line x1="112" y1="128" x2="112" y2="568" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="336" y1="128" x2="336" y2="568" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="560" y1="128" x2="560" y2="568" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="784" y1="128" x2="784" y2="568" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="1008" y1="128" x2="1008" y2="568" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="332" y="168" width="8" height="164" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="780" y="200" width="8" height="100" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="1004" y="232" width="8" height="36" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="556" y="376" width="8" height="164" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="780" y="408" width="8" height="68" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="1004" y="440" width="8" height="12" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="1004" y="504" width="8" height="12" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<path d="M 116,168 H 332" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="182" y="148" width="84" height="12" rx="2" fill="#f5f5f5"/>
+<text x="224" y="157" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PUT /TEAMS/ID</text>
+<path d="M 340,200 H 780" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="410" y="180" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="448" y="189" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOCK(TEAMS)</text>
+<path d="M 788,232 H 1004" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="864" y="212" width="64" height="12" rx="2" fill="#f5f5f5"/>
+<text x="896" y="221" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FOR SHARE</text>
+<path d="M 1004,264 H 788" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="858" y="244" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="896" y="253" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATUS LIVE</text>
+<path d="M 780,296 H 340" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="626" y="276" width="92" height="12" rx="2" fill="#f5f5f5"/>
+<text x="672" y="285" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUCTION_LOCKED</text>
+<path d="M 332,328 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="190" y="308" width="68" height="12" rx="2" fill="#f5f5f5"/>
+<text x="224" y="317" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">409 LOCKED</text>
+<path d="M 116,376 H 556" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="178" y="356" width="92" height="12" rx="2" fill="#f5f5f5"/>
+<text x="224" y="365" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DELETE /PLAYER</text>
+<path d="M 564,408 H 780" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="630" y="388" width="84" height="12" rx="2" fill="#f5f5f5"/>
+<text x="672" y="397" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOCK(PLAYERS)</text>
+<path d="M 788,440 H 1004" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="864" y="420" width="64" height="12" rx="2" fill="#f5f5f5"/>
+<text x="896" y="429" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FOR SHARE</text>
+<path d="M 780,472 H 564" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="646" y="452" width="52" height="12" rx="2" fill="#f5f5f5"/>
+<text x="672" y="461" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ALLOWED</text>
+<path d="M 564,504 H 1004" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="854" y="484" width="84" height="12" rx="2" fill="#f5f5f5"/>
+<text x="896" y="493" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DELETE UNSOLD</text>
+<path d="M 556,536 H 116" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<rect x="210" y="516" width="28" height="12" rx="2" fill="#f5f5f5"/>
+<text x="224" y="525" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">204</text>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="32" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+<text x="46" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="112" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Auctioneer</text>
+<text x="112" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">owner, AUCTIONEER</text>
+<rect x="248" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="248" y="64" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="256" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="270" y="81" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MOD</text>
+<text x="336" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">team module</text>
+<text x="336" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">TeamService</text>
+<rect x="472" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="472" y="64" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="480" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="494" y="81" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MOD</text>
+<text x="560" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">player module</text>
+<text x="560" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">PlayerService</text>
+<rect x="696" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="696" y="64" width="176" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="704" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+<text x="718" y="81" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUC</text>
+<text x="784" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">AuctionGuard</text>
+<text x="784" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auction public API</text>
+<rect x="920" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="920" y="64" width="176" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="928" y="72" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+<text x="940" y="81" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PG</text>
+<text x="1008" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
+<text x="1008" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">caller&#x27;s transaction</text>
+<text x="40" y="600" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">EDIT MATRIX AND CONCURRENCY</text>
+<text x="40" y="618" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Every team/player write calls AuctionGuard.lockForChange(auctionId, scope) inside its own @Transactional method (guard uses Propagation.MANDATORY).</text>
+<text x="40" y="634" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The guard takes FOR SHARE on the auction row, checks the caller owns the auction (403 NOT_AUCTION_OWNER) and the matrix below (409 AUCTION_LOCKED).</text>
+<text x="40" y="650" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT: everything (incl. bulk upload) · LIVE: players single add, edit, remove while not SOLD; bulk upload 409 AUCTION_LOCKED · COMPLETED: nothing.</text>
+<text x="40" y="666" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Player rows: DELETE/UPDATE … WHERE id=? AND status &lt;&gt; &#x27;SOLD&#x27; (and version=? for edits). 0 rows on an existing SOLD player gives 409 PLAYER_SOLD.</text>
+<text x="40" y="682" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">PUT /auctions/{id}: UPDATE … WHERE id=? AND version=? AND status=&#x27;DRAFT&#x27;. 0 rows: not DRAFT gives 409 AUCTION_LOCKED, stale version gives 409 CONCURRENT_UPDATE.</text>
+<line x1="40" y1="696" x2="1096" y2="696" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="712" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="728" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="60" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
+<rect x="170" y="724" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<text x="186" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
+<path d="M 260,733 H 288" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="294" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
+<path d="M 377,733 H 405" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="411" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<path d="M 457,733 H 485" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="491" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
+<path d="M 583,733 H 611" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+<text x="617" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event (after commit)</text>
+<path d="M 737,733 H 765" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="771" y="736" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
+    </svg>
+    </div>
+  </div>
+</body>
+</html>
