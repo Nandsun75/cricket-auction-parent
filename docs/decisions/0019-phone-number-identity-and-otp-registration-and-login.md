@@ -154,7 +154,8 @@ Both run the same service with a different `purpose`:
 9. **Otherwise:** insert the row (`PENDING`, plus the names for `REGISTER`, `expires_at = now + 5 min`) and commit.
 10. **After commit**, call `OtpProvider.start(phone)` with a 5 s timeout. Twilio Verify generates the 6-digit code and sends the SMS.
     - Success → `SENT` with the `verification_sid`, 202 `{ challengeId, expiresIn, resendAfter }`.
-    - Error or timeout (including a refusal by Twilio) → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
+    - Twilio reports its 10-minute lock → `SEND_FAILED`, 429 `OTP_RATE_LIMITED` with `Retry-After: 600`. The row still counts.
+    - Any other error or timeout → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
 
 Resending is simply calling `register` or `login` again after `resendAfter`; there is no separate resend endpoint. It supersedes the earlier challenge and starts a new verification.
 
