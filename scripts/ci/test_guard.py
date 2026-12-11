@@ -85,6 +85,14 @@ CASES = [
     ("developer", "Bash", {"command": "git push -u origin feature/FEAT-002-auction-crud"}, A),
     ("developer", "Bash", {"command": "gh pr checks 7 --watch"}, A),
     ("functional-tester", "Bash", {"command": "gh pr checks 7"}, A),
+    # URLs and worktrees
+    ("architect", "Bash", {"command": "curl -X POST https://api.notion.com/v1/file_uploads/abc/send -H 'Notion-Version: 2022-06-28' -F file=@docs/design/EPIC-001/hld.png"}, A),
+    ("developer", "Bash", {"command": "curl -s https://api.github.com/repos/x/y"}, A),
+    ("architect", "Bash", {"command": "git worktree add .worktrees/EPIC-001-design -b design/EPIC-001-x origin/develop"}, A),
+    ("functional-tester", "Bash", {"command": "git worktree add .worktrees/FEAT-002-tests -b test/FEAT-002-x develop"}, A),
+    ("functional-tester", "Bash", {"command": "cat .worktrees/FEAT-002-tests/cricket-auction/pom.xml"}, B),
+    ("functional-tester", "Bash", {"command": "cat .worktrees/FEAT-002-tests/cricket-auction/src/test/java/com/cricketauction/functional/PlatformFT.java"}, A),
+    ("architect", "Bash", {"command": "echo x > .worktrees/EPIC-001-design/cricket-auction/pom.xml"}, B),
     # architect
     ("architect", "Write", {"file_path": J("docs", "design", "EPIC-001", "hld.html")}, A),
     ("architect", "Write", {"file_path": J("docs", "decisions", "0015-x.md")}, A),
