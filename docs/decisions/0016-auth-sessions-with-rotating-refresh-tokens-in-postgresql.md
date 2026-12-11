@@ -38,7 +38,7 @@ CREATE TABLE auth_refresh_token (            -- one row per device session
   user_id             bigint      NOT NULL REFERENCES auth_user (id) ON DELETE CASCADE,  -- same module (ADR-0019)
   token_hash          bytea       NOT NULL,  -- SHA-256 of the current refresh token
   previous_token_hash bytea       NULL,      -- SHA-256 of the token it replaced (reuse detection, grace)
-  rotated_at          timestamptz NULL,      -- when previous_token_hash was replaced (grace window, E1-Q29)
+  rotated_at          timestamptz NULL,      -- when previous_token_hash was replaced (grace window, E1-Q29 / E2-Q9: 60 s)
   created_at          timestamptz NOT NULL,
   last_used_at        timestamptz NOT NULL,
   expires_at          timestamptz NOT NULL,  -- last_used_at + inactivity lifetime (default 90 d)
@@ -78,13 +78,13 @@ UPDATE auth_refresh_token
 RETURNING user_id;
 ```
 - **One row:** sign a new access token with the `city` from this request, and return the new refresh token. Two concurrent refreshes with the same token: exactly one wins.
-- **Zero rows:** check whether `:oldHash` equals some session's `previous_token_hash`, i.e. an already-rotated token is being used again. What happens then is **E1-Q29**, still open with the user:
-  - **(a) Re-login, as designed in rev2.** The session is revoked (`revoked_at = now`), `FinalLog.event("auth", "refresh.reuse")` is logged, and the answer is 401 `INVALID_REFRESH_TOKEN`. The phone must log in again.
-  - **(b) Short grace period: architect's recommendation.**
-    - If the previous token is used again within `app.security.refresh.reuse-grace` (proposed **60 s**) of `rotated_at`, it is accepted once more. It is rotated again with the same kind of statement, matched on `previous_token_hash = :oldHash AND rotated_at > :now - :grace`, and returns a fresh pair.
+- **Zero rows:** check whether `:oldHash` equals some session's `previous_token_hash`, i.e. an already-rotated token is being used again. What happens then was **E1-Q29**. **Decided by the user on 2026-12-12 (E2-Q9): option (b), a 60-second grace period.**
+  - **(a) Re-login (rejected; still what happens after the grace window).** The session is revoked (`revoked_at = now`), `FinalLog.event("auth", "refresh.reuse")` is logged, and the answer is 401 `INVALID_REFRESH_TOKEN`. The phone must log in again.
+  - **(b) Short grace period: chosen.**
+    - If the previous token is used again within `app.security.refresh.reuse-grace` (**60 s**) of `rotated_at`, it is accepted once more. It is rotated again with the same kind of statement, matched on `previous_token_hash = :oldHash AND rotated_at > :now - :grace`, and returns a fresh pair.
     - The pair issued by the lost response becomes unusable, which is harmless because the phone never stored it.
     - A use after the grace window still revokes the session, as in (a).
-  - **Why (b) is recommended.** With OTP login, every forced re-login costs an SMS and an interruption. The user asked to stay logged in until logout (FQ-11). Two everyday events trigger (a) even though nothing is wrong:
+  - **Why (b).** With OTP login, every forced re-login costs an SMS and an interruption. The user asked to stay logged in until logout (FQ-11). Two everyday events trigger (a) even though nothing is wrong:
     - a refresh response lost on a weak mobile network
     - two requests of the app refreshing at the same moment
 
@@ -121,7 +121,7 @@ Other sessions of the same user are untouched. An access token already issued st
   - No new infrastructure.
 - Harder:
   - Every refresh writes one row.
-  - Without the grace period (E1-Q29 (a)), network hiccups cost a re-login and an SMS.
+  - The grace period adds a second rotation path. A stolen previous token is usable only within 60 s of the real phone's refresh.
 - **Developer follow-ups** (FEAT-001):
   - the `ttl` default changes to 15 min
   - properties for the refresh lifetime and the reuse grace
