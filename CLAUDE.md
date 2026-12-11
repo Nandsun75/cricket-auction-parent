@@ -38,7 +38,8 @@ URLs: app :8080 (`/actuator/health`, `/swagger-ui.html`), Grafana :3000, Prometh
 ## Coding conventions
 - **No JPA/Hibernate.** Spring JDBC (`JdbcClient`/`NamedParameterJdbcTemplate`); batch inserts for bulk work. Optimistic locking with a `version` column on bid/sale updates (`OptimisticLockingFailureException` → 409 `CONCURRENT_UPDATE`).
 - REST under `/api/v1`, OpenAPI via springdoc. Errors: throw `ApiException(status, "ERROR_CODE", message)`; `GlobalExceptionHandler` renders RFC 7807 with `errorCode` and `requestId`.
-- Security: JWT bearer on everything except `POST /api/v1/auth/login`, health, metrics, docs. Roles from the `roles` claim; check with `@PreAuthorize("hasRole('AUCTIONEER')")`. Passwords with BCrypt (`PasswordEncoder` bean).
+- Security: JWT bearer on everything except the public auth endpoints (`POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify`, `/refresh`), public auction links, health, metrics, docs. Roles from the `roles` claim; check with `@PreAuthorize("hasRole('AUCTIONEER')")`.
+- Identity is the Indian mobile number with OTP via Twilio Verify (EPIC-002, ADR-0019). No usernames, no passwords, no `PasswordEncoder`/BCrypt. The fake OTP provider and dev test numbers must never be enabled outside their profiles.
 - Amounts are points (no currency), up to 1,000,000,000 per team (Q7): `long` in Java, `bigint` in PostgreSQL (totals across teams exceed `int`); validate `0..1_000_000_000` at the API. Times: `Instant`/`timestamptz`.
 - Background work: inject `@Qualifier(ExecutorConfig.BULK_UPLOAD_EXECUTOR)`; it propagates the request context.
 - Profiles: `local` (default; laptop/IDE + docker compose, fixed local-only values, PostgreSQL on localhost:5432 db `cricket_auction` user/password `cricket`), `dev` (shared K8s dev), `uat`, `prod`. Tests: `test` (unit/component) and the functional base sets its own DB.
