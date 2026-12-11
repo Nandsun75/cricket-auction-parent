@@ -86,6 +86,15 @@ Each agent has its own context window and its own memory (`.claude/agent-memory/
 0. `architect` writes the feature (HLD/LLD PNGs, ADRs, design PR) → `Awaiting Approval` → **the user approves the design** → `Approved`. Small single-module changes without new infrastructure may skip this step (ADR-0013).
 1. `ba-analyst` breaks the feature into stories → `Awaiting Approval` → **the user approves each story** → `ba-analyst` sets `Ready for Dev`.
 2. `developer` and `functional-tester` work **in parallel** (separate branches/worktrees).
+   - **Developer**
+     - checks that `develop` is green (CI run for the current commit + full local `./mvnw verify`) before branching
+     - creates a new `feature/<FEAT-ID>-…` branch per story
+     - keeps all existing tests green (no deleted or disabled tests, additive migrations, no contract changes the story doesn't ask for)
+     - ticks Dev Done only when CI is green on the PR's latest commit
+   - **Tester**
+     - covers every scenario plus edge cases (a scenario matrix per AC, appended to the story as "Test Coverage")
+     - runs the whole functional suite as regression
+     - ticks Tests Passed only when nothing is pending, CI is green and no defect is `Open`/`Fixed`
 3. Defect loop **through Notion only**: tester creates DEF-n (Open) → developer comments + `Fixed` (or `Disputed` → BA clarifies the story) → tester `Verified` / `Open`.
 4. Both boxes ticked + PR raised + no `Open`/`Fixed` defect → `Completed` → the user reviews and merges.
 

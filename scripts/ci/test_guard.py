@@ -78,6 +78,13 @@ CASES = [
     ("ba-analyst", "Write", {"file_path": J("docs", "x.md")}, B),
     ("ba-analyst", "Write", {"file_path": J(".claude", "agent-memory", "ba-analyst", "MEMORY.md")}, A),
     ("ba-analyst", "Read", {"file_path": J("docs", "architecture.md")}, A),
+    ("developer", "Bash", {"command": "gh run list --branch develop --workflow ci.yml --limit 1 --json conclusion,headSha,url"}, A),
+    ("developer", "Bash", {"command": "gh workflow run ci.yml --ref feature/FEAT-002-auction-crud"}, A),
+    ("developer", "Bash", {"command": "git switch -c feature/FEAT-002-auction-crud origin/develop"}, A),
+    ("developer", "Bash", {"command": "git merge origin/develop"}, A),
+    ("developer", "Bash", {"command": "git push -u origin feature/FEAT-002-auction-crud"}, A),
+    ("developer", "Bash", {"command": "gh pr checks 7 --watch"}, A),
+    ("functional-tester", "Bash", {"command": "gh pr checks 7"}, A),
     # architect
     ("architect", "Write", {"file_path": J("docs", "design", "EPIC-001", "hld.html")}, A),
     ("architect", "Write", {"file_path": J("docs", "decisions", "0015-x.md")}, A),
