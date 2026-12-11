@@ -13,7 +13,7 @@ The user's answers on FEAT-001 (2026-12-11):
 - **City.** The `city` claim comes from the phone at login and refresh. It is not an account attribute (ADR-0017).
 - **Multiple pods.** The app runs on 2–6 pods (HPA), so session state must be shared, and the client IP must come from a trusted proxy.
 
-**Rev3 (2026-12-11).** The user replaced username/password with phone number + OTP. How an account is created and proven is now in **ADR-0019**. This ADR keeps only the session part, which both login flows end in, and the client-IP rule that ADR-0019's per-IP limit relies on. The rev2 parts are removed from this ADR:
+**Rev3 (2026-12-11).** The user replaced username/password with phone number + OTP. How an account is created and proven is now in **ADR-0019**, which moved to its own feature **EPIC-002** (OTP registration and login, 2026-12-12: separate register and login flows). This ADR keeps only the session part, which both login flows end in, and the client-IP rule that ADR-0019's per-IP limit relies on. The rev2 parts are removed from this ADR:
 - the password column and BCrypt
 - `auth_login_failure` and its per-username lock
 - `TOO_MANY_LOGIN_ATTEMPTS`
@@ -66,7 +66,7 @@ CREATE INDEX auth_refresh_token_prev_idx ON auth_refresh_token (previous_token_h
   A public GET without any `Authorization` header is answered anonymously (ADR-0017).
 - **Refresh token.** 32 bytes from `SecureRandom`, base64url (43 characters). Only its SHA-256 is stored. No salt or BCrypt is needed: the token has 256 bits of entropy, and the lookup must use an index.
   - Lifetime `app.security.refresh.inactivity-lifetime`, default **90 d**.
-- **Opening a session.** OTP verify and register (ADR-0019) insert an `auth_refresh_token` row for the device and return `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken }`. Expired and revoked rows of the user are deleted at the same time; no scheduler is added.
+- **Opening a session.** The two OTP verify endpoints, `/auth/register/verify` and `/auth/login/verify` (ADR-0019, EPIC-002), insert an `auth_refresh_token` row for the device and return `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken }`. Expired and revoked rows of the user are deleted at the same time; no scheduler is added.
 
 ### Refresh (`POST /api/v1/auth/refresh`, public)
 Body `{ refreshToken, city? }`. Rotation is a single atomic statement:
@@ -109,8 +109,8 @@ Other sessions of the same user are untouched. An access token already issued st
 - **Local and functional tests.** Requests from `127.0.0.1` count as coming from a trusted proxy (default `internal-proxies`). That lets functional tests simulate client IPs with an `X-Forwarded-For` header.
 
 ### Security config
-- Public: `POST /api/v1/auth/otp`, `/otp/verify`, `/register` (ADR-0019) and `/refresh`. `/logout` needs a valid access token.
-- final_log masks `accessToken`, `refreshToken` and `registrationToken` (`LogMasker`).
+- Public: `POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify` (ADR-0019, EPIC-002) and `/refresh`. `/logout` needs a valid access token.
+- final_log masks `accessToken` and `refreshToken` (`LogMasker`); ADR-0019 adds the OTP `code`.
 - The `auth` module exposes no Java API to other modules. They read `sub`, `roles` and `city` from the validated JWT, as today.
 
 ## Consequences

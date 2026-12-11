@@ -56,8 +56,8 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - COMPLETED: nothing.
 
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
-- **Accounts and OTP login (ADR-0019):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
-  - One flow serves login and registration: request a code (`POST /auth/otp`, same answer for known and unknown numbers), then verify it; only a correct code reveals whether the number is registered.
+- **Accounts and OTP login (ADR-0019, feature EPIC-002):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
+  - Separate flows: `POST /auth/register` and `POST /auth/login` send a code, then `/register/verify` or `/login/verify` checks it. Login with an unregistered number gets 404 `PHONE_NOT_REGISTERED` and registering a known number gets 409 `PHONE_ALREADY_REGISTERED`, both before any SMS.
   - Codes are stored as HMAC-SHA256 with a server secret, expire after minutes and allow a few tries. Sends are limited per number, per client IP and by a daily SMS cap, counted in PostgreSQL across pods.
   - SMS goes through the `OtpSender` port inside `auth`. The fake sender runs only in `local` and `test` (startup check), and tests read codes in-process; real provider credentials come from env vars.
   - Every account has the role `AUCTIONEER`, and ownership is per auction.
