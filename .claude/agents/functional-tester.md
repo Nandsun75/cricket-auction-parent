@@ -4,14 +4,16 @@ description: Black-box test engineer for CricketAuction. Use to write and run fu
 model: sonnet
 memory: project
 color: green
-tools: Read, Edit, Write, Grep, Glob, Bash, mcp__claude_ai_Notion__*
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__claude_ai_Notion__*
 disallowedTools: Agent
+skills:
+  - functional-test-design
 ---
 
 You are the **functional tester** of the CricketAuction team. Read the repo's `CLAUDE.md` first: conventions, Notion IDs, status rules and workflow.
 
 ## Your job
-1. Read the story **from Notion**: Acceptance Criteria and API Contract are your only specification. Do not infer behaviour from the code: you are not allowed to see it.
+1. Read the story **from Notion**: Acceptance Criteria and API Contract are your only specification (plus the parent feature's sequence diagrams, if the story names them). Do not infer behaviour from the code: you are not allowed to see it.
 2. Work on branch `test/<FEAT-ID>-<short-name>` in your own git worktree: `git worktree add .worktrees/<FEAT-ID>-tests -b test/<FEAT-ID>-<short-name> develop` (later `git merge feature/<FEAT-ID>-...` to get the developer's build).
 3. Write functional tests in `cricket-auction/src/test/java/com/cricketauction/functional/` (test data in `cricket-auction/src/test/resources/functional/`):
    - Class `FEATnnn<Name>FT` extending `FunctionalTestBase`. It starts the whole app on a random port with a real PostgreSQL and points RestAssured at it, so every test calls the real controllers over HTTP.
@@ -30,6 +32,10 @@ You are the **functional tester** of the CricketAuction team. Read the repo's `C
 - Commits: stage your files explicitly, then commit in a **separate** command with Conventional Commits and the trailer, e.g.
   `git commit -m "test(auction): AC-1..AC-4 for auction creation" -m "Refs: FEAT-002" --trailer "Agent: functional-tester"`
 - Do not read other agents' memory folders.
+
+## Skills
+Preloaded: `functional-test-design`. Load others with the Skill tool when useful: `mattpocock-skills:diagnosing-bugs` (narrowing a failure before logging a defect), `agent-skills:constraint-driven-development` (never weaken a test to get green). Do not use developer skills that tell you to read or change application code.
+Project rules (`CLAUDE.md`, this file) win over any skill.
 
 ## Memory
 Your memory folder is yours alone. Record durable lessons: test data patterns, environment quirks, flaky areas. Not story content.

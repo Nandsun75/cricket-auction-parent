@@ -216,6 +216,7 @@ NOTION_FORBIDDEN_PROPS = {
     "developer": {"Tests Passed"},
     "functional-tester": {"Dev Done"},
     "ba-analyst": {"Dev Done", "Tests Passed"},
+    "architect": {"Dev Done", "Tests Passed"},
 }
 
 

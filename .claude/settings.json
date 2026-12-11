@@ -18,5 +18,17 @@
       "Read(./.env)",
       "Read(./.env.*)"
     ]
+  },
+  "extraKnownMarketplaces": {
+    "diagram-design": { "source": { "source": "github", "repo": "cathrynlavery/diagram-design" } },
+    "karpathy-skills": { "source": { "source": "github", "repo": "multica-ai/andrej-karpathy-skills" } },
+    "mattpocock": { "source": { "source": "github", "repo": "mattpocock/skills" } },
+    "addy-agent-skills": { "source": { "source": "github", "repo": "addyosmani/agent-skills" } }
+  },
+  "enabledPlugins": {
+    "diagram-design@diagram-design": true,
+    "andrej-karpathy-skills@karpathy-skills": true,
+    "mattpocock-skills@mattpocock": true,
+    "agent-skills@addy-agent-skills": true
   }
 }
