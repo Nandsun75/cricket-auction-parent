@@ -33,6 +33,7 @@ On 2026-12-12 the user replaced username/password authentication entirely (EPIC-
 | C1 (2026-12-12) | Use **Twilio Verify**, not Programmable Messaging. Twilio generates, sends and checks the code. The app keeps its own limits (per number, per IP, daily wrong-try budget, global SMS cap) and the dev test-number allow-list with a fixed code, which is checked locally and never sent to Twilio. |
 | C2 (2026-12-12) | The OTP is **6 digits, valid 5 minutes**, set on the Verify service. |
 | C3 (2026-12-12) | Record which text and language Verify uses and what DLT work remains for the user; mark Twilio facts that were not checked. |
+| C4 (2026-12-12) | The user confirmed the Twilio facts: only Indian numbers may register or log in; Verify's default expiry is 5 minutes; the message is "Your CricketAuction verification code is: 123456", English only; Twilio handles India's DLT rules (no DLT work for the user); Verify allows 5 tries and then locks for 10 minutes. |
 
 An earlier draft of this ADR (EPIC-001 rev3, 2026-12-11, never approved) used one combined OTP flow that hid whether a number is registered. The user asked for separate flows and an explicit "register first" error on login, so this ADR replaces that draft.
 
@@ -76,6 +77,7 @@ Forces:
 ## Decision
 
 ### Phone number (E2-Q5)
+- **Only Indian mobile numbers can register or log in** (confirmed by the user, 2026-12-12). Any other number is refused with 400 `INVALID_PHONE_NUMBER` before anything is stored or sent.
 - The API field `phone` is **exactly 10 digits**, matching `^[6-9][0-9]{9}$`. No spaces, hyphens, `+91`, `91` or leading `0`. Otherwise 400 `INVALID_PHONE_NUMBER`.
 - It is stored and compared as E.164: `+91` followed by the 10 digits. That is also the `To` sent to Twilio.
 - The app shows a fixed `+91`. Supporting more countries later means `libphonenumber` and a country allow-list.
@@ -173,6 +175,7 @@ Resending is simply calling `register` or `login` again after `resendAfter`; the
    - `TEST_CODE` row (dev): compare with `app.security.otp.test-code` in constant time (`MessageDigest.isEqual`). Twilio is never called.
    - Otherwise `OtpProvider.check(phone, code)`, 5 s timeout, no retry:
      - `APPROVED` → step 3
+     - `LOCKED` (Verify reports its own try limit, see "Our limits and Verify's lock") → 429 `OTP_RATE_LIMITED` with `Retry-After: 600`; the counted try stays
      - `WRONG` (Verify answers that the verification is still pending) → 401 `INVALID_OTP` with `attemptsLeft`; the counted try stays
      - `EXPIRED` (Verify has no pending verification for the number, reported as 404) → 401 `OTP_EXPIRED`
      - error or timeout → 503 `OTP_CHECK_FAILED` (new error code). The counted try stays: we cannot know whether Twilio checked the code.
@@ -188,24 +191,30 @@ Resending is simply calling `register` or `login` again after `resendAfter`; the
    - Response body (E2-Q8): `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken, firstName, lastName }`. `lastName` is `null` when absent.
    - The refresh response stays as in ADR-0016, with tokens only.
 
-Verify checks against the number, not against our challenge. Our row decides which challenge is live; the 5-minute `expires_at` is enforced by us even if the Verify service keeps a code longer.
+Verify checks against the number, not against our challenge. Our row decides which challenge is live. Verify's default expiry is 5 minutes (confirmed by the user, 2026-12-12), and our own 5-minute `expires_at` is kept as well, so both agree and ours still holds if the service setting ever changes.
 
 **Guessing (6 digits, E2-Q10 re-checked).** 3 tries per code and at most 10 wrong tries per number per day allow 10 guesses a day against 10^6 codes:
 - a success chance of 0.001 % per number per day
 - about 0.03 % for an attacker who keeps at it for a month against one known number
 
-That is 100 times lower than with the earlier 4 digits. There is no security reason to change the limits, so they are kept. They could be relaxed for convenience later; that would be a product decision. A real user who mistypes 10 times in a day waits until the window passes. Verify's own per-verification check limit (UNVERIFIED, believed to be 5) is higher than our 3, so ours applies first.
+That is 100 times lower than with the earlier 4 digits. There is no security reason to change the limits, so they are kept. They could be relaxed for convenience later; that would be a product decision. A real user who mistypes 10 times in a day waits until the window passes.
+
+**Our limits and Verify's lock.** Verify allows 5 tries and then locks for 10 minutes (confirmed by the user, 2026-12-12). Our limits are stricter and are checked first: 3 tries per challenge, 10 wrong tries per number per day.
+- Within one challenge, Verify's lock cannot be reached: our counter stops at 3, and the 4th try gets 401 `OTP_EXPIRED` without calling Twilio.
+- It can be reached only across challenges. Example: 3 wrong tries, then a resend after 30 s while Twilio still holds the same pending verification for the number, then 2 more wrong tries. Whether Twilio keeps counting across such a resend is a detail of its API that the developer confirms when building the adapter. The design does not depend on it.
+- If Twilio reports the lock, on a check or on a new start, the API answers **429 `OTP_RATE_LIMITED` with `Retry-After: 600`**. That is the existing limit error, and the app already shows "try again later" for it. On a check the counted try stays. On a start the row is `SEND_FAILED` and counts like any other send.
+- No product decision is needed: in the worst case a user who mistyped 5 times waits 10 minutes, which is milder than our own daily limit.
 
 Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), never on 401 `OTP_EXPIRED` or `INVALID_OTP`.
 
 ### OTP provider port and Twilio Verify (E2-Q3, C1)
 - `OtpProvider` is an outbound port inside the auth module (`auth.internal.otp`), since no other module uses OTPs:
   - `start(PhoneNumber to)` → the verification SID
-  - `check(PhoneNumber to, String code)` → `APPROVED`, `WRONG` or `EXPIRED`
-  - both throw a provider exception on any error or timeout
-- **`TwilioVerifyOtpProvider`** calls the Twilio Verify v2 REST API through Spring's `RestClient`, with HTTP basic auth (Account SID, Auth Token), a 5 s timeout and no retry. That needs no new dependency (no Twilio SDK in `pom.xml`). The calls, **UNVERIFIED** (to be confirmed against Twilio's documentation when the adapter is built):
+  - `check(PhoneNumber to, String code)` → `APPROVED`, `WRONG`, `EXPIRED` or `LOCKED`
+  - `start` reports `LOCKED` as well; both throw a provider exception on any other error or timeout
+- **`TwilioVerifyOtpProvider`** calls the Twilio Verify v2 REST API through Spring's `RestClient`, with HTTP basic auth (Account SID, Auth Token), a 5 s timeout and no retry. That needs no new dependency (no Twilio SDK in `pom.xml`). The calls (the developer checks the exact paths, fields and error codes against Twilio's API reference when building the adapter):
   - start: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/Verifications` with `To` (E.164), `Channel=sms` and `Locale=en`
-  - check: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/VerificationCheck` with `To` and `Code`; `status` is `approved` when right and `pending` when wrong; 404 when no pending verification exists (expired, approved or too many tries)
+  - check: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/VerificationCheck` with `To` and `Code`; `status` is `approved` when right and `pending` when wrong; 404 when no pending verification exists (expired or approved); Twilio's max-attempts error when the lock applies, mapped to `LOCKED`
 - **`FakeOtpProvider`** (`local`, `test`): generates a uniform 6-digit code with `SecureRandom`, keeps the latest code per number in memory, and `check` compares it. Functional tests read it in-process.
 - **Credentials** come only from environment variables (K8s Secrets, Actions secrets):
   - `TWILIO_ACCOUNT_SID`
@@ -214,26 +223,24 @@ Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), nev
 - The adapter never logs request or response bodies (the check request contains the code). It logs only the verification SID and status.
 - `app.sms.provider` selects `twilio-verify` or `fake`.
 
-### Verify service settings, message text and DLT (C2, C3)
+### Verify service settings, message text and DLT (C2, C3, C4)
 The user creates and configures the Verify service in Twilio. The app expects:
 - code length **6** (the API rejects any other length)
-- code validity **5 minutes** (our `expires_at` enforces it anyway)
+- code validity **5 minutes**: Verify's default, so no custom setting is needed; our `expires_at` enforces it as well
 - friendly name **CricketAuction** (it appears in the message)
 
-The message text is Verify's own template, not ours. Twilio facts in this section are **UNVERIFIED** (from general knowledge, not checked against Twilio's current documentation); the user confirms them while setting up Twilio:
-- Text: Verify's default SMS template, believed to read like "Your CricketAuction verification code is: 123456", with the friendly name filled in.
-- Language: chosen per request by `Locale`; we always send `en` (E2-Q13, English only). Without it Verify is believed to pick English by default.
-- Code length: believed configurable on the service (4–10 digits).
-- Validity: the default is believed to be 10 minutes; whether a custom 5 minutes can be set on the service, or only by asking Twilio, must be checked. If it cannot, our 5 minutes still apply and the code simply stays valid longer at Twilio.
-- Resend: starting a new verification for a number with a pending one is believed to send the same code again rather than a new one. That is acceptable: the number is the same, and our row supersedes the older challenge.
-- India DLT: it must be checked whether Verify sends to Indian numbers through Twilio's own pre-registered sender and templates, or whether the user must register their own entity, sender ID (header) and template on a DLT platform and link them to the Verify service.
+Twilio facts confirmed by the user, 2026-12-12:
+- **Message:** Verify's own template, not ours: "Your CricketAuction verification code is: 123456". **English only**; the adapter sends `Locale=en`.
+- **Expiry:** 5 minutes by default.
+- **Tries:** 5 per verification, then a 10-minute lock (see "Our limits and Verify's lock").
+- **India DLT:** Twilio handles India's DLT rules for Verify. **No DLT work for the user.**
+- **Numbers:** only Indian numbers are allowed (our validation, see "Phone number").
 
-**DLT and setup work left for the user** (E2-Q13):
-1. Create the Verify service with the settings above and note its SID.
-2. Confirm the India DLT route for Verify (previous point) and complete whatever registration it needs, including the template text if Twilio requires a custom one.
-3. Restrict SMS geo-permissions to India, and enable Twilio's own fraud protection for Verify if offered.
-4. Set the budget and alerts, and check the per-verification price.
-5. Put the three credentials into the dev, uat and prod secrets.
+**Setup left for the user** (E2-Q13):
+1. Create the Verify service (6 digits, friendly name CricketAuction) and note its SID.
+2. Restrict SMS geo-permissions to India.
+3. Set the budget and alerts.
+4. Put the three credentials into the dev, uat and prod secrets.
 
 ### Profiles: fake provider and dev test numbers (E2-Q4, E2-Q12)
 | Profile | `app.sms.provider` | Test numbers |
@@ -295,7 +302,7 @@ The message text is Verify's own template, not ours. Twilio facts in this sectio
   - Each verify makes a Twilio call (up to 5 s); a Twilio outage blocks both sending and checking (503).
   - The flow depends on one vendor's API; the `OtpProvider` port limits a later switch to one adapter.
   - Every login costs one verification. The 60-second refresh grace (ADR-0016) avoids re-logins after lost refresh responses.
-  - A Twilio account with a Verify service, India DLT as Twilio requires, and a budget, set up by the user (E2-Q13), is needed before dev real SMS, uat and prod can log in.
+  - A Twilio account with a Verify service and a budget, set up by the user (E2-Q13), is needed before dev real SMS, uat and prod can log in. Twilio handles India's DLT rules.
   - A recycled phone number gives its new holder the old account. This is out of scope (E2-Q7).
 - **Developer follow-ups** (outside `docs/`):
   - `SecurityConfig`: remove the `PasswordEncoder` bean and `BCryptPasswordEncoder`; permit the five public auth paths instead of `/api/v1/auth/login` alone.
