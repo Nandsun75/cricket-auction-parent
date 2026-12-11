@@ -143,6 +143,8 @@ def path_tokens(cmd, cwd):
         tokens = cmd.replace("\\", "/").split()
     found = []
     for t in tokens:
+        if "://" in t:  # URLs (https://api.notion.com/...) are not paths; splitting on ':' made them UNC paths
+            continue
         for piece in re.split(r"[=:,;|&<>()]", t):
             piece = piece.strip("'\"")
             if piece.startswith("./"):
@@ -155,7 +157,8 @@ def path_tokens(cmd, cwd):
                     if inside:
                         found.append(rel)
                 else:
-                    found.append(piece)
+                    # A path inside a git worktree is governed like the same path in the main checkout.
+                    found.append(re.sub(r"^\.worktrees/[^/]+/", "", piece))
     return found
 
 
