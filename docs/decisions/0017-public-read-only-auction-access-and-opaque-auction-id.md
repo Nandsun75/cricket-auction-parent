@@ -1,6 +1,6 @@
 # ADR-0017: Public read-only access to auctions, owner-only writes, and an opaque auction id
 
-- Status: Proposed (EPIC-001 rev2, awaiting the user's approval; the opaque id is pending the user's answer to FEAT-001 FQ-10 / E1-Q24)
+- Status: Proposed (EPIC-001 rev2, awaiting the user's approval of the revised design). The opaque id was decided by the user on 2026-12-11 (E1-Q24: "ok with this proposal").
 - Date: 2026-12-11
 - Deciders: user (product owner), lead/architect
 
@@ -51,17 +51,15 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
    - No `city` claim: own auctions only.
    - `lower()` follows the database's UTF-8 ctype. The value is stored and compared untrimmed, as the user decided.
    - The `city` claim is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
-5. **Opaque auction id (proposal, pending FQ-10).** The auction's external id is a random, immutable `public_id`:
+5. **Opaque auction id (decided, E1-Q24).** The auction's external id is a random, immutable `public_id`:
    - 12 characters base62 (~71 bits) from `SecureRandom`, generated on create, `UNIQUE`
    - it is the `{id}` in every `/api/v1/auctions/{id}/…` path and the `id` / `auctionId` field in responses (a JSON string)
    - the `bigint` primary key stays internal; team and player tables keep storing it (plain id, no FK)
    - `AuctionGuard.lockForChange` and a read-side `AuctionDirectory.find(publicId)` take the public id and return `AuctionRef(id, publicId, ownerUserId, status)`, so team and player never parse or guess ids
 
-   If the user prefers the numeric id, the column and the resolver are dropped and everything else stands.
-
 ### Options considered for the link
-- (a) Numeric id in public URLs. Simplest, but enumerable: every auction in every city can be scraped by counting. Kept only as the fallback if the user accepts that.
-- (b) **Proposed:** an opaque random id used everywhere. One identifier for the client, nothing to enumerate, no extra endpoints.
+- (a) Numeric id in public URLs. Rejected: simplest, but enumerable, so every auction in every city can be scraped by counting.
+- (b) **Chosen (user, E1-Q24):** an opaque random id used everywhere. One identifier for the client, nothing to enumerate, no extra endpoints.
 - (c) A separate share code beside the numeric id (`/public/auctions/{code}` for anonymous reads, `/auctions/{id}` for logged-in reads). Rejected: two ids per auction in the client and two sets of read endpoints. Logged-in reads by numeric id would still be enumerable, because anyone can register.
 - (d) Signed, expiring share links. Rejected: the user wants a plain link that keeps working.
 
@@ -76,4 +74,4 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
 - **Story follow-ups.**
   - FEAT-002 delivers the public-read matchers in `SecurityConfig` (in `common`) for all three read paths, so FEAT-003 and FEAT-004 don't touch it.
   - FEAT-003, FEAT-004 and FEAT-005 replace their "same city read-only / other city 404" ACs with "public read / non-owner write 403".
-- This ADR replaces the access paragraph of the EPIC-001 design approved on 2026-12-11. The `AuctionGuard` contract in ADR-0015 is unchanged, apart from the id type in point 5 if FQ-10 is accepted.
+- This ADR replaces the access paragraph of the EPIC-001 design approved on 2026-12-11. The `AuctionGuard` contract in ADR-0015 is unchanged, apart from the id type in point 5 (E1-Q24).

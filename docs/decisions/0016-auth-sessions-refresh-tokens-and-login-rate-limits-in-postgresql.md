@@ -113,7 +113,7 @@ RETURNING user_id;
 ```
 - One row: sign a new access token with the `city` from this request, and return the new refresh token. Two concurrent refreshes with the same token: exactly one wins.
 - Zero rows: 401 `INVALID_REFRESH_TOKEN`. If `:oldHash` equals some session's `previous_token_hash`, an already-rotated token was replayed. That device session is revoked (`revoked_at = now`), and `FinalLog.event("auth", "refresh.reuse")` is logged.
-  - Consequence: if the phone lost a refresh response, it has to log in again. A grace window can be added later if this happens in practice.
+  - Consequence: if the phone lost a refresh response, it has to log in again. A grace window can be added later if this happens in practice. This is open as E1-Q29 (re-login vs a short grace period); the design keeps re-login until the user decides.
 
 ### Logout (`POST /auth/logout`, access token required)
 `UPDATE auth_refresh_token SET revoked_at = :now WHERE token_hash = :hash AND user_id = :sub AND revoked_at IS NULL`.

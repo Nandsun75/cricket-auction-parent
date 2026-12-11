@@ -54,4 +54,4 @@ Options considered:
 - **2026-12-11 (EPIC-001 rev2, proposed, pending the user's approval).** The decision above stays, with three changes:
   - [ADR-0018](0018-one-live-auction-per-owner-and-lifecycle-commands-take-the-exclusive-lock.md) adds the "one LIVE auction per owner" Start check (a partial unique index plus a pre-check, 409 `OWNER_HAS_LIVE_AUCTION`). It also makes auction delete a lifecycle command under `FOR UPDATE`, refused while a bulk upload runs.
   - [ADR-0017](0017-public-read-only-auction-access-and-opaque-auction-id.md) makes all auction reads public and writes owner-only (no city rule).
-  - If the opaque auction id is accepted (FQ-10), `lockForChange` takes the auction's public id and returns `AuctionRef` with the internal id.
+  - The opaque auction id was accepted (E1-Q24, user, 2026-12-11), so `lockForChange` takes the auction's public id and returns `AuctionRef` with the internal id.

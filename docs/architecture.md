@@ -65,7 +65,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - Only the owner sees player phone numbers.
   - Every write is owner-only (403 `NOT_AUCTION_OWNER`).
   - The auction list needs login: own auctions first, then same-city auctions (case-insensitive, untrimmed). The city plays no role in access control.
-  - Proposed: auctions are addressed by an opaque random id, so links can't be enumerated.
+  - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
 - **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.

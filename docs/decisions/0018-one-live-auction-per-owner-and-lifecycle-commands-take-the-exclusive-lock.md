@@ -45,13 +45,13 @@ FEAT-005 OQ-5 asks a related question: may the owner delete a DRAFT auction whil
 
    `startReadiness` on GET keeps answering only the team/player rule (`eligible`). The one-LIVE rule is reported by Start.
 3. **Delete is a lifecycle command.** `DELETE /auctions/{id}` (DRAFT only) takes `FOR UPDATE` on the auction row instead of the guard's `FOR SHARE`:
-   - It refuses with 409 `BULK_UPLOAD_IN_PROGRESS` while a job runs. This is the proposal for FEAT-005 OQ-5; the user confirms it as E1-Q28.
+   - It refuses with 409 `BULK_UPLOAD_IN_PROGRESS` while a job runs. This answers FEAT-005 OQ-5; the user accepted it (E1-Q28, 2026-12-11).
    - In the same transaction it publishes `AuctionDeleting(auctionId)`. Team and player handle it with a synchronous `@EventListener` that deletes their rows before commit. Photo blobs are removed after commit.
    - Waiting writers then find no row and get 404.
 4. **Unchanged.** The `ChangeScope` matrix of ADR-0015 is unchanged: delete is still allowed only in DRAFT.
 
 ## Consequences
 - **Correctness.** At most one LIVE auction per owner, guaranteed by the database even under concurrent Starts on different pods.
-- **Until FEAT-010 (Complete auction) exists, a LIVE auction can never leave LIVE.** So an owner who has started one auction can **never start a second**: every later Start gets 409 `OWNER_HAS_LIVE_AUCTION`. FEAT-010 should be delivered before the product is used for more than one auction per account (raised to the user as E1-Q27).
+- **Until FEAT-010 (Complete auction) exists, a LIVE auction can never leave LIVE.** So an owner who has started one auction can **never start a second**: every later Start gets 409 `OWNER_HAS_LIVE_AUCTION`. FEAT-010 should be delivered before the product is used for more than one auction per account The user decided (E1-Q27, 2026-12-11) that FEAT-010 is built right after FEAT-008.
 - **Testing.** Functional tests must use a fresh owner (self-registration, ADR-0016) for every test that starts an auction. Otherwise one test's LIVE auction blocks the next. The race "two Starts of two auctions by one owner" gets one functional AC (exactly one 200) and a developer component test on real PostgreSQL.
 - **Bulk upload.** Delete and Start now behave the same way towards a running bulk upload.
