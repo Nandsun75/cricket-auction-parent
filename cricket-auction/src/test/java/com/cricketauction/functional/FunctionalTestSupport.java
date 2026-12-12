@@ -51,7 +51,8 @@ public abstract class FunctionalTestSupport {
 
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
 
-    private static final String JWT_SECRET = randomSecret();
+    /** The test context's own JWT secret, so tests can forge correctly-signed tokens with a wrong claim (FEAT-012 AC-14). */
+    protected static final String JWT_SECRET = randomSecret();
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Outbox of the fake OTP provider (BR-18), shared by every context of this JVM; tests filter by number. */
@@ -171,6 +172,36 @@ public abstract class FunctionalTestSupport {
                 .statusCode(202)
                 .extract()
                 .path("challengeId");
+    }
+
+    // ---------------------------------------------------------------- FEAT-012 session helpers
+
+    protected static final String REFRESH = "/api/v1/auth/refresh";
+    protected static final String LOGOUT = "/api/v1/auth/logout";
+
+    protected static Response postRefresh(Object body) {
+        return given().contentType(ContentType.JSON).body(body).post(REFRESH);
+    }
+
+    protected static Response refresh(String refreshToken) {
+        return postRefresh(Map.of("refreshToken", refreshToken));
+    }
+
+    protected static Response logout(String accessToken, String refreshToken) {
+        return given().auth().oauth2(accessToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("refreshToken", refreshToken))
+                .post(LOGOUT);
+    }
+
+    /** Opens a second session for an already-registered number: re-register + verify (expects 200). */
+    protected static Response secondSession(String phone) {
+        String challenge = postRegister(registerBody("Ravi", "Kumar", phone))
+                .then()
+                .statusCode(202)
+                .extract()
+                .path("challengeId");
+        return verify(challenge, latestCode(phone));
     }
 
     /** All codes issued for the number so far, oldest first (from the fake-provider outbox). */
