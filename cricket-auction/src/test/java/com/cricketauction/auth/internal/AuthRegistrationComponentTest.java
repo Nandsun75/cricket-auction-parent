@@ -173,7 +173,7 @@ class AuthRegistrationComponentTest {
                 "{\"firstName\":\"Ravi\",\"phone\":\"" + phone + "\"}").body(), "challengeId");
         String code = lastOutboxCode(phone);
         HttpResponse<String> codeNumber = post("/api/v1/auth/register/verify", "req-n-4",
-                "{\"challengeId\":\"" + challengeId + "\",\"code\":" + code + "}");
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":123456}"); // a fixed number: the real code may start with 0, which is not valid JSON
         assertThat(codeNumber.statusCode()).isEqualTo(400);
         assertThat(codeNumber.body()).contains("VALIDATION_FAILED").contains("code");
         assertThat(post("/api/v1/auth/register/verify", "req-n-5",

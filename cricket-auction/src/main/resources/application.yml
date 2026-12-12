@@ -47,6 +47,7 @@ app:
       ttl: ${APP_JWT_TTL:15m}
     refresh:
       inactivity-lifetime: ${APP_REFRESH_INACTIVITY_LIFETIME:90d}
+      reuse-grace: ${APP_REFRESH_REUSE_GRACE:60s}
     otp:
       resend-wait: 30s
       validity: 5m

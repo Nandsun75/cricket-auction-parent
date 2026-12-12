@@ -173,4 +173,29 @@ class InputValidatorTest {
     void loginAcceptsATenDigitNumber() {
         assertThat(InputValidator.login(new LoginRequest(PHONE)).phoneE164()).isEqualTo("+91" + PHONE);
     }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void rejectsAMissingOrBlankRefreshToken(String token) {
+        assertThatThrownBy(() -> InputValidator.refreshToken(new RefreshRequest(token)))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(fields(e)).containsExactly("refreshToken");
+                });
+    }
+
+    @Test
+    void rejectsARefreshTokenThatIsNotAString() {
+        assertThatThrownBy(() -> InputValidator.refreshToken(new RefreshRequest(12345)))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(fields(e)).containsExactly("refreshToken");
+                });
+    }
+
+    @Test
+    void acceptsANonBlankRefreshToken() {
+        assertThat(InputValidator.refreshToken(new RefreshRequest(" abc "))).isEqualTo(" abc ");
+    }
 }
