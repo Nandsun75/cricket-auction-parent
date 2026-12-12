@@ -47,14 +47,14 @@ public class FakeOtpProvider implements OtpProvider {
     }
 
     @Override
-    public String start(String phoneE164) {
+    public StartResult start(String phoneE164) {
         String code = "%06d".formatted(random.nextInt(1_000_000));
         Instant now = clock.instant();
         synchronized (outboxLock) {
             writeOutbox(phoneE164, code, now);
             latest.put(phoneE164, new Issued(code, now));
         }
-        return "fake-" + now.toEpochMilli();
+        return new StartResult.Sent("fake-" + now.toEpochMilli());
     }
 
     @Override

@@ -13,6 +13,45 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 1
+  - target: { kind: Deployment, name: cricket-auction }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: cricket-auction
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                env:
+                  - name: TWILIO_ACCOUNT_SID
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_ACCOUNT_SID
+                  - name: TWILIO_AUTH_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_AUTH_TOKEN
+                  - name: TWILIO_VERIFY_SERVICE_SID
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_VERIFY_SERVICE_SID
+                  - name: APP_OTP_TEST_NUMBERS
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: APP_OTP_TEST_NUMBERS
+                        optional: true
+                  - name: APP_OTP_TEST_CODE
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: APP_OTP_TEST_CODE
+                        optional: true
   - target: { kind: HorizontalPodAutoscaler, name: cricket-auction }
     patch: |-
       - op: replace
@@ -31,3 +70,5 @@ configMapGenerator:
     behavior: merge
     literals:
       - SPRING_PROFILES_ACTIVE=dev
+      - APP_SMS_REAL_SMS_ENABLED=true
+      - SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES=10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}

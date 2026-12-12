@@ -19,8 +19,8 @@ public record OtpProperties(
 
     public OtpProperties {
         testNumbers = testNumbers == null ? List.of()
-                : testNumbers.stream().filter(n -> n != null && !n.isBlank()).toList();
-        testCode = testCode == null ? "" : testCode;
+                : testNumbers.stream().filter(n -> n != null && !n.isBlank()).map(String::strip).toList();
+        testCode = testCode == null ? "" : testCode.strip();
     }
 
     public record PerIp(@DefaultValue("20") int hourly) {

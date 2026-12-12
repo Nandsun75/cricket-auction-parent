@@ -47,6 +47,10 @@ services:
       BLOB_ENDPOINT: http://minio:9000
       BLOB_ACCESS_KEY: ${BLOB_ACCESS_KEY:-cricket-minio}
       BLOB_SECRET_KEY: ${BLOB_SECRET_KEY:-cricket-minio-local}
+      APP_SMS_PROVIDER: ${APP_SMS_PROVIDER:-fake}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
     ports: ["8080:8080"]
     labels:
       logging: "alloy"

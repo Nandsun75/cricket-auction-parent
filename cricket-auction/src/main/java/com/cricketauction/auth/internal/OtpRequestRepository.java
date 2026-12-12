@@ -25,7 +25,8 @@ class OtpRequestRepository {
     }
 
     /** The challenge after one try was counted. */
-    record CountedTry(String phoneE164, String firstName, String lastName, int attempts, int maxAttempts) {
+    record CountedTry(String phoneE164, String firstName, String lastName, String outcome, int attempts,
+                      int maxAttempts) {
     }
 
     private final JdbcClient jdbc;
@@ -105,6 +106,14 @@ class OtpRequestRepository {
                 .update());
     }
 
+    Optional<String> findOutcome(UUID id) {
+        return FinalLog.timed("db", "auth.otp.findOutcome", () -> jdbc
+                .sql("select outcome from auth_otp_request where id = :id")
+                .param("id", id)
+                .query(String.class)
+                .optional());
+    }
+
     /** Counts one try before the code is checked; empty when the challenge cannot be used (any reason). */
     Optional<CountedTry> countTry(UUID id, String purpose, Instant now) {
         return FinalLog.timed("db", "auth.otp.countTry", () -> jdbc
@@ -112,10 +121,11 @@ class OtpRequestRepository {
                         + "where id = :id and purpose = :purpose and outcome in ('SENT','TEST_CODE') "
                         + "and consumed_at is null and superseded_at is null "
                         + "and expires_at > :now and attempts < max_attempts "
-                        + "returning phone_e164, first_name, last_name, attempts, max_attempts")
+                        + "returning phone_e164, first_name, last_name, outcome, attempts, max_attempts")
                 .param("id", id).param("purpose", purpose).param("now", Timestamp.from(now))
                 .query((rs, n) -> new CountedTry(rs.getString("phone_e164"), rs.getString("first_name"),
-                        rs.getString("last_name"), rs.getInt("attempts"), rs.getInt("max_attempts")))
+                        rs.getString("last_name"), rs.getString("outcome"), rs.getInt("attempts"),
+                        rs.getInt("max_attempts")))
                 .optional());
     }
 

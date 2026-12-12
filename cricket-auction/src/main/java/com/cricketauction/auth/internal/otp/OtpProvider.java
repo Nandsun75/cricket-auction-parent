@@ -6,11 +6,19 @@ package com.cricketauction.auth.internal.otp;
  */
 public interface OtpProvider {
 
-    /** Generates and sends a code to the number. Returns a reference id (the Verify SID) for traceability. */
-    String start(String phoneE164);
+    /** Generates and sends a code to the number. Returns a Verify SID or {@link StartResult.Locked}. */
+    StartResult start(String phoneE164);
 
     /** Checks the code against the number's pending verification. */
     CheckResult check(String phoneE164, String code);
+
+    sealed interface StartResult permits StartResult.Sent, StartResult.Locked {
+        record Sent(String sid) implements StartResult {
+        }
+
+        record Locked() implements StartResult {
+        }
+    }
 
     enum CheckResult { APPROVED, WRONG, EXPIRED, LOCKED }
 }
