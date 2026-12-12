@@ -81,9 +81,23 @@ RETURNING user_id;
 - **Zero rows:** check whether `:oldHash` equals some session's `previous_token_hash`, i.e. an already-rotated token is being used again. What happens then was **E1-Q29**. **Decided by the user on 2026-12-12 (E2-Q9): option (b), a 60-second grace period.**
   - **(a) Re-login (rejected; still what happens after the grace window).** The session is revoked (`revoked_at = now`), `FinalLog.event("auth", "refresh.reuse")` is logged, and the answer is 401 `INVALID_REFRESH_TOKEN`. The phone must log in again.
   - **(b) Short grace period: chosen.**
-    - If the previous token is used again within `app.security.refresh.reuse-grace` (**60 s**) of `rotated_at`, it is accepted once more. It is rotated again with the same kind of statement, matched on `previous_token_hash = :oldHash AND rotated_at > :now - :grace`, and returns a fresh pair.
-    - The pair issued by the lost response becomes unusable, which is harmless because the phone never stored it.
-    - A use after the grace window still revokes the session, as in (a).
+    - If the previous token is used again within `app.security.refresh.reuse-grace` (**60 s**) of `rotated_at`, it is accepted **once** more and returns a fresh pair. The grace rotation runs only after the normal rotation matched 0 rows:
+      ```sql
+      UPDATE auth_refresh_token
+         SET token_hash = :newHash, rotated_at = NULL, last_used_at = :now, expires_at = :now + :lifetime
+       WHERE previous_token_hash = :oldHash AND rotated_at > :now - :grace
+         AND revoked_at IS NULL AND expires_at > :now
+      RETURNING user_id;
+      ```
+      `previous_token_hash` keeps the old token; `rotated_at = NULL` uses up the grace.
+    - If that matches 0 rows as well, the reuse check runs: `UPDATE auth_refresh_token SET revoked_at = :now WHERE previous_token_hash = :oldHash AND revoked_at IS NULL`. If it hits a row, `refresh.reuse` is logged. Either way the answer is 401 `INVALID_REFRESH_TOKEN`.
+    - **Exact rules (FEAT-012 OQ-1, 2026-12-12)**, with R1 rotated to R2:
+      - R1 again within 60 s → 200 with R2'. R2, the pair of the possibly lost answer, now matches neither column. A refresh with R2 is 401 `INVALID_REFRESH_TOKEN` and ends nothing.
+      - R1 a third time, within or after the 60 s → reuse: the session is revoked, 401.
+      - R1 after the 60 s, with no grace use before → reuse: revoked, 401, as in (a).
+      - Two concurrent refreshes with R1: the row lock serializes them. The first rotates to R2. The second matches 0 rows on `token_hash` after the first commits, then takes the grace rotation to R2'. Both answer 200, and only R2', the token issued later, keeps working. The client rule below makes this rare.
+      - After R2' is rotated normally, `previous_token_hash` holds R2'. R1 then matches nothing: 401, nothing revoked.
+      - A token that matches neither column (unknown or malformed): 401, nothing revoked.
   - **Why (b).** With OTP login, every forced re-login costs an SMS and an interruption. The user asked to stay logged in until logout (FQ-11). Two everyday events trigger (a) even though nothing is wrong:
     - a refresh response lost on a weak mobile network
     - two requests of the app refreshing at the same moment
