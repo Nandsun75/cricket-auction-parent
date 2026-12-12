@@ -224,16 +224,22 @@ NOTION_FORBIDDEN_PROPS = {
 
 
 def is_row_append(updates):
-    """True when every update only appends dated table rows (e.g. a Change Log line) after the matched text."""
+    """True when every update only adds dated table rows (e.g. a Change Log line) right after or right before
+    the matched text (e.g. before `</table>`), leaving the matched text itself unchanged."""
     if not isinstance(updates, list) or not updates:
         return False
     for u in updates:
         if not isinstance(u, dict) or u.get("replace_all_matches"):
             return False
         old, new = u.get("old_str") or "", u.get("new_str") or ""
-        if not old or not new.startswith(old) or len(new) == len(old):
+        if not old or len(new) <= len(old):
             return False
-        added = new[len(old):].strip()
+        if new.startswith(old):
+            added = new[len(old):].strip()
+        elif new.endswith(old):
+            added = new[:-len(old)].strip()
+        else:
+            return False
         rows = re.findall(r"<tr\b.*?</tr>", added, re.S)
         if not rows or re.sub(r"<tr\b.*?</tr>", "", added, flags=re.S).strip():
             return False

@@ -75,6 +75,8 @@ CASES = [
     ("ba-analyst", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "replace_content", "new_str": "x"}, A),
     ("functional-tester", "mcp__claude_ai_Notion__notion-delete-pages", {"page_ids": ["x"]}, B),
     # Change Log: appending one dated table row is allowed; anything else in update_content is not
+    ("functional-tester", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_content", "content_updates": [{"old_str": "</table>", "new_str": "<tr><td>2026-12-12</td><td>functional-tester</td><td>tests ready</td></tr>\n</table>"}]}, A),
+    ("functional-tester", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_content", "content_updates": [{"old_str": "</table>", "new_str": "AC-9 changed\n</table>"}]}, B),
     ("developer", "mcp__notion__notion-update-page", {"page_id": "x", "command": "update_content", "content_updates": [{"old_str": "<td>In Testing</td></tr>", "new_str": "<td>In Testing</td></tr>\n<tr><td>2026-12-12</td><td>developer</td><td>Fixed DEF-5</td></tr>"}]}, A),
     ("functional-tester", "mcp__claude_ai_Notion__notion-update-page", {"page_id": "x", "command": "update_content", "content_updates": [{"old_str": "</tr>", "new_str": "</tr><tr><td>2026-12-12</td><td>tester</td><td>Verified</td></tr>"}]}, A),
     ("developer", "mcp__notion__notion-update-page", {"page_id": "x", "command": "update_content", "content_updates": [{"old_str": "AC-3 Given", "new_str": "AC-3 When"}]}, B),
