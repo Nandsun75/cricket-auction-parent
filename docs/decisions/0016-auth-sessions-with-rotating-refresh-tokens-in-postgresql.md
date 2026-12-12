@@ -61,6 +61,7 @@ CREATE INDEX auth_refresh_token_prev_idx ON auth_refresh_token (previous_token_h
 - **401 `UNAUTHENTICATED`.** A missing, malformed, badly signed or expired access token gets 401 `UNAUTHENTICATED`:
   - on every endpoint that needs a token
   - **also on public GETs when a bad token is sent**, so the app knows to refresh
+  - **except on the five public auth endpoints** (`/register`, `/register/verify`, `/login`, `/login/verify`, `/refresh`), which ignore the `Authorization` header entirely, so an expired token never blocks a refresh (ADR-0019, FEAT-001 OQ-3, 2026-12-12)
 
   A public GET without any `Authorization` header is answered anonymously (ADR-0017).
 - **Refresh token.** 32 bytes from `SecureRandom`, base64url (43 characters). Only its SHA-256 is stored. No salt or BCrypt is needed: the token has 256 bits of entropy, and the lookup must use an index.
