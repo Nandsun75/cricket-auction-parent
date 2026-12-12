@@ -1,6 +1,6 @@
 # ADR-0020: Twilio health check and circuit breaker (Resilience4j)
 
-- Status: Proposed (EPIC-002 change requested by the user on 2026-12-12; Q-H1 and Q-H2 open)
+- Status: Accepted (EPIC-002 re-approved by the user on 2026-12-12 with these changes; Q-H1 and Q-H2 answered: the proposals)
 - Date: 2026-12-12
 - Deciders: user (product owner), lead/architect
 - Extends: ADR-0019 (OTP provider port and Twilio Verify). Story: FEAT-013.
@@ -20,12 +20,12 @@ Forces:
 
 ### Options considered
 **Where the health GET runs**
-- (a) **At startup only, in the background, 60 s timeout; the breaker is the cached result afterwards (chosen, proposal for Q-H1).** Startup is not delayed, a user never waits for it, and the breaker keeps the state current from real calls.
-- (b) Before each send, with a cached result (re-check when older than N minutes). Adds a second call on the send path; with a 60 s timeout a user could wait up to a minute. Alternative for Q-H1, with a 5 s timeout on that check.
+- (a) **At startup only, in the background, 60 s timeout; the breaker is the cached result afterwards (chosen; Q-H1 answered by the user 2026-12-12: the proposal).** Startup is not delayed, a user never waits for it, and the breaker keeps the state current from real calls.
+- (b) Before each send, with a cached result (re-check when older than N minutes). Adds a second call on the send path; with a 60 s timeout a user could wait up to a minute. This was the alternative for Q-H1 (with a 5 s timeout); not chosen.
 - (c) Before every send, uncached. Doubles the Twilio calls and the latency. Rejected.
 
 **What a failed startup check does**
-- (a) **Start anyway; the `twilio` health contributor reports DOWN outside the readiness group; the breaker starts OPEN (chosen, proposal for Q-H2).**
+- (a) **Start anyway; the `twilio` health contributor reports DOWN outside the readiness group; the breaker starts OPEN (chosen; Q-H2 answered by the user 2026-12-12: the proposal).**
 - (b) Readiness DOWN until Twilio is healthy. Kubernetes would stop sending any traffic, so auctions and public views go down with Twilio. Rejected unless the user wants it (alternative for Q-H2).
 - (c) Refuse to start in uat/prod. A Twilio outage during a deploy or a pod restart would crash-loop every pod. Rejected.
 
@@ -59,19 +59,35 @@ One breaker per pod around `OtpProvider.start` and `OtpProvider.check` in `Twili
 | sliding window | count-based, 10 calls |
 | minimum calls before it can open | 5 |
 | failure rate to open | 50 % |
-| wait in OPEN | 60 s |
+| wait in OPEN | 120 s (matches `Retry-After: 120` and the 2-minute user message) |
 | trial calls in HALF_OPEN | 3 (all must succeed to close; one failure opens again) |
-| automatic OPEN → HALF_OPEN | off (the next call after 60 s moves it) |
+| automatic OPEN → HALF_OPEN | off (the next call after 120 s moves it) |
 
 - **Counted as failures:** timeouts, connection errors, HTTP 5xx, 401/403 (our credentials), and Twilio's account-level 429 (too many requests to the API).
 - **Counted as successes** (Twilio worked; the answer is about the user): `APPROVED`, `WRONG` (pending), `EXPIRED` (404 on check), `LOCKED` (Verify's 5-try lock) and a 400 for one number's parameters.
 
 ### API answers when the breaker is OPEN
 The breaker is checked **before anything is counted**, right after validation and the `NOT_A_TEST_NUMBER` check (ADR-0019 request step 1, verify before step 1), and only when the call would go to Twilio:
-- Request (`/register`, `/login`): the number is not a dev test number and the breaker does not permit a call → **503 `OTP_UNAVAILABLE`** with `Retry-After` = the seconds left in OPEN (at least 1). No row, no lock, no count, nothing sent. `OTP_UNAVAILABLE` is the existing "OTP service unavailable" code (daily SMS cap), so the app already handles it.
-- Verify (`/register/verify`, `/login/verify`): the challenge row is not `TEST_CODE` and the breaker does not permit a call → **503 `OTP_UNAVAILABLE`** with `Retry-After`; **the try is not counted** (the row's outcome is read first, without updating it). The user keeps all tries for when Twilio is back, within the 5-minute validity.
+- Request (`/register`, `/login`): the number is not a dev test number and the breaker does not permit a call → **503 `OTP_UNAVAILABLE`** with `Retry-After: 120` and the user message below. No row, no lock, no count, nothing sent. `OTP_UNAVAILABLE` is the existing "OTP service unavailable" code (daily SMS cap), so the app already handles it.
+- Verify (`/register/verify`, `/login/verify`): the challenge row is not `TEST_CODE` and the breaker does not permit a call → **503 `OTP_UNAVAILABLE`** with `Retry-After: 120` and the user message below; **the try is not counted** (the row's outcome is read first, without updating it). The user keeps all tries for when Twilio is back, within the 5-minute validity.
 - Race: the breaker was closed at the pre-check but opens before the Twilio call (`CallNotPermittedException`). The ADR-0019 paths apply unchanged: on request the row is `SEND_FAILED`, 503 `OTP_SEND_FAILED`; on verify the counted try stays, 503 `OTP_CHECK_FAILED`. This is rare and needs no extra code.
 - While the breaker is CLOSED or HALF_OPEN nothing changes: a failing call still answers 503 `OTP_SEND_FAILED` / `OTP_CHECK_FAILED` as in ADR-0019, and feeds the breaker.
+### What the user sees when Twilio is down (user, 2026-12-12)
+The user asked for a friendly message in the spirit of "Servers are busy, kindly try again after 2 minutes". All three Twilio-outage answers carry the same RFC 7807 `detail`, which the app shows as is, and `Retry-After: 120`:
+
+> **"Our servers are busy right now. Please try again in 2 minutes."**
+
+| Answer | When | Retry-After |
+|---|---|---|
+| 503 `OTP_UNAVAILABLE` | breaker OPEN (request or verify) | 120 |
+| 503 `OTP_SEND_FAILED` | Twilio start failed or timed out | 120 |
+| 503 `OTP_CHECK_FAILED` | Twilio check failed or timed out | 120 |
+
+- **Why a fixed 120 s:** the breaker stays OPEN 120 s, so after a fresh opening the advice is exact. If the breaker opened earlier, the next try after 120 s may find it already HALF_OPEN, which is harmless. A fixed value keeps the message and the header consistent; the remaining open time would make "2 minutes" wrong.
+- The error codes stay distinct for logs and tests; the app can treat all three the same.
+- The daily SMS cap also answers 503 `OTP_UNAVAILABLE` (ADR-0019) but is not a 2-minute problem. It gets the detail "Our servers are busy right now. Please try again later." and no `Retry-After`.
+- **Who is affected:** registration, login, and also **logging in on a new device or after a logout or an expired session**, because every new session needs an OTP. Phones that already hold a valid refresh token keep working (refresh does not call Twilio), and public auction views need no login.
+
 - FinalLog event `auth` / `otp.circuit-open` on every refusal (no phone, no code).
 
 ### Paths without Twilio
@@ -81,7 +97,7 @@ The breaker is checked **before anything is counted**, right after validation an
 
 ### Testing
 - Unit tests drive the breaker with Resilience4j's own state transitions (no sleeps).
-- FEAT-013's functional context with the JDK stub HTTP server (ADR-0019) can make the stub answer 500 several times and assert 503 `OTP_UNAVAILABLE` with `Retry-After` and no counted try; small thresholds and a short wait come from properties in that context. The health check in that context points at the stub too.
+- FEAT-013's functional context with the JDK stub HTTP server (ADR-0019) can make the stub answer 500 several times and assert 503 `OTP_UNAVAILABLE` with `Retry-After: 120`, the detail text and no counted try; small thresholds and a short wait come from properties in that context. The health check in that context points at the stub too.
 
 ## Consequences
 - Easier:
@@ -93,4 +109,4 @@ The breaker is checked **before anything is counted**, right after validation an
   - Each pod has its own breaker, so each needs a few failing calls (or its own startup check) to open.
   - A healthy startup check does not prove later sends will work; the breaker covers that.
 - **Developer follow-ups (FEAT-013):** the dependency; `TwilioHealthCheck` (startup, background, 60 s); `TwilioHealthIndicator` outside the probe groups; the breaker around `start`/`check` with the failure classification above; the pre-check and 503 `OTP_UNAVAILABLE` + `Retry-After` in the request and verify services; `app.sms.twilio.health-check-timeout` and `app.sms.twilio.circuit-breaker.*` in `application*.yml`.
-- **Open for the user:** Q-H1 (where the 1-minute limit applies) and Q-H2 (what a failed startup check does). The design above is the proposal for both.
+- **User answers (2026-12-12):** Q-H1 and Q-H2: the proposals. Friendly 2-minute message with `Retry-After: 120` and a 120 s open state.

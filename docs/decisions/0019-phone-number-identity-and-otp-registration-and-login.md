@@ -1,6 +1,6 @@
 # ADR-0019: Phone-number identity, OTP registration and OTP login with Twilio Verify
 
-- Status: Accepted (EPIC-002 design approved by the user on 2026-12-12). The user answered E2-Q1..E2-Q13 on 2026-12-12, changed the OTP provider and code format later the same day and confirmed the Twilio facts; no product questions are open. All auth stories (registration, login, tokens, refresh, logout) belong to EPIC-002.
+- Status: Accepted (EPIC-002 design approved by the user on 2026-12-12, re-approved the same day with the C5 and C6 changes). The user answered E2-Q1..E2-Q13 on 2026-12-12, changed the OTP provider and code format later the same day and confirmed the Twilio facts; no product questions are open. All auth stories (registration, login, tokens, refresh, logout) belong to EPIC-002.
 - Date: 2026-12-12
 - Deciders: user (product owner), lead/architect
 - Amends: ADR-0006 (no `PasswordEncoder`, no password login). Relies on: ADR-0016 (device sessions, client IP, refresh grace; EPIC-001, PR #4).
@@ -35,7 +35,7 @@ On 2026-12-12 the user replaced username/password authentication entirely (EPIC-
 | C3 (2026-12-12) | Record which text and language Verify uses and what DLT work remains for the user; mark Twilio facts that were not checked. |
 | C4 (2026-12-12) | The user confirmed the Twilio facts: only Indian numbers may register or log in; Verify's default expiry is 5 minutes; the message is "Your CricketAuction verification code is: 123456", English only; Twilio handles India's DLT rules (no DLT work for the user); Verify allows 5 tries and then locks for 10 minutes. |
 | C5 (2026-12-12) | **No city at registration, OTP request or verify.** Twilio only validates the OTP. After a successful login the app reads the city with the OS location SDKs and sends it with the requests that use it (`GET /api/v1/auctions?city=`, the auction create body). No `city` in the token, none on refresh (ADR-0016, ADR-0017). This answers BA Q20 / FEAT-001 OQ-1 differently from both offered options. The city rules stay where it is sent: up to 100 characters, case-insensitive, not trimmed. |
-| C6 (2026-12-12) | **Twilio health check and circuit breaker** (FEAT-013): a free read-only GET of the Verify Service details, healthy if it answers within 1 minute, and a circuit breaker around the Twilio calls. Design in ADR-0020 (Proposed; Q-H1, Q-H2 open). |
+| C6 (2026-12-12) | **Twilio health check and circuit breaker** (FEAT-013): a free read-only GET of the Verify Service details, healthy if it answers within 1 minute, and a circuit breaker around the Twilio calls. Design in ADR-0020 (Accepted 2026-12-12; Q-H1, Q-H2: the proposals; a friendly "try again in 2 minutes" message with `Retry-After: 120`). |
 
 An earlier draft of this ADR (EPIC-001 rev3, 2026-12-11, never approved) used one combined OTP flow that hid whether a number is registered. The user asked for separate flows and an explicit "register first" error on login, so this ADR replaces that draft.
 
@@ -165,7 +165,7 @@ Both run the same service with a different `purpose`:
 10. **After commit**, call `OtpProvider.start(phone)` with a 5 s timeout. Twilio Verify generates the 6-digit code and sends the SMS.
     - Success → `SENT` with the `verification_sid`, 202 `{ challengeId, expiresIn, resendAfter }`.
     - Twilio reports its 10-minute lock → `SEND_FAILED`, 429 `OTP_RATE_LIMITED` with `Retry-After: 600`. The row still counts.
-    - Any other error or timeout → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
+    - Any other error or timeout → `SEND_FAILED`, 503 `OTP_SEND_FAILED` with `Retry-After: 120` and the detail "Our servers are busy right now. Please try again in 2 minutes." (ADR-0020). The row still counts.
 
 **Circuit breaker (ADR-0020, C6).** For a number that is not a dev test number, the `twilio-verify` breaker is asked right after step 1. While it is OPEN the answer is 503 `OTP_UNAVAILABLE` with `Retry-After`, before the lock and every count; no row is stored. Verify does the same before step 1 for a challenge that is not `TEST_CODE`, so no try is counted.
 
@@ -191,7 +191,7 @@ Resending is simply calling `register` or `login` again after `resendAfter`; the
      - `LOCKED` (Verify reports its own try limit, see "Our limits and Verify's lock") → 429 `OTP_RATE_LIMITED` with `Retry-After: 600`; the counted try stays
      - `WRONG` (Verify answers that the verification is still pending) → 401 `INVALID_OTP` with `attemptsLeft`; the counted try stays
      - `EXPIRED` (Verify has no pending verification for the number, reported as 404) → 401 `OTP_EXPIRED`
-     - error or timeout → 503 `OTP_CHECK_FAILED` (new error code). The counted try stays: we cannot know whether Twilio checked the code.
+     - error or timeout → 503 `OTP_CHECK_FAILED` (new error code), with `Retry-After: 120` and the same "servers are busy" detail (ADR-0020). The counted try stays: we cannot know whether Twilio checked the code.
 3. **Right code, one transaction.** `UPDATE auth_otp_request SET consumed_at = :now WHERE id = :id AND consumed_at IS NULL AND superseded_at IS NULL`; 0 rows (a parallel verify won, or a new code was requested meanwhile) → 401 `OTP_EXPIRED`. Then:
    - **`REGISTER`:**
      - `INSERT INTO auth_user (...) VALUES (...) ON CONFLICT ON CONSTRAINT auth_user_phone_uk DO NOTHING RETURNING id, first_name, last_name`.
