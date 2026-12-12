@@ -25,7 +25,7 @@ Forces:
 - (c) Before every send, uncached. Doubles the Twilio calls and the latency. Rejected.
 
 **What a failed startup check does**
-- (a) **Start anyway; the `twilio` health contributor reports DOWN outside the readiness group; the breaker starts OPEN (chosen; Q-H2 answered by the user 2026-12-12: the proposal).**
+- (a) **Start anyway; the `twilio` health contributor reports DEGRADED (DOWN before FEAT-013 OQ-3) outside the readiness group; the breaker starts OPEN (chosen; Q-H2 answered by the user 2026-12-12: the proposal).**
 - (b) Readiness DOWN until Twilio is healthy. Kubernetes would stop sending any traffic, so auctions and public views go down with Twilio. Rejected unless the user wants it (alternative for Q-H2).
 - (c) Refuse to start in uat/prod. A Twilio outage during a deploy or a pod restart would crash-loop every pod. Rejected.
 
@@ -46,10 +46,24 @@ Forces:
 - The result is logged as a JSON log line (`event = twilio.health-check`, status, HTTP status, duration; never the credentials) and kept for the health contributor.
 - **Unhealthy:** the app keeps running and stays ready. The circuit breaker is moved to OPEN (`transitionToOpenState()`), so the first OTP requests fail fast instead of waiting 5 s each. After the open wait it goes HALF_OPEN and real calls probe Twilio as usual.
 
-### Health contributor
-- `TwilioHealthIndicator`, shown as `twilio` under `/actuator/health` (details only for authorized callers, as today). It reports DOWN when the last health check failed and no call has succeeded since, or while the breaker is OPEN; otherwise UP. Details: breaker state, time of the last check.
-- It is **not** in the `liveness` or `readiness` groups: a Twilio outage must not restart pods or take them out of the Service.
-- Alerting reads the Resilience4j metrics in Prometheus (`resilience4j_circuitbreaker_state{name="twilio-verify"}`); a Grafana alert rule is a follow-up.
+### Health contributor and what `/actuator/health` shows (FEAT-013 OQ-3, 2026-12-12)
+- `TwilioHealthIndicator`, component `twilio`. It reports the custom status **`DEGRADED`** when the last health check failed and no call has succeeded since, or while the breaker is OPEN; otherwise `UP`. With the fake provider or with real SMS off it reports `UP` with the detail `mode=fake` / `mode=disabled`.
+  - Why not `DOWN`: the root `/actuator/health` aggregates every component, so a `DOWN` Twilio would turn the whole app's health into 503 DOWN, against Q-H2 ("the app stays up").
+  - `management.endpoint.health.status.order: down, out-of-service, up, degraded, unknown` puts `DEGRADED` below `UP`: the root status stays `UP` when only Twilio is degraded, and still shows `DOWN` when, for example, the database is down.
+  - `management.endpoint.health.status.http-mapping.degraded: 503`.
+- **Health group `twilio`** (`management.endpoint.health.group.twilio.include: twilio`): `GET /actuator/health/twilio` answers 200 `{"status":"UP"}` or 503 `{"status":"DEGRADED"}`. It is public like the other health paths (`SecurityConfig` already permits `/actuator/health/**`) and shows the status only, so uptime monitors and tests need no token and no component details.
+- `twilio` is **not** in the `liveness` or `readiness` groups: a Twilio outage must not restart pods or take them out of the Service.
+- **Public health stays minimal.** Anonymous callers see statuses only, never components or details:
+
+| Profile | `show-details` / `show-components` | Anonymous caller sees |
+|---|---|---|
+| `local` | `always` (as today) | everything |
+| `dev` | `when-authorized` (as today) | statuses only; a logged-in caller sees components and details |
+| `uat`, `prod` | `never` (the base default, as today) | statuses only |
+
+  The details (breaker state, time of the last check) are for local and dev; uat and prod watch Twilio through the group status and Prometheus.
+- Alerting reads the Resilience4j metrics in Prometheus (`resilience4j_circuitbreaker_state{name="twilio-verify"}`) or polls `/actuator/health/twilio`; a Grafana alert rule is a follow-up.
+- **Functional tests** assert `/actuator/health/twilio` (503 `DEGRADED` while the stub fails, 200 `UP` when it answers), and that `/actuator/health/readiness` and `/actuator/health` stay 200 `UP` meanwhile. They do not need `show-components=always`: that would test a setting no deployed profile uses. The breaker state detail stays a developer test.
 
 ### Circuit breaker `twilio-verify`
 One breaker per pod around `OtpProvider.start` and `OtpProvider.check` in `TwilioVerifyOtpProvider` (the health GET is not wrapped; it feeds the breaker as described above). The per-call timeout stays **5 s**, no retry.
@@ -108,5 +122,5 @@ The user asked for a friendly message in the spirit of "Servers are busy, kindly
   - A new dependency: `resilience4j-circuitbreaker` and `resilience4j-micrometer` in `cricket-auction/pom.xml` (FEAT-013 developer story; if versions are managed in the root `pom.xml`, the lead adds the version there). The developer picks the latest 2.x release that runs on Java 25.
   - Each pod has its own breaker, so each needs a few failing calls (or its own startup check) to open.
   - A healthy startup check does not prove later sends will work; the breaker covers that.
-- **Developer follow-ups (FEAT-013):** the dependency; `TwilioHealthCheck` (startup, background, 60 s); `TwilioHealthIndicator` outside the probe groups; the breaker around `start`/`check` with the failure classification above; the pre-check and 503 `OTP_UNAVAILABLE` + `Retry-After` in the request and verify services; `app.sms.twilio.health-check-timeout` and `app.sms.twilio.circuit-breaker.*` in `application*.yml`.
+- **Developer follow-ups (FEAT-013):** the dependency; `TwilioHealthCheck` (startup, background, 60 s); `TwilioHealthIndicator` (`UP`/`DEGRADED`) outside the probe groups, the `twilio` health group, the status order and the 503 mapping for `degraded`; the breaker around `start`/`check` with the failure classification above; the pre-check and 503 `OTP_UNAVAILABLE` + `Retry-After` in the request and verify services; `app.sms.twilio.health-check-timeout` and `app.sms.twilio.circuit-breaker.*` in `application*.yml`.
 - **User answers (2026-12-12):** Q-H1 and Q-H2: the proposals. Friendly 2-minute message with `Retry-After: 120` and a 120 s open state.
