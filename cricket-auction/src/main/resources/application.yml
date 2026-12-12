@@ -72,6 +72,16 @@ app:
       account-sid: ${TWILIO_ACCOUNT_SID:}
       auth-token: ${TWILIO_AUTH_TOKEN:}
       verify-service-sid: ${TWILIO_VERIFY_SERVICE_SID:}
+      base-url: ${TWILIO_BASE_URL:https://verify.twilio.com}
+      call-timeout: 5s
+      health-check-timeout: 1m
+      health-recheck-interval: 120s
+      circuit-breaker:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        open-duration: 120s
+        permitted-calls-in-half-open-state: 3
   logging:
     max-body-chars: 1000
   executors:
@@ -95,6 +105,17 @@ management:
       probes:
         enabled: true
       show-details: never
+      status:
+        order: down, out-of-service, up, degraded, unknown
+        http-mapping:
+          down: 503
+          out-of-service: 503
+          degraded: 503
+      group:
+        twilio:
+          include: twilioVerify
+          show-details: never
+          show-components: never
   metrics:
     tags:
       application: ${spring.application.name}

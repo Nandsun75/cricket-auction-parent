@@ -73,6 +73,18 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Circuit breaker (ADR-0020) -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-circuitbreaker</artifactId>
+            <version>${resilience4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-micrometer</artifactId>
+            <version>${resilience4j.version}</version>
+        </dependency>
+
         <!-- Tests. Unit/component tests: developer. src/test/java/.../functional: functional-tester. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -123,6 +135,7 @@
     </dependencies>
 
     <properties>
+        <resilience4j.version>2.4.0</resilience4j.version>
         <!-- -DskipTests skips everything; -DskipUnitTests runs only the functional tests (functional-tester). -->
         <skipTests>false</skipTests>
         <skipUnitTests>${skipTests}</skipUnitTests>
