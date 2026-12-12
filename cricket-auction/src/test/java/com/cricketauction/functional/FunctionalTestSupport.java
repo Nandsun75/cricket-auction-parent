@@ -135,6 +135,44 @@ public abstract class FunctionalTestSupport {
         return requestCode("Ravi", "Kumar", phone);
     }
 
+    // ---------------------------------------------------------------- FEAT-011 login helpers
+
+    protected static final String LOGIN = "/api/v1/auth/login";
+    protected static final String LOGIN_VERIFY = "/api/v1/auth/login/verify";
+
+    protected static Response postLogin(Object body) {
+        return given().contentType(ContentType.JSON).body(body).post(LOGIN);
+    }
+
+    protected static Response postLogin(Object body, String forwardedFor) {
+        return given().contentType(ContentType.JSON)
+                .header("X-Forwarded-For", forwardedFor)
+                .body(body)
+                .post(LOGIN);
+    }
+
+    protected static Response postLoginVerify(Object body) {
+        return given().contentType(ContentType.JSON).body(body).post(LOGIN_VERIFY);
+    }
+
+    protected static Response loginVerify(String challengeId, String code) {
+        return postLoginVerify(Map.of("challengeId", challengeId, "code", code));
+    }
+
+    /** Registers the number through FEAT-001's endpoints (expects 201) and returns the verify response. */
+    protected static Response registerUser(String first, String last, String phone) {
+        return verify(requestCode(first, last, phone), latestCode(phone));
+    }
+
+    /** POST /login for a registered number, expecting 202; returns the challengeId. */
+    protected static String requestLogin(String phone) {
+        return postLogin(Map.of("phone", phone))
+                .then()
+                .statusCode(202)
+                .extract()
+                .path("challengeId");
+    }
+
     /** All codes issued for the number so far, oldest first (from the fake-provider outbox). */
     protected static List<String> codesFor(String phone) {
         List<String> codes = new ArrayList<>();
