@@ -1,6 +1,6 @@
 ---
 name: spring-security-review
-description: Security checklist for CricketAuction endpoints on Spring Boot 4 - JWT bearer (HMAC resource server), roles via @PreAuthorize, input validation, SQL injection with JdbcClient, BCrypt passwords, secrets from env vars, PII masking in final_log, file uploads to MinIO. Use when adding or reviewing an endpoint, auth logic, uploads, config or anything handling user input.
+description: Security checklist for CricketAuction endpoints on Spring Boot 4 - JWT bearer (HMAC resource server), roles via @PreAuthorize, input validation, SQL injection with JdbcClient, OTP login via Twilio Verify, secrets from env vars, PII masking in final_log, file uploads to MinIO. Use when adding or reviewing an endpoint, auth logic, uploads, config or anything handling user input.
 metadata:
   origin: Adapted for CricketAuction from ECC springboot-security (affaan-m/ECC, MIT)
 ---
@@ -11,9 +11,9 @@ Background: ADR-0006 (JWT with Spring Security's OAuth2 resource server, HMAC), 
 
 ## Authentication
 
-- Every endpoint needs a valid bearer JWT except `POST /api/v1/auth/login`, `/actuator/health`, metrics and the OpenAPI docs. A new public endpoint is a design decision: it must be in the story and approved, never added "for convenience" in `SecurityConfig`.
+- Every endpoint needs a valid bearer JWT except the public auth endpoints (`POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify`, `/refresh`), public auction links, `/actuator/health`, metrics and the OpenAPI docs. A new public endpoint is a design decision: it must be in the story and approved, never added "for convenience" in `SecurityConfig`.
 - Tokens are signed with the HMAC secret from `app.security.jwt.secret`, which comes from an env var in dev/uat/prod. Never commit a real secret; `application-local.yml` and `application-test.yml` hold only local/test values.
-- Login: compare with `PasswordEncoder` (BCrypt). Same error and similar timing for "unknown user" and "wrong password" (`401 INVALID_CREDENTIALS`): don't reveal which one failed.
+- Login is OTP-only (ADR-0019): no passwords, no `PasswordEncoder`. Check that the OTP limits (tries per code, wrong tries per number per day, per-IP and global SMS caps) are enforced before calling Twilio, that a code or Twilio credential never appears in a response or log, and that the fake provider and dev test numbers/code refuse to start outside their profiles. `404 PHONE_NOT_REGISTERED` on login is a deliberate, approved disclosure.
 
 ## Authorization
 
