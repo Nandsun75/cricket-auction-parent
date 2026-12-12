@@ -7,10 +7,12 @@ An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds
 
 ```mermaid
 flowchart LR
-    A[Auctioneer client] -->|HTTPS + JWT| I[Ingress / API gateway]
+    A[Auctioneer app] -->|HTTPS + JWT| I[Ingress<br/>trusted proxy, X-Forwarded-For]
+    V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs| I
     I --> APP[cricket-auction pods<br/>stateless, HPA]
     APP --> PG[(PostgreSQL)]
     APP --> S3[(MinIO / S3<br/>player photos)]
+    APP -->|OTP via OtpSender port| SMS[SMS provider<br/>fake in local/test]
     APP -->|stdout JSON| L[Alloy -> Loki]
     P[Prometheus] -->|/actuator/prometheus| APP
     G[Grafana] --> P
@@ -36,7 +38,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 
 | Module | Owns |
 |---|---|
-| auth | users, login, JWT issuing, roles |
+| auth | users identified by phone number, OTP login and registration, OTP send limits, refresh-token sessions per device, JWT issuing |
 | auction | auction settings and lifecycle (DRAFT → LIVE → COMPLETED) |
 | team | teams, budgets, squad counts |
 | player | players, bulk upload jobs, sale status |
@@ -54,6 +56,21 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - COMPLETED: nothing.
 
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
+- **Accounts and OTP login (ADR-0019, feature EPIC-002):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
+  - Separate flows: `POST /auth/register` and `POST /auth/login` send a code, then `/register/verify` or `/login/verify` checks it. Login with an unregistered number gets 404 `PHONE_NOT_REGISTERED` before any SMS. Registering a known number sends a code anyway and logs the person in after verification.
+  - Twilio Verify generates, sends and checks the codes (6 digits, 5 minutes); the app stores no code. Tries and sends are limited per number, per client IP and by a daily SMS cap, counted in PostgreSQL across pods.
+  - Verify sits behind the `OtpProvider` port inside `auth`. The fake provider runs only in `local` and `test`, and fixed-code test numbers only in `dev` (startup checks); tests read codes in-process; Twilio credentials come from env vars.
+  - Every account has the role `AUCTIONEER`, and ownership is per auction.
+- **Sessions (ADR-0016):** a verified OTP returns a 15-minute access JWT (`sub` = user id, never the phone; `roles`; no city) and an opaque refresh token. A bad token gets 401 `UNAUTHENTICATED`, also on public GETs.
+  - The refresh token is stored hashed, one row per device. It rotates on every refresh and expires after 90 days without use. Logout ends one device's session.
+  - The client IP comes from the ingress via Tomcat's `RemoteIpValve` (trusted proxies only).
+- **Access (ADR-0017):**
+  - Reading an auction, its teams and players needs no login.
+  - Only the owner sees player phone numbers.
+  - Every write is owner-only (403 `NOT_AUCTION_OWNER`).
+  - The auction list needs login: own auctions first, then auctions in the `city` query parameter, which the app takes from the OS location SDKs (case-insensitive, untrimmed, up to 100 characters; none means own auctions only). The city plays no role in access control.
+  - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
+- **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
