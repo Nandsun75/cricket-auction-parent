@@ -91,6 +91,12 @@ Forces:
   - No spaces, dots, apostrophes, hyphens or digits: "Sai Kiran" and "K. Rahul" are rejected.
 - Otherwise 400 `VALIDATION_FAILED`.
 
+### Which validation error wins (FEAT-001 OQ-2, 2026-12-12)
+- All fields of the body are validated together, and every failing field is listed in the problem detail's `fieldErrors`.
+- If any field other than `phone` fails (a name, `challengeId`, `code`), the answer is 400 `VALIDATION_FAILED`. `fieldErrors` also lists `phone` when it is wrong too.
+- 400 `INVALID_PHONE_NUMBER` is answered only when `phone` is the only failing field (missing, null or the wrong format).
+- Unknown JSON fields are ignored. An old `{ username, password }` body is therefore just a body without `phone`: 400 `INVALID_PHONE_NUMBER`.
+
 ### Tables (auth module, `db/migration/auth/`)
 ```sql
 CREATE TABLE auth_user (
@@ -135,13 +141,15 @@ CREATE INDEX auth_otp_request_created_idx ON auth_otp_request (created_at);
 
 Both run the same service with a different `purpose`:
 1. **Validate** the names and the phone as above. On failure: 400 `VALIDATION_FAILED` or `INVALID_PHONE_NUMBER`.
+   - **Then, dev with real SMS off** (`app.sms.real-sms-enabled=false`, E2-Q12): a number that is not on the test list gets 400 `NOT_A_TEST_NUMBER`. No row is stored and nothing is sent.
+   - Like a validation error, this refusal comes before the lock and every count. It does not count for the per-IP limit. On `/login`, an unregistered number that is not on the list gets 400, not 404 (FEAT-013 OQ-2, 2026-12-12).
 2. **One transaction.** Take `pg_advisory_xact_lock(hashtextextended('otp:' || :phone, 0))`, so concurrent requests for one number are serialized across pods.
 3. **Per client IP:** 20 requests in the last hour, counting every outcome → 429. The client IP comes from Tomcat's `RemoteIpValve` (ADR-0016).
 4. **Login only:** read `auth_user` by phone.
    - No user → insert a `NOT_REGISTERED` row, commit, and return 404 `PHONE_NOT_REGISTERED` with detail "This mobile number is not registered. Please register first."
    - The row must be committed although an error is returned: the service returns a result, or `noRollbackFor` on that exception. Nothing is sent.
    - **Register never reads `auth_user` here.** A known number gets a code like a new one (E2-Q1).
-5. **dev, real SMS off** (`app.sms.real-sms-enabled=false`, E2-Q12): a number that is not on the test list gets 400 `NOT_A_TEST_NUMBER`, with no row and nothing sent.
+5. *(Moved to step 1 on 2026-12-12: the `NOT_A_TEST_NUMBER` check. The step numbers are kept, because the stories refer to them.)*
 6. **Send limits.** Only rows that started a code count (`PENDING`, `SENT`, `SEND_FAILED`, `TEST_CODE`), for both purposes together:
    - resend wait: the newest such row of the number is less than 30 s old → 429
    - per number: 5 in the last hour, 10 in the last day → 429
@@ -223,6 +231,9 @@ Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), nev
   - `TWILIO_VERIFY_SERVICE_SID`
 - The adapter never logs request or response bodies (the check request contains the code). It logs only the verification SID and status.
 - `app.sms.provider` selects `twilio-verify` or `fake`.
+- **Base URL** (FEAT-013 OQ-1, 2026-12-12): `app.sms.twilio.base-url`, default `https://verify.twilio.com`.
+  - The functional tests point it at a stub HTTP server that the test controls. Prefer the JDK's built-in `com.sun.net.httpserver.HttpServer`, which needs no new test dependency. WireMock would need a `pom.xml` change, which is for the lead.
+  - The app refuses to start in `uat` and `prod` with a base URL that is not `https://`, so the credentials never travel in clear text.
 
 ### Verify service settings, message text and DLT (C2, C3, C4)
 The user creates and configures the Verify service in Twilio. The app expects:
@@ -255,6 +266,7 @@ Twilio facts confirmed by the user, 2026-12-12:
   - `test-numbers` or `test-code` is set (non-empty) together with any profile other than `dev`
   - `app.sms.real-sms-enabled=false` together with any profile other than `dev`: uat and prod must always send real SMS
   - `twilio-verify` is selected and any of the three Twilio credentials is missing
+  - `app.sms.twilio.base-url` is not `https://` in `uat` or `prod`
 
   The fixed-code path therefore cannot be enabled outside dev by configuration alone; unit tests cover the check.
 - **Test numbers.**
@@ -312,6 +324,9 @@ Twilio facts confirmed by the user, 2026-12-12:
   - `k8s/`: Secrets per overlay for the three Twilio values; test numbers only in the dev overlay. `docker/`: env placeholders, with `fake` for local.
   - The startup checks for `fake`, for test numbers, for `real-sms-enabled=false` and for missing Twilio credentials.
   - The functional base: `app.sms.provider=fake`, relaxed per-IP and daily limits.
+  - Functional contexts for FEAT-013 (2026-12-12):
+    - one with `app.sms.provider=twilio-verify`, dummy credentials and the base URL pointing at the stub
+    - one with the profile `dev` (test numbers, test code, the stub), which the startup checks allow because the only active profile is `dev`; that context supplies the database and the JWT key as properties, like the functional base does
 - **Lead follow-ups:**
   - `CLAUDE.md`: "Passwords with BCrypt (`PasswordEncoder` bean)" and "JWT bearer on everything except `POST /api/v1/auth/login`".
   - The `spring-security-review` skill's BCrypt item.
