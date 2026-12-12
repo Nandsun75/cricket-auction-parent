@@ -57,6 +57,7 @@ CREATE INDEX auth_refresh_token_prev_idx ON auth_refresh_token (previous_token_h
     - `roles = ["AUCTIONEER"]`.
     - `iss`, `iat`, `exp`.
   - Lifetime `app.security.jwt.ttl`, default **15 min** (today 8 h).
+  - Clock skew `app.security.jwt.clock-skew`, default **60 s** in every profile (Spring Security's default): a token is still accepted up to 60 s after `exp`, which tolerates small clock differences between pods. Tests that check expiry set it to `0s` together with a short `ttl` (lead decision 2026-12-12, FEAT-012 AC-13).
   - It cannot be revoked; it simply expires.
 - **401 `UNAUTHENTICATED`.** A missing, malformed, badly signed or expired access token gets 401 `UNAUTHENTICATED`:
   - on every endpoint that needs a token
@@ -138,6 +139,7 @@ Other sessions of the same user are untouched. An access token already issued st
   - The grace period adds a second rotation path. A stolen previous token is usable only within 60 s of the real phone's refresh.
 - **Developer follow-ups** (FEAT-001):
   - the `ttl` default changes to 15 min
+  - the `clock-skew` property (default 60 s)
   - properties for the refresh lifetime and the reuse grace
   - `forward-headers-strategy: native` and `internal-proxies` per profile
   - ingress forwarding headers in `k8s/`
