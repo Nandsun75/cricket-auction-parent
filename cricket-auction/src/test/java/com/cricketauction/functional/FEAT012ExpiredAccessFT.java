@@ -23,11 +23,13 @@ class FEAT012ExpiredAccessFT extends FunctionalTestBase {
     void anExpiredAccessTokenIsUnauthenticated() {
         String n = freshPhone();
         Response registration = registerUser("Ravi", "Kumar", n);
-        registration.then().statusCode(201);
+        registration.then().statusCode(201).body("expiresIn", equalTo(2)); // proves the 2 s ttl applies here
         String a = registration.path("accessToken");
         String r = registration.path("refreshToken");
 
-        sleepMillis(3000);
+        // Spring Security's default JWT validator keeps a 60 s clock skew (developer note, PR #16), so a
+        // token is only refused once exp + skew has passed; 63 s puts a 2 s token deterministically past that.
+        sleepMillis(63_000);
 
         logout(a, r)
                 .then()

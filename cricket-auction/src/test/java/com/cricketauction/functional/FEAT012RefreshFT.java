@@ -2,6 +2,7 @@ package com.cricketauction.functional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 
 import io.restassured.response.Response;
@@ -181,7 +182,7 @@ class FEAT012RefreshFT extends FunctionalTestBase {
                 .statusCode(400)
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors[*].field", equalTo("refreshToken"));
+                .body("fieldErrors[*].field", hasItem("refreshToken"));
     }
 
     @Test
