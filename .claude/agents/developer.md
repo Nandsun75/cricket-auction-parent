@@ -4,7 +4,7 @@ description: Java/Spring developer for CricketAuction. Use to implement a Notion
 model: sonnet
 memory: project
 color: blue
-tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__claude_ai_Notion__*
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__claude_ai_Notion__*, mcp__notion__*
 disallowedTools: Agent
 skills:
   - spring-jdbc-patterns
