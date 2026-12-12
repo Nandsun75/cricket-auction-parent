@@ -1,0 +1,42 @@
+package com.cricketauction.auth.internal;
+
+import com.cricketauction.auth.internal.OtpService.Verified;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Register with a mobile number and confirm it with an OTP (FEAT-001). All endpoints here are public. */
+@RestController
+@RequestMapping("/api/v1/auth")
+class AuthController {
+
+    private final OtpService otp;
+
+    AuthController(OtpService otp) {
+        this.otp = otp;
+    }
+
+    @PostMapping("/register")
+    ResponseEntity<ChallengeResponse> register(@RequestBody RegisterRequest request, HttpServletRequest http) {
+        var valid = InputValidator.registration(request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(otp.requestRegistration(valid, clientIp(http)));
+    }
+
+    @PostMapping("/register/verify")
+    ResponseEntity<SessionResponse> verify(@RequestBody VerifyRequest request) {
+        Verified verified = otp.verifyRegistration(InputValidator.verification(request));
+        return ResponseEntity.status(verified.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(verified.session());
+    }
+
+    /** Tomcat's RemoteIpValve has already replaced the remote address with the real client IP (ADR-0016). */
+    private static String clientIp(HttpServletRequest http) {
+        String ip = http.getRemoteAddr();
+        int zone = ip.indexOf('%');
+        return zone >= 0 ? ip.substring(0, zone) : ip;
+    }
+}

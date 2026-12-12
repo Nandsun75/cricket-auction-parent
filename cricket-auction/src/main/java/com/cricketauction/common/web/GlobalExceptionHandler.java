@@ -12,6 +12,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -30,8 +32,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ApiException.class)
-    ProblemDetail handleApi(ApiException e) {
-        return problem(e, e.status(), e.errorCode(), e.getMessage());
+    ResponseEntity<ProblemDetail> handleApi(ApiException e) {
+        ProblemDetail body = problem(e, e.status(), e.errorCode(), e.getMessage());
+        e.properties().forEach(body::setProperty);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(e.status());
+        if (e.retryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
@@ -60,6 +68,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .toList();
         body.setProperty("fieldErrors", fieldErrors);
         return ResponseEntity.badRequest().body(body);
+    }
+
+    /**
+     * An unreadable body on the public auth endpoints is a validation failure without field errors
+     * (FEAT-001 BR-20). Other endpoints keep Spring's BAD_REQUEST.
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException e,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (request instanceof ServletWebRequest web && web.getRequest().getRequestURI().startsWith("/api/v1/auth/")) {
+            return ResponseEntity.badRequest()
+                    .body(problem(e, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed."));
+        }
+        return super.handleHttpMessageNotReadable(e, headers, status, request);
     }
 
     /** Framework errors (bad JSON, 404, 405, ...) keep Spring's status; we add our properties. */

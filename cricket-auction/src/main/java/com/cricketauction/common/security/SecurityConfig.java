@@ -13,6 +13,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -23,8 +24,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -33,13 +32,15 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Stateless JWT security. {@code POST /api/v1/auth/login} (built in FEAT-001), health, metrics and API
+ * Stateless JWT security. The OTP auth endpoints (register, login, verify, refresh), health, metrics and API
  * docs are public; everything else needs {@code Authorization: Bearer <jwt>}. Roles come from the
  * token's {@code roles} claim and are checked with {@code @PreAuthorize}.
  */
@@ -49,6 +50,10 @@ public class SecurityConfig {
 
     static final String ROLES_CLAIM = "roles";
 
+    private static final java.util.Set<String> PUBLIC_AUTH_PATHS = java.util.Set.of(
+            "/api/v1/auth/register", "/api/v1/auth/register/verify", "/api/v1/auth/login",
+            "/api/v1/auth/login/verify", "/api/v1/auth/refresh");
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JsonMapper jsonMapper) throws Exception {
         http
@@ -57,12 +62,14 @@ public class SecurityConfig {
             .httpBasic(b -> b.disable())
             .formLogin(f -> f.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/verify",
+                        "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/refresh").permitAll()
                 .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(rs -> rs
+                .bearerTokenResolver(bearerTokenResolver())
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
                 .authenticationEntryPoint((request, response, e) -> {
                     FinalLog.event("auth", "rejected", e.getClass().getSimpleName());
@@ -79,6 +86,16 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** The public auth endpoints never read Authorization, so a bad token there is ignored (FEAT-001 BR-23). */
+    private static BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        return request -> isPublicAuthRequest(request) ? null : delegate.resolve(request);
+    }
+
+    private static boolean isPublicAuthRequest(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(request.getRequestURI());
+    }
+
     @Bean
     JwtDecoder jwtDecoder(JwtProperties properties) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey(properties))
@@ -88,15 +105,10 @@ public class SecurityConfig {
         return decoder;
     }
 
-    /** Used by the auth module (FEAT-001) to issue tokens. */
+    /** Used by the auth module to issue access tokens. */
     @Bean
     JwtEncoder jwtEncoder(JwtProperties properties) {
         return new NimbusJwtEncoder(new ImmutableSecret<>(secretKey(properties)));
-    }
-
-    @Bean
-    PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
     }
 
     private static JwtAuthenticationConverter jwtAuthenticationConverter() {
