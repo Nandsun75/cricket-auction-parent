@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>View auction: delay before start, start time after</title>
+  <title>View auction: public, delay before start, start time after</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -22,12 +22,12 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">EPIC-001 · LLD · Sequence</p>
-    <h1>View auction: delay before start, start time after</h1>
+    <p class="eyebrow">EPIC-001 · LLD · Sequence (rev2)</p>
+    <h1>View auction: public, delay before start, start time after</h1>
     <div class="scroll">
     <svg viewBox="0 0 1136 696" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-view-delay-title seq-view-delay-desc">
-      <title id="seq-view-delay-title">View auction: delay before start, start time after</title>
-      <desc id="seq-view-delay-desc">Sequence for GET /api/v1/auctions/{id}: the auction module reads the row and computes the start delay before the start, or returns only the start time after it, using the injected clock.</desc>
+      <title id="seq-view-delay-title">View auction: public, delay before start, start time after</title>
+      <desc id="seq-view-delay-desc">Sequence for GET /api/v1/auctions/{id}, which anyone may call without a token: the auction module reads the row and computes the start delay before the start, or returns only the start time after it, using the injected clock.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -48,9 +48,11 @@
 <rect x="88" y="268" width="816" height="204" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
 <rect x="88" y="268" width="40" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
 <text x="108" y="280" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
-<text x="100" y="300" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[owner, or same city: read-only]</text>
+<rect x="96" y="291" width="312" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="300" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[auction exists: public; canManage only for the owner]</text>
 <line x1="96" y1="396" x2="896" y2="396" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="100" y="416" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else]</text>
+<rect x="96" y="407" width="80" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="416" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[unknown id]</text>
 <path d="M 116,168 H 364" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 <rect x="208" y="148" width="64" height="12" rx="2" fill="#f5f5f5"/>
 <text x="240" y="157" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GET /{ID}</text>
@@ -76,8 +78,8 @@
 <rect x="24" y="64" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
 <rect x="32" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
 <text x="46" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-<text x="112" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Auctioneer</text>
-<text x="112" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">any AUCTIONEER</text>
+<text x="112" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Anyone</text>
+<text x="112" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">token optional</text>
 <rect x="280" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
 <rect x="280" y="64" width="176" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
 <rect x="288" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
@@ -96,12 +98,12 @@
 <text x="812" y="81" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PG</text>
 <text x="880" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
 <text x="880" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auction_auction</text>
-<text x="40" y="512" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">DELAY RULE (DERIVED, NOT STORED)</text>
+<text x="40" y="512" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">DELAY RULE AND ACCESS (ADR-0017)</text>
 <text x="40" y="530" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT: delayed = now &gt; scheduledStartAt; delaySeconds = max(0, now − scheduledStartAt); client shows &quot;Delayed by N min&quot;. The status never changes by itself.</text>
 <text x="40" y="546" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">LIVE or COMPLETED: timing has only scheduledStartAt and startedAt (client shows &quot;Auction start time: hh:mm&quot;); no delay or early figure after the start.</text>
 <text x="40" y="562" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">DRAFT also returns startReadiness { teams, players, minPlayersToStart, eligible } from the team/player count providers (no lock; Start re-checks).</text>
-<text x="40" y="578" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Owner gets canManage=true; another auctioneer in the same city gets canManage=false (read-only, Q8/Q12); any other auction is 404 AUCTION_NOT_FOUND.</text>
-<text x="40" y="594" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">timing (DRAFT): { scheduledStartAt, serverTime, delayed, delaySeconds }. Seconds as long; the client rounds to minutes and ticks from serverTime.</text>
+<text x="40" y="578" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Public: no login and no city needed. A valid token only sets canManage=true for the owner; an invalid or expired token gets 401. Player phone numbers only for the owner.</text>
+<text x="40" y="594" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">{id} is the auction&#x27;s random 12-character public id (E1-Q24). The list GET /api/v1/auctions needs login: own first, then lower(city) = lower(?city=), earliest first.</text>
 <line x1="40" y1="624" x2="1096" y2="624" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
 <text x="40" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
 <rect x="40" y="656" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
