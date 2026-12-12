@@ -61,9 +61,11 @@ class AuthStartupCheck implements InitializingBean {
         if (!sms.realSmsEnabled() && !devOnly) {
             problems.add("app.sms.real-sms-enabled=false is allowed only in the dev profile");
         }
-        if (SmsProperties.TWILIO_VERIFY.equals(sms.provider()) && twilioCredentialMissing(sms.twilio())) {
-            problems.add("app.sms.provider=twilio-verify needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN "
-                    + "and TWILIO_VERIFY_SERVICE_SID");
+        if (SmsProperties.TWILIO_VERIFY.equals(sms.provider())) {
+            List<String> missingCredentials = missingTwilioCredentials(sms.twilio());
+            if (!missingCredentials.isEmpty()) {
+                problems.add("app.sms.provider=twilio-verify needs " + String.join(", ", missingCredentials));
+            }
         }
         if (httpsRequired && !isHttpsUrl(sms.twilio().baseUrl())) {
             problems.add("app.sms.twilio.base-url must start with https:// in uat and prod");
@@ -77,8 +79,18 @@ class AuthStartupCheck implements InitializingBean {
         }
     }
 
-    private static boolean twilioCredentialMissing(SmsProperties.Twilio twilio) {
-        return twilio.accountSid().isBlank() || twilio.authToken().isBlank() || twilio.verifyServiceSid().isBlank();
+    private static List<String> missingTwilioCredentials(SmsProperties.Twilio twilio) {
+        List<String> missing = new ArrayList<>();
+        if (twilio.accountSid().isBlank()) {
+            missing.add("TWILIO_ACCOUNT_SID");
+        }
+        if (twilio.authToken().isBlank()) {
+            missing.add("TWILIO_AUTH_TOKEN");
+        }
+        if (twilio.verifyServiceSid().isBlank()) {
+            missing.add("TWILIO_VERIFY_SERVICE_SID");
+        }
+        return missing;
     }
 
     private static boolean isHttpsUrl(String baseUrl) {

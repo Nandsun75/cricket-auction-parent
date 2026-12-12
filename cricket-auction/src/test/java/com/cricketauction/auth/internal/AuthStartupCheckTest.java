@@ -86,13 +86,36 @@ class AuthStartupCheckTest {
     @Test
     void twilioNeedsAllThreeCredentials() {
         assertThatCode(() -> AuthStartupCheck.check(Set.of("prod"), twilio(), PLAIN)).doesNotThrowAnyException();
-        for (SmsProperties missing : List.of(
-                sms("twilio-verify", true, "", "", "tok", "VA1", "https://verify.twilio.com"),
-                sms("twilio-verify", true, "", "AC1", "", "VA1", "https://verify.twilio.com"),
-                sms("twilio-verify", true, "", "AC1", "tok", " ", "https://verify.twilio.com"))) {
-            assertThatThrownBy(() -> AuthStartupCheck.check(Set.of("prod"), missing, PLAIN))
-                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("TWILIO");
-        }
+
+        SmsProperties missingSid = sms("twilio-verify", true, "", "", "dummy-tok-val", "dummy-va-val",
+                "https://verify.twilio.com");
+        assertThatThrownBy(() -> AuthStartupCheck.check(Set.of("prod"), missingSid, PLAIN))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("TWILIO_ACCOUNT_SID")
+                .hasMessageNotContaining("TWILIO_AUTH_TOKEN")
+                .hasMessageNotContaining("TWILIO_VERIFY_SERVICE_SID")
+                .hasMessageNotContaining("dummy-tok-val")
+                .hasMessageNotContaining("dummy-va-val");
+
+        SmsProperties missingToken = sms("twilio-verify", true, "", "dummy-ac-val", "", "dummy-va-val",
+                "https://verify.twilio.com");
+        assertThatThrownBy(() -> AuthStartupCheck.check(Set.of("prod"), missingToken, PLAIN))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("TWILIO_AUTH_TOKEN")
+                .hasMessageNotContaining("TWILIO_ACCOUNT_SID")
+                .hasMessageNotContaining("TWILIO_VERIFY_SERVICE_SID")
+                .hasMessageNotContaining("dummy-ac-val")
+                .hasMessageNotContaining("dummy-va-val");
+
+        SmsProperties missingService = sms("twilio-verify", true, "", "dummy-ac-val", "dummy-tok-val", " ",
+                "https://verify.twilio.com");
+        assertThatThrownBy(() -> AuthStartupCheck.check(Set.of("prod"), missingService, PLAIN))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("TWILIO_VERIFY_SERVICE_SID")
+                .hasMessageNotContaining("TWILIO_ACCOUNT_SID")
+                .hasMessageNotContaining("TWILIO_AUTH_TOKEN")
+                .hasMessageNotContaining("dummy-ac-val")
+                .hasMessageNotContaining("dummy-tok-val");
     }
 
     @Test
