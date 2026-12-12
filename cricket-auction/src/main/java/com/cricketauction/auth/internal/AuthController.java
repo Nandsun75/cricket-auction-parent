@@ -4,20 +4,27 @@ import com.cricketauction.auth.internal.OtpService.Verified;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Register with a mobile number and confirm it with an OTP (FEAT-001) and log in (FEAT-011). All endpoints here are public. */
+/**
+ * Register with a mobile number and confirm it with an OTP (FEAT-001), log in (FEAT-011), refresh and
+ * logout (FEAT-012). All endpoints here are public except {@code /logout}.
+ */
 @RestController
 @RequestMapping("/api/v1/auth")
 class AuthController {
 
     private final OtpService otp;
+    private final SessionService sessions;
 
-    AuthController(OtpService otp) {
+    AuthController(OtpService otp, SessionService sessions) {
         this.otp = otp;
+        this.sessions = sessions;
     }
 
     @PostMapping("/register")
@@ -42,6 +49,20 @@ class AuthController {
     @PostMapping("/login/verify")
     ResponseEntity<SessionResponse> loginVerify(@RequestBody VerifyRequest request) {
         return ResponseEntity.ok(otp.verifyLogin(InputValidator.verification(request)).session());
+    }
+
+    @PostMapping("/refresh")
+    ResponseEntity<RefreshResponse> refresh(@RequestBody RefreshRequest request) {
+        TokenService.Tokens issued = sessions.refresh(InputValidator.refreshToken(request));
+        return ResponseEntity.ok(new RefreshResponse(issued.accessToken(), "Bearer", issued.expiresIn(),
+                issued.refreshToken()));
+    }
+
+    /** First protected endpoint: the access token is checked by the security filter chain (BR-6/BR-7). */
+    @PostMapping("/logout")
+    ResponseEntity<Void> logout(@RequestBody RefreshRequest request, @AuthenticationPrincipal Jwt jwt) {
+        sessions.logout(Long.parseLong(jwt.getSubject()), InputValidator.refreshToken(request));
+        return ResponseEntity.noContent().build();
     }
 
     /** Tomcat's RemoteIpValve has already replaced the remote address with the real client IP (ADR-0016). */
