@@ -302,7 +302,7 @@ class FEAT001VerifyFT extends FunctionalTestBase {
                 .statusCode(400)
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("code"));
+                .body("fieldErrors[*].field", hasItem("code"));
 
         verify(challenge, right).then().statusCode(201);
     }
@@ -337,7 +337,7 @@ class FEAT001VerifyFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("challengeId"));
+                .body("fieldErrors[*].field", hasItem("challengeId"));
 
         verify(challenge, right).then().statusCode(201);
     }
@@ -349,7 +349,7 @@ class FEAT001VerifyFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("challengeId"));
+                .body("fieldErrors[*].field", hasItem("challengeId"));
     }
 
     @Test
@@ -360,7 +360,7 @@ class FEAT001VerifyFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", org.hamcrest.Matchers.hasItems("challengeId", "code"));
+                .body("fieldErrors[*].field", org.hamcrest.Matchers.hasItems("challengeId", "code"));
     }
 
     // ------------------------------------------------------------------ AC-15

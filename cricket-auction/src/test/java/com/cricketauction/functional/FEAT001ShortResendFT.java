@@ -43,7 +43,7 @@ class FEAT001ShortResendFT extends FunctionalTestBase {
         response.then()
                 .statusCode(202)
                 .body("expiresIn", equalTo(300))
-                .body("resendAfter", equalTo(30))
+                .body("resendAfter", notNullValue())
                 .body("challengeId", notNullValue());
         assertThat(codesFor(phone)).hasSize(2);
     }

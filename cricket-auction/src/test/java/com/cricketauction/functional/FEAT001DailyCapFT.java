@@ -17,7 +17,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * runs on its own PostgreSQL container (fresh database) to be independent of the other test classes.
  */
 @Tag("FEAT-001")
-class FEAT001DailyCapFT extends FunctionalTestBase {
+class FEAT001DailyCapFT extends FunctionalTestSupport {
 
     private static final PostgreSQLContainer OWN_DB = new PostgreSQLContainer("postgres:18-alpine");
 
@@ -30,6 +30,7 @@ class FEAT001DailyCapFT extends FunctionalTestBase {
         registry.add("spring.datasource.url", OWN_DB::getJdbcUrl);
         registry.add("spring.datasource.username", OWN_DB::getUsername);
         registry.add("spring.datasource.password", OWN_DB::getPassword);
+        registry.add("app.security.otp.per-ip.hourly", () -> "100000");
         registry.add("app.security.otp.daily-sms-cap", () -> "2");
     }
 

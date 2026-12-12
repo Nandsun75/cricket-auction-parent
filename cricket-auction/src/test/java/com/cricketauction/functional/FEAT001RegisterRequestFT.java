@@ -173,7 +173,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .statusCode(400)
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("firstName"));
+                .body("fieldErrors[*].field", hasItem("firstName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -190,7 +190,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("firstName"));
+                .body("fieldErrors[*].field", hasItem("firstName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -204,7 +204,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("firstName"));
+                .body("fieldErrors[*].field", hasItem("firstName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -219,7 +219,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("lastName"));
+                .body("fieldErrors[*].field", hasItem("lastName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -233,7 +233,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("lastName"));
+                .body("fieldErrors[*].field", hasItem("lastName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -290,7 +290,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItem("firstName"));
+                .body("fieldErrors[*].field", hasItem("firstName"));
 
         assertThat(codesFor(phone)).isEmpty();
     }
@@ -306,7 +306,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItems("firstName", "phone"));
+                .body("fieldErrors[*].field", hasItems("firstName", "phone"));
 
         assertThat(outboxLineCount()).isEqualTo(before);
     }
@@ -342,7 +342,7 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.field", hasItems("firstName", "lastName", "phone"));
+                .body("fieldErrors[*].field", hasItems("firstName", "lastName", "phone"));
     }
 
     // ------------------------------------------------------------------ BR-2 public endpoint
@@ -369,6 +369,62 @@ class FEAT001RegisterRequestFT extends FunctionalTestBase {
                 .header("X-Request-Id", equalTo("ft-feat001-2"))
                 .body("requestId", equalTo("ft-feat001-2"))
                 .body("errorCode", not(equalTo(null)));
+    }
+
+    // The story does not define the status for malformed transport input: only the generic contract
+    // ("errors are RFC 7807 problem details with errorCode and requestId", 4xx and never a code) is asserted.
+
+    @Test
+    @Tag("EDGE")
+    void invalidJsonIsAProblemDetailsClientError() {
+        long before = outboxLineCount();
+
+        given().contentType(ContentType.JSON)
+                .body("{ not json")
+                .post(REGISTER)
+                .then()
+                .statusCode(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.greaterThanOrEqualTo(400), org.hamcrest.Matchers.lessThan(500)))
+                .contentType("application/problem+json")
+                .body("errorCode", notNullValue())
+                .body("requestId", notNullValue());
+
+        assertThat(outboxLineCount()).isEqualTo(before);
+    }
+
+    @Test
+    @Tag("EDGE")
+    void emptyBodyIsAProblemDetailsClientError() {
+        long before = outboxLineCount();
+
+        given().contentType(ContentType.JSON)
+                .post(REGISTER)
+                .then()
+                .statusCode(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.greaterThanOrEqualTo(400), org.hamcrest.Matchers.lessThan(500)))
+                .contentType("application/problem+json")
+                .body("errorCode", notNullValue())
+                .body("requestId", notNullValue());
+
+        assertThat(outboxLineCount()).isEqualTo(before);
+    }
+
+    @Test
+    @Tag("EDGE")
+    void wrongContentTypeIsAProblemDetailsClientError() {
+        String phone = freshPhone();
+
+        given().contentType(ContentType.TEXT)
+                .body("firstName=Ravi&phone=" + phone)
+                .post(REGISTER)
+                .then()
+                .statusCode(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.greaterThanOrEqualTo(400), org.hamcrest.Matchers.lessThan(500)))
+                .contentType("application/problem+json")
+                .body("errorCode", notNullValue())
+                .body("requestId", notNullValue());
+
+        assertThat(codesFor(phone)).isEmpty();
     }
 
     private static org.hamcrest.Matcher<Integer> anyOf202Or429() {

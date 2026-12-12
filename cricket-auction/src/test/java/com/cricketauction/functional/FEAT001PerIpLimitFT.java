@@ -11,10 +11,14 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /** FEAT-001 AC-19: per-IP limit lowered to 3, client IP taken from X-Forwarded-For (BR-19). */
 @Tag("FEAT-001")
-class FEAT001PerIpLimitFT extends FunctionalTestBase {
+class FEAT001PerIpLimitFT extends FunctionalTestSupport {
 
     @DynamicPropertySource
     static void lowPerIpLimit(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("app.security.otp.daily-sms-cap", () -> "100000");
         registry.add("app.security.otp.per-ip.hourly", () -> "3");
     }
 
