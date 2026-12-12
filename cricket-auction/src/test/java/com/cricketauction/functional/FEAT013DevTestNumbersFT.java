@@ -19,7 +19,7 @@ import org.springframework.test.context.TestPropertySource;
  */
 @Tag("FEAT-013")
 @ActiveProfiles(profiles = "dev", inheritProfiles = false)
-@TestPropertySource(properties = "app.sms.provider=twilio-verify")
+@TestPropertySource(properties = {"app.sms.provider=twilio-verify", "app.sms.fake.outbox-file="})
 class FEAT013DevTestNumbersFT extends FunctionalTestBase {
 
     static final String CODE = "246810";
@@ -31,6 +31,7 @@ class FEAT013DevTestNumbersFT extends FunctionalTestBase {
         STUB.register(registry);
         registry.add("app.security.otp.test-numbers", () -> String.join(",", T));
         registry.add("app.security.otp.test-code", () -> CODE);
+        registry.add("app.security.otp.resend-wait", () -> "3s"); // shortened from 30 s so AC-11 can log in after registering
     }
 
     @BeforeEach
@@ -101,6 +102,7 @@ class FEAT013DevTestNumbersFT extends FunctionalTestBase {
 
         postLogin(Map.of("phone", T[4])).then().statusCode(404).body("errorCode", equalTo("PHONE_NOT_REGISTERED"));
         verify(challengeFor(T[4]), CODE).then().statusCode(201);
+        sleepMillis(3300); // the resend wait (shortened to 3 s) is per number across register and login
         String login = postLogin(Map.of("phone", T[4])).then().statusCode(202).extract().path("challengeId");
         loginVerify(login, CODE).then().statusCode(200);
 

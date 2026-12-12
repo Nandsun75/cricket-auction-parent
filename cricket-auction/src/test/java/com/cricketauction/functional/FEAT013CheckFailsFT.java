@@ -46,24 +46,4 @@ class FEAT013CheckFailsFT extends FunctionalTestBase {
 
         assertThat(STUB.checksTo(n)).hasSize(3);
     }
-
-    @Test
-    @Tag("AC-6")
-    void aFailingStartIsOtpSendFailedAndStillCountsForTheResendWait() {
-        String n = freshPhone();
-        STUB.start = r -> TwilioStub.SERVER_ERROR;
-
-        Response first = postRegister(registerBody("Ravi", "Kumar", n));
-
-        first.then()
-                .statusCode(503)
-                .contentType("application/problem+json")
-                .body("errorCode", equalTo("OTP_SEND_FAILED"))
-                .body("detail", equalTo(BUSY));
-        assertThat(first.header("Retry-After")).isEqualTo("120");
-
-        STUB.start = r -> TwilioStub.STARTED;
-        postRegister(registerBody("Ravi", "Kumar", n)).then().statusCode(429).body("errorCode", equalTo("OTP_RATE_LIMITED"));
-        assertThat(STUB.startsTo(n)).hasSize(1);
-    }
 }

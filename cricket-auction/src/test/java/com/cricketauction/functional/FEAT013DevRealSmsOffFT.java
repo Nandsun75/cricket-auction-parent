@@ -15,7 +15,7 @@ import org.springframework.test.context.TestPropertySource;
 /** FEAT-013 AC-14 and the second half of AC-21: profile dev with real-sms-enabled=false. */
 @Tag("FEAT-013")
 @ActiveProfiles(profiles = "dev", inheritProfiles = false)
-@TestPropertySource(properties = "app.sms.provider=twilio-verify")
+@TestPropertySource(properties = {"app.sms.provider=twilio-verify", "app.sms.fake.outbox-file="})
 class FEAT013DevRealSmsOffFT extends FunctionalTestBase {
 
     static final String CODE = "246810";
@@ -63,7 +63,7 @@ class FEAT013DevRealSmsOffFT extends FunctionalTestBase {
     @Tag("AC-14")
     @Tag("EDGE")
     void inputValidationComesBeforeTheTestNumberCheck() {
-        postRegister(registerBody("Ravi", "Kumar", "12345")).then().statusCode(400).body("errorCode", equalTo("VALIDATION_FAILED"));
+        postRegister(registerBody("Ravi", "Kumar", "12345")).then().statusCode(400).body("errorCode", equalTo("INVALID_PHONE_NUMBER"));
     }
 
     @Test

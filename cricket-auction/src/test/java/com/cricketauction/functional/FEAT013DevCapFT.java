@@ -14,7 +14,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** FEAT-013 AC-13: profile dev, daily SMS cap 1; test numbers are outside the cap. Own database. */
 @Tag("FEAT-013")
 @ActiveProfiles(profiles = "dev", inheritProfiles = false)
-@TestPropertySource(properties = "app.sms.provider=twilio-verify")
+@TestPropertySource(properties = {"app.sms.provider=twilio-verify", "app.sms.fake.outbox-file="})
 class FEAT013DevCapFT extends FunctionalTestSupport {
 
     static final String CODE = "246810";

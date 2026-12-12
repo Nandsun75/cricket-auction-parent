@@ -13,7 +13,7 @@ import org.springframework.test.context.TestPropertySource;
 /** FEAT-013 AC-21 (first part): dev context, health GET failing (breaker open); test numbers bypass the breaker. */
 @Tag("FEAT-013")
 @ActiveProfiles(profiles = "dev", inheritProfiles = false)
-@TestPropertySource(properties = "app.sms.provider=twilio-verify")
+@TestPropertySource(properties = {"app.sms.provider=twilio-verify", "app.sms.fake.outbox-file="})
 class FEAT013DevBreakerOpenFT extends FunctionalTestBase {
 
     static final String CODE = "246810";

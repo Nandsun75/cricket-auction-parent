@@ -49,7 +49,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(classes = CricketAuctionApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 // The provider is an inline test property (not a dynamic one) so a subclass can override it (FEAT-013: twilio-verify).
-@TestPropertySource(properties = "app.sms.provider=fake")
+// The outbox path is inline too (fixed name in java.io.tmpdir) so dev-profile contexts can blank it: the fake's
+// outbox is refused outside local/test.
+@TestPropertySource(properties = {"app.sms.provider=fake", "app.sms.fake.outbox-file=${java.io.tmpdir}/ft-fake-otp-outbox.jsonl"})
 public abstract class FunctionalTestSupport {
 
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
@@ -71,7 +73,6 @@ public abstract class FunctionalTestSupport {
     @DynamicPropertySource
     static void supportProperties(DynamicPropertyRegistry registry) {
         registry.add("app.security.jwt.secret", () -> JWT_SECRET);
-        registry.add("app.sms.fake.outbox-file", () -> OUTBOX.toString());
     }
 
     @BeforeEach
@@ -206,6 +207,11 @@ public abstract class FunctionalTestSupport {
         return verify(challenge, latestCode(phone));
     }
 
+    /** Twilio-stub contexts have no outbox: register (expects 202), then verify any 6-digit code the stub approves. */
+    protected static Response registerWithStubbedOtp(String first, String last, String phone) {
+        return verify(requestCode(first, last, phone), "123456");
+    }
+
     /** All codes issued for the number so far, oldest first (from the fake-provider outbox). */
     protected static List<String> codesFor(String phone) {
         List<String> codes = new ArrayList<>();
@@ -317,7 +323,8 @@ public abstract class FunctionalTestSupport {
 
     private static Path createOutbox() {
         try {
-            Path file = Files.createTempFile("ft-fake-otp-outbox-", ".jsonl");
+            Path file = Path.of(System.getProperty("java.io.tmpdir"), "ft-fake-otp-outbox.jsonl");
+            Files.writeString(file, ""); // truncate: the name is fixed (see @TestPropertySource)
             file.toFile().deleteOnExit();
             return file;
         } catch (IOException e) {

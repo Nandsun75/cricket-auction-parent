@@ -31,7 +31,7 @@ class FEAT013Feat012GapsFT extends FunctionalTestBase {
     @Tag("EDGE")
     void refreshNeverCallsTwilio() {
         String n = freshPhone();
-        Response registration = registerUser("Ravi", "Kumar", n);
+        Response registration = registerWithStubbedOtp("Ravi", "Kumar", n);
         registration.then().statusCode(201);
         int before = STUB.everything();
 
@@ -45,7 +45,7 @@ class FEAT013Feat012GapsFT extends FunctionalTestBase {
     @Tag("EDGE")
     void anExpiredRefreshTokenOnLogoutIsRefusedAndTwilioIsNotCalled() {
         String n = freshPhone();
-        Response registration = registerUser("Ravi", "Kumar", n);
+        Response registration = registerWithStubbedOtp("Ravi", "Kumar", n);
         registration.then().statusCode(201);
         String access = registration.path("accessToken");
         String refresh = registration.path("refreshToken");

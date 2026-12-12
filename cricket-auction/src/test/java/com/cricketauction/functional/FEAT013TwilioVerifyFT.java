@@ -29,6 +29,11 @@ class FEAT013TwilioVerifyFT extends FunctionalTestBase {
         STUB.register(registry);
     }
 
+    @DynamicPropertySource
+    static void shortResend(DynamicPropertyRegistry registry) {
+        registry.add("app.security.otp.resend-wait", () -> "200ms");
+    }
+
     @BeforeEach
     void healthyStub() {
         STUB.defaults();
@@ -57,7 +62,8 @@ class FEAT013TwilioVerifyFT extends FunctionalTestBase {
     @Tag("AC-1")
     void loginStartsAVerificationForARegisteredNumber() {
         String n = freshPhone();
-        registerUser("Ravi", "Kumar", n).then().statusCode(201);
+        registerWithStubbedOtp("Ravi", "Kumar", n).then().statusCode(201);
+        sleepMillis(300);
 
         postLogin(Map.of("phone", n)).then().statusCode(202);
 
@@ -97,6 +103,7 @@ class FEAT013TwilioVerifyFT extends FunctionalTestBase {
     void approvedCheckForAKnownNumberIs200() {
         String n = freshPhone();
         verify(challengeFor(n), "111222").then().statusCode(201);
+        sleepMillis(300);
 
         verify(challengeFor(n), "333444").then().statusCode(200);
 
@@ -108,6 +115,7 @@ class FEAT013TwilioVerifyFT extends FunctionalTestBase {
     void approvedLoginCheckIs200() {
         String n = freshPhone();
         verify(challengeFor(n), "111222").then().statusCode(201);
+        sleepMillis(300);
         String login = requestLogin(n);
 
         loginVerify(login, "555666").then().statusCode(200);
