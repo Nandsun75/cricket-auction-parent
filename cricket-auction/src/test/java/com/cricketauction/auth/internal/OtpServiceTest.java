@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.cricketauction.auth.internal.InputValidator.ValidLogin;
 import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
 import com.cricketauction.auth.internal.InputValidator.ValidVerification;
 import com.cricketauction.auth.internal.OtpRequestRepository.CountedTry;
@@ -350,5 +351,94 @@ class OtpServiceTest {
         assertThatThrownBy(() -> service.verifyRegistration(VERIFICATION))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo("OTP_EXPIRED"));
         verify(users, never()).insertIfAbsent(anyString(), anyString(), any(), any());
+    }
+
+    // ------------------------------------------------------------ login (FEAT-011)
+
+    private static final ValidLogin LOGIN = new ValidLogin("9876543210");
+
+    @Test
+    void unknownNumberGetsARefusalRowAndNothingIsSent() {
+        when(users.existsByPhone(PHONE)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(e.errorCode()).isEqualTo("PHONE_NOT_REGISTERED");
+        });
+        verify(requests).insert(any(), eq("LOGIN"), eq(PHONE), eq(null), eq(null), eq(IP), eq("NOT_REGISTERED"),
+                eq(NOW), eq(null), eq(0));
+        verify(provider, never()).start(anyString());
+        verify(requests, never()).findPhoneRows(anyString(), any());
+    }
+
+    @Test
+    void perIpLimitIsCheckedBeforeTheRegistrationCheck() {
+        when(requests.findIpRequestTimes(anyString(), any())).thenReturn(
+                java.util.stream.IntStream.range(0, 20).mapToObj(i -> NOW.minusSeconds(100 - i)).toList());
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED"));
+        verify(users, never()).existsByPhone(anyString());
+    }
+
+    @Test
+    void registeredNumberGetsALoginChallengeThatSupersedesEarlierOnes() {
+        when(users.existsByPhone(PHONE)).thenReturn(true);
+
+        ChallengeResponse response = service.requestLogin(LOGIN, IP);
+
+        assertThat(response.expiresIn()).isEqualTo(300);
+        verify(requests).supersedeLiveChallenges(PHONE, NOW);
+        verify(requests).insert(any(), eq("LOGIN"), eq(PHONE), eq(null), eq(null), eq(IP), eq("PENDING"), eq(NOW),
+                eq(NOW.plusSeconds(300)), eq(3));
+        verify(requests).markSent(any(), eq("sid-1"));
+    }
+
+    @Test
+    void loginSharesTheResendWaitAndIsRefusedBeforeTheDailyCap() {
+        when(users.existsByPhone(PHONE)).thenReturn(true);
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(List.of(row(10, 0, false)));
+        when(requests.countSmsSince(any())).thenReturn(1000L);
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+            assertThat(e.retryAfterSeconds()).isEqualTo(20);
+        });
+    }
+
+    @Test
+    void dailyCapRefusesARegisteredNumberOnly() {
+        when(users.existsByPhone(PHONE)).thenReturn(true);
+        when(requests.countSmsSince(any())).thenReturn(1000L);
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.errorCode()).isEqualTo("OTP_UNAVAILABLE");
+            assertThat(e.retryAfterSeconds()).isNull();
+        });
+    }
+
+    @Test
+    void loginVerifyUsesTheLoginPurposeAndNeverCreatesAnAccount() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, 1, 3)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified verified = service.verifyLogin(VERIFICATION);
+
+        assertThat(verified.created()).isFalse();
+        assertThat(verified.session()).isEqualTo(new SessionResponse("jwt", "Bearer", 900, "refresh", "Asha", null));
+        verify(users, never()).insertIfAbsent(anyString(), any(), any(), any());
+    }
+
+    @Test
+    void registerChallengeIsUnknownOnLoginVerify() {
+        when(requests.countTry(any(), eq("LOGIN"), any())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.verifyLogin(VERIFICATION)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.errorCode()).isEqualTo("OTP_EXPIRED"));
+        verify(provider, never()).check(anyString(), anyString());
     }
 }

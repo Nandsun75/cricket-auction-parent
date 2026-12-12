@@ -181,6 +181,54 @@ class AuthRegistrationComponentTest {
                 .statusCode()).isEqualTo(201);
     }
 
+    @Test
+    void loginOfARegisteredNumberIssuesASessionAndAnUnknownNumberIsToldToRegister() throws Exception {
+        String phone = "9811100040";
+        jdbc.sql("insert into auth_user(phone_e164, first_name, last_name, created_at, last_login_at) "
+                + "values (:p, 'Ravi', 'Kumar', now(), now() - interval '1 day')")
+                .param("p", "+91" + phone).update();
+
+        HttpResponse<String> unknown = post("/api/v1/auth/login", "req-l-1", "{\"phone\":\"9811100041\"}");
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(unknown.body()).contains("\"errorCode\":\"PHONE_NOT_REGISTERED\"").contains("requestId");
+        assertThat(jdbc.sql("select outcome from auth_otp_request where phone_e164 = '+919811100041'")
+                .query(String.class).single()).isEqualTo("NOT_REGISTERED");
+
+        HttpResponse<String> login = post("/api/v1/auth/login", "req-l-2", "{\"phone\":\"" + phone + "\"}");
+        assertThat(login.statusCode()).isEqualTo(202);
+        String challengeId = field(login.body(), "challengeId");
+        String code = lastOutboxCode(phone);
+
+        HttpResponse<String> crossFlow = post("/api/v1/auth/register/verify", "req-l-3",
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
+        assertThat(crossFlow.statusCode()).isEqualTo(401);
+        assertThat(crossFlow.body()).contains("OTP_EXPIRED");
+
+        HttpResponse<String> verify = post("/api/v1/auth/login/verify", "req-l-4",
+                "{\"challengeId\":\"" + challengeId.toUpperCase() + "\",\"code\":\"" + code + "\",\"city\":\"X\"}");
+        assertThat(verify.statusCode()).isEqualTo(200);
+        assertThat(verify.body()).contains("\"tokenType\":\"Bearer\"").contains("\"firstName\":\"Ravi\"")
+                .contains("\"lastName\":\"Kumar\"");
+        assertThat(jdbc.sql("select last_login_at > now() - interval '1 hour' from auth_user where phone_e164 = :p")
+                .param("p", "+91" + phone).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void loginRejectsTheOldUsernameBodyAndUnreadableBodies() throws Exception {
+        HttpResponse<String> old = post("/api/v1/auth/login", "req-l-5", "{\"username\":\"ravi\",\"password\":\"pw\"}");
+        assertThat(old.statusCode()).isEqualTo(400);
+        assertThat(old.body()).contains("INVALID_PHONE_NUMBER");
+        assertThat(post("/api/v1/auth/login", "req-l-6", "{\"phone\":9811100042}").body())
+                .contains("INVALID_PHONE_NUMBER");
+        for (String body : List.of("{\"phone\": \"98", "", "null", "[]")) {
+            HttpResponse<String> response = post("/api/v1/auth/login", "req-l-7", body);
+            assertThat(response.statusCode()).as(body).isEqualTo(400);
+            assertThat(response.body()).contains("VALIDATION_FAILED").doesNotContain("fieldErrors");
+        }
+        HttpResponse<String> empty = post("/api/v1/auth/login/verify", "req-l-8", "{}");
+        assertThat(empty.body()).contains("VALIDATION_FAILED").contains("challengeId").contains("code");
+    }
+
     private HttpResponse<String> post(String path, String requestId, String json) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")

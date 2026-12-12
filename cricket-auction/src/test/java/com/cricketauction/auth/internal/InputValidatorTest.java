@@ -154,4 +154,23 @@ class InputValidatorTest {
         assertThatThrownBy(() -> InputValidator.verification(new VerifyRequest(12345, "123456")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(fields(e)).containsExactly("challengeId"));
     }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"+919876543210", "09876543210", "98765 43210", "987654321", "5876543210"})
+    void loginRejectsBadPhone(String phone) {
+        assertThatThrownBy(() -> InputValidator.login(new LoginRequest(phone)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo("INVALID_PHONE_NUMBER"));
+    }
+
+    @Test
+    void loginRejectsAPhoneThatIsNotAString() {
+        assertThatThrownBy(() -> InputValidator.login(new LoginRequest(9876543210L)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo("INVALID_PHONE_NUMBER"));
+    }
+
+    @Test
+    void loginAcceptsATenDigitNumber() {
+        assertThat(InputValidator.login(new LoginRequest(PHONE)).phoneE164()).isEqualTo("+91" + PHONE);
+    }
 }
