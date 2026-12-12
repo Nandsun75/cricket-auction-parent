@@ -32,14 +32,44 @@ spring:
 server:
   port: 8080
   shutdown: graceful
-  forward-headers-strategy: framework
+  # Tomcat RemoteIpValve: the client IP is the first untrusted hop of X-Forwarded-For (ADR-0016, FEAT-001 BR-19).
+  # internal-proxies keeps Spring Boot's default (loopback and private ranges); dev/uat/prod set the ingress addresses.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: x-forwarded-for
 
 app:
   security:
     jwt:
       secret: ${APP_JWT_SECRET:}
       issuer: cricket-auction
-      ttl: ${APP_JWT_TTL:8h}
+      ttl: ${APP_JWT_TTL:15m}
+    refresh:
+      inactivity-lifetime: ${APP_REFRESH_INACTIVITY_LIFETIME:90d}
+    otp:
+      resend-wait: 30s
+      validity: 5m
+      max-attempts: 3
+      per-ip:
+        hourly: 20
+      per-number:
+        hourly: 5
+        daily: 10
+        daily-wrong-tries: 10
+      daily-sms-cap: 1000
+      # Dev test numbers and code: only allowed in the dev profile (startup check).
+      test-numbers: ${APP_OTP_TEST_NUMBERS:}
+      test-code: ${APP_OTP_TEST_CODE:}
+  sms:
+    provider: twilio-verify
+    real-sms-enabled: ${APP_SMS_REAL_SMS_ENABLED:true}
+    fake:
+      outbox-file: ''
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      verify-service-sid: ${TWILIO_VERIFY_SERVICE_SID:}
   logging:
     max-body-chars: 1000
   executors:

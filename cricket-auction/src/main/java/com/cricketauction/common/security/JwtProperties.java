@@ -15,7 +15,7 @@ public record JwtProperties(String secret, String issuer, Duration ttl) {
             issuer = "cricket-auction";
         }
         if (ttl == null) {
-            ttl = Duration.ofHours(8);
+            ttl = Duration.ofMinutes(15);
         }
     }
 }

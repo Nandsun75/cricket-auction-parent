@@ -1,0 +1,354 @@
+package com.cricketauction.auth.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
+import com.cricketauction.auth.internal.InputValidator.ValidVerification;
+import com.cricketauction.auth.internal.OtpRequestRepository.CountedTry;
+import com.cricketauction.auth.internal.OtpRequestRepository.PhoneRow;
+import com.cricketauction.auth.internal.UserRepository.UserRow;
+import com.cricketauction.auth.internal.otp.OtpProvider;
+import com.cricketauction.auth.internal.otp.OtpProvider.CheckResult;
+import com.cricketauction.auth.internal.otp.OtpProviderException;
+import com.cricketauction.common.web.ApiException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class OtpServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
+    private static final String PHONE = "+919876543210";
+    private static final String IP = "203.0.113.7";
+    private static final ValidRegistration REG = new ValidRegistration("Ravi", "Kumar", "9876543210");
+
+    @Mock OtpRequestRepository requests;
+    @Mock UserRepository users;
+    @Mock OtpProvider provider;
+    @Mock TokenService tokens;
+
+    private OtpService service;
+
+    @BeforeEach
+    void setUp() {
+        OtpProperties props = new OtpProperties(Duration.ofSeconds(30), Duration.ofMinutes(5), 3,
+                new OtpProperties.PerIp(20), new OtpProperties.PerNumber(5, 10, 10), 1000, List.of(), "");
+        TransactionTemplate tx = new TransactionTemplate(new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+            }
+        });
+        service = new OtpService(requests, users, tokens, provider, props, tx, Clock.fixed(NOW, ZoneOffset.UTC));
+        when(requests.findIpRequestTimes(anyString(), any())).thenReturn(List.of());
+        when(requests.findPhoneRows(anyString(), any())).thenReturn(List.of());
+        when(requests.countSmsSince(any())).thenReturn(0L);
+        when(provider.start(PHONE)).thenReturn("sid-1");
+    }
+
+    private static PhoneRow row(long secondsAgo, int attempts, boolean consumed) {
+        return new PhoneRow(NOW.minusSeconds(secondsAgo), "SENT", attempts, consumed);
+    }
+
+    private ApiException refusal() {
+        Throwable thrown = catchThrowable(() -> service.requestRegistration(REG, IP));
+        assertThat(thrown).isInstanceOf(ApiException.class);
+        return (ApiException) thrown;
+    }
+
+    private void verifyNothingStoredOrSent() {
+        verify(provider, never()).start(anyString());
+        verify(requests, never()).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    // ------------------------------------------------------------ request a code
+
+    @Test
+    void issuesACodeAndStoresTheChallengeWithoutAnyCode() {
+        ChallengeResponse response = service.requestRegistration(REG, IP);
+
+        assertThat(UUID.fromString(response.challengeId())).isNotNull();
+        assertThat(response.expiresIn()).isEqualTo(300);
+        assertThat(response.resendAfter()).isEqualTo(30);
+        verify(requests).supersedeLiveChallenges(PHONE, NOW);
+        verify(requests).insert(any(), eq("REGISTER"), eq(PHONE), eq("Ravi"), eq("Kumar"), eq(IP), eq("PENDING"),
+                eq(NOW), eq(NOW.plusSeconds(300)), eq(3));
+        verify(requests).markSent(any(), eq("sid-1"));
+    }
+
+    @Test
+    void resendWaitGives429WithTheRemainingSeconds() {
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(List.of(row(10, 0, false)));
+
+        ApiException e = refusal();
+
+        assertThat(e.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(20);
+        verifyNothingStoredOrSent();
+    }
+
+    @Test
+    void sixthCodeWithinTheHourIsRefusedUntilTheOldestLeavesTheWindow() {
+        List<PhoneRow> rows = new ArrayList<>();
+        for (int minutesAgo : List.of(50, 40, 30, 20, 10)) {
+            rows.add(row(minutesAgo * 60L, 0, false));
+        }
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(rows);
+
+        ApiException e = refusal();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(600);
+        verifyNothingStoredOrSent();
+    }
+
+    @Test
+    void eleventhCodeWithinTheDayIsRefused() {
+        List<PhoneRow> rows = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            rows.add(row(2 * 3600L + (10 - i) * 3600L, 0, false));
+        }
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(rows);
+
+        ApiException e = refusal();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isBetween(1L, 86_400L);
+    }
+
+    @Test
+    void loginRefusalRowsDoNotCountAsCodes() {
+        PhoneRow refusal = new PhoneRow(NOW.minusSeconds(5), "NOT_REGISTERED", 0, false);
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(List.of(refusal));
+
+        assertThat(service.requestRegistration(REG, IP).challengeId()).isNotBlank();
+    }
+
+    @Test
+    void newCodeGetsOnlyTheTriesLeftInTheWrongTryBudget() {
+        // 9 wrong tries today over three codes
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(
+                List.of(row(7200, 3, false), row(5400, 3, false), row(3600, 3, false)));
+
+        service.requestRegistration(REG, IP);
+
+        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(1));
+    }
+
+    @Test
+    void successfulTriesDoNotUseTheWrongTryBudget() {
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(List.of(row(7200, 1, true)));
+
+        service.requestRegistration(REG, IP);
+
+        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(3));
+    }
+
+    @Test
+    void tenWrongTriesRefuseNewCodesUntilTheWindowPasses() {
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(
+                List.of(row(80_000, 3, false), row(5400, 3, false), row(3600, 3, false), row(3000, 1, false)));
+
+        ApiException e = refusal();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        // the budget is free again when the oldest row (80000 s ago) leaves the 24 h window
+        assertThat(e.retryAfterSeconds()).isEqualTo(86_400 - 80_000);
+        verifyNothingStoredOrSent();
+    }
+
+    @Test
+    void perIpLimitCountsEveryStoredRequestInTheLastHour() {
+        List<Instant> times = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            times.add(NOW.minusSeconds(3000 - i));
+        }
+        when(requests.findIpRequestTimes(eq(IP), any())).thenReturn(times);
+
+        ApiException e = refusal();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(600);
+        verifyNothingStoredOrSent();
+    }
+
+    @Test
+    void dailySmsCapGives503WithoutRetryAfter() {
+        when(requests.countSmsSince(any())).thenReturn(1000L);
+
+        ApiException e = refusal();
+
+        assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(e.errorCode()).isEqualTo("OTP_UNAVAILABLE");
+        assertThat(e.getMessage()).endsWith("Please try again later.");
+        assertThat(e.retryAfterSeconds()).isNull();
+        verifyNothingStoredOrSent();
+    }
+
+    @Test
+    void providerFailureMarksTheRequestFailedAnd503WithRetryAfter() {
+        when(provider.start(PHONE)).thenThrow(new OtpProviderException("down", null));
+
+        ApiException e = refusal();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_SEND_FAILED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(120);
+        verify(requests).markSendFailed(any());
+    }
+
+    // ------------------------------------------------------------ verify
+
+    private static final UUID CHALLENGE = UUID.randomUUID();
+    private static final ValidVerification VERIFICATION = new ValidVerification(CHALLENGE, "123456");
+
+    private void challengeLive(int attempts) {
+        when(requests.countTry(eq(CHALLENGE), eq("REGISTER"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, "Ravi", "Kumar", attempts, 3)));
+    }
+
+    private ApiException verifyFailure() {
+        Throwable thrown = catchThrowable(() -> service.verifyRegistration(VERIFICATION));
+        assertThat(thrown).isInstanceOf(ApiException.class);
+        return (ApiException) thrown;
+    }
+
+    @Test
+    void unusableChallengeIsOtpExpired() {
+        when(requests.countTry(any(), any(), any())).thenReturn(Optional.empty());
+
+        ApiException e = verifyFailure();
+
+        assertThat(e.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(e.errorCode()).isEqualTo("OTP_EXPIRED");
+        verify(provider, never()).check(anyString(), anyString());
+    }
+
+    @Test
+    void wrongCodeReportsTheTriesLeft() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.WRONG);
+
+        ApiException e = verifyFailure();
+
+        assertThat(e.errorCode()).isEqualTo("INVALID_OTP");
+        assertThat(e.properties()).containsEntry("attemptsLeft", 2);
+    }
+
+    @Test
+    void lastWrongTryLeavesZeroTriesLeft() {
+        challengeLive(3);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.WRONG);
+
+        assertThat(verifyFailure().properties()).containsEntry("attemptsLeft", 0);
+    }
+
+    @Test
+    void providerSayingExpiredIsOtpExpired() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.EXPIRED);
+
+        assertThat(verifyFailure().errorCode()).isEqualTo("OTP_EXPIRED");
+    }
+
+    @Test
+    void providerLockGives429WithRetryAfter600() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.LOCKED);
+
+        ApiException e = verifyFailure();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(600);
+    }
+
+    @Test
+    void providerFailureOnCheckIs503OtpCheckFailed() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenThrow(new OtpProviderException("down", null));
+
+        ApiException e = verifyFailure();
+
+        assertThat(e.errorCode()).isEqualTo("OTP_CHECK_FAILED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(120);
+    }
+
+    @Test
+    void rightCodeForANewNumberCreatesTheAccountWithTheTypedNames() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(PHONE, "Ravi", "Kumar", NOW)).thenReturn(Optional.of(new UserRow(7, "Ravi", "Kumar")));
+        when(tokens.openSession(7, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified verified = service.verifyRegistration(VERIFICATION);
+
+        assertThat(verified.created()).isTrue();
+        assertThat(verified.session()).isEqualTo(new SessionResponse("jwt", "Bearer", 900, "refresh", "Ravi", "Kumar"));
+        verify(users, never()).touchLogin(anyString(), any());
+    }
+
+    @Test
+    void rightCodeForAKnownNumberIsALoginWithTheStoredNames() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(anyString(), anyString(), any(), any())).thenReturn(Optional.empty());
+        when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified verified = service.verifyRegistration(VERIFICATION);
+
+        assertThat(verified.created()).isFalse();
+        assertThat(verified.session().firstName()).isEqualTo("Asha");
+        assertThat(verified.session().lastName()).isNull();
+    }
+
+    @Test
+    void aParallelVerifyThatAlreadyConsumedTheChallengeIsOtpExpired() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.verifyRegistration(VERIFICATION))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo("OTP_EXPIRED"));
+        verify(users, never()).insertIfAbsent(anyString(), anyString(), any(), any());
+    }
+}
