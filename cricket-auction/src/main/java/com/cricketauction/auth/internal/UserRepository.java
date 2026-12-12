@@ -32,6 +32,13 @@ class UserRepository {
                 .query(USER_MAPPER).optional());
     }
 
+    boolean existsByPhone(String phoneE164) {
+        return FinalLog.timed("db", "auth.user.exists", () -> jdbc
+                .sql("select exists(select 1 from auth_user where phone_e164 = :phone)")
+                .param("phone", phoneE164)
+                .query(Boolean.class).single());
+    }
+
     Optional<UserRow> touchLogin(String phoneE164, Instant now) {
         return FinalLog.timed("db", "auth.user.touchLogin", () -> jdbc
                 .sql("update auth_user set last_login_at = :now where phone_e164 = :phone "

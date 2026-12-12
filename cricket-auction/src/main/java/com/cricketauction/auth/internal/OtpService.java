@@ -1,5 +1,6 @@
 package com.cricketauction.auth.internal;
 
+import com.cricketauction.auth.internal.InputValidator.ValidLogin;
 import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
 import com.cricketauction.auth.internal.InputValidator.ValidVerification;
 import com.cricketauction.auth.internal.OtpRequestRepository.CountedTry;
@@ -15,19 +16,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Request and verify an OTP (ADR-0019, FEAT-001). The REGISTER flow is built here; the same code serves
- * LOGIN later. Phone numbers and codes never reach a log line or a FinalLog event.
+ * Request and verify an OTP (ADR-0019, FEAT-001 register, FEAT-011 login). Phone numbers and codes never reach a log line or a FinalLog event.
  */
 @Service
 class OtpService {
 
     static final String REGISTER = "REGISTER";
+    static final String LOGIN = "LOGIN";
     private static final Duration HOUR = Duration.ofHours(1);
     private static final Duration DAY = Duration.ofDays(1);
     private static final long PROVIDER_RETRY_AFTER_SECONDS = 120;
@@ -73,6 +75,40 @@ class OtpService {
                     now.plus(props.validity()), maxAttempts);
         });
 
+        return sendCode(challengeId, phone);
+    }
+
+    /** Login (FEAT-011): an unknown number is refused with a committed NOT_REGISTERED row and nothing is sent. */
+    ChallengeResponse requestLogin(ValidLogin login, String clientIp) {
+        Instant now = clock.instant();
+        UUID challengeId = UUID.randomUUID();
+        String phone = login.phoneE164();
+
+        Boolean registered = tx.execute(status -> {
+            requests.lockNumber(phone);
+            requests.deleteOlderThan(now.minus(DAY), 100);
+            checkIpLimit(clientIp, now);
+            if (!users.existsByPhone(phone)) {
+                requests.insert(challengeId, LOGIN, phone, null, null, clientIp, "NOT_REGISTERED", now, null, 0);
+                return false;
+            }
+            List<PhoneRow> rows = requests.findPhoneRows(phone, now.minus(DAY));
+            int maxAttempts = checkNumberLimits(rows, now);
+            checkDailyCap(now);
+            requests.supersedeLiveChallenges(phone, now);
+            requests.insert(challengeId, LOGIN, phone, null, null, clientIp, "PENDING", now,
+                    now.plus(props.validity()), maxAttempts);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(registered)) {
+            FinalLog.event("auth", "login.not-registered");
+            throw new ApiException(HttpStatus.NOT_FOUND, "PHONE_NOT_REGISTERED",
+                    "This mobile number is not registered. Please register first.");
+        }
+        return sendCode(challengeId, phone);
+    }
+
+    private ChallengeResponse sendCode(UUID challengeId, String phone) {
         try {
             String sid = FinalLog.timed("sms", "otp.start", () -> provider.start(phone));
             requests.markSent(challengeId, sid);
@@ -88,8 +124,16 @@ class OtpService {
     }
 
     Verified verifyRegistration(ValidVerification verification) {
+        return verify(verification, REGISTER);
+    }
+
+    Verified verifyLogin(ValidVerification verification) {
+        return verify(verification, LOGIN);
+    }
+
+    private Verified verify(ValidVerification verification, String purpose) {
         Instant now = clock.instant();
-        CountedTry counted = requests.countTry(verification.challengeId(), REGISTER, now)
+        CountedTry counted = requests.countTry(verification.challengeId(), purpose, now)
                 .orElseThrow(OtpService::expired);
 
         CheckResult result;
@@ -109,16 +153,17 @@ class OtpService {
             case EXPIRED -> throw expired();
             case LOCKED -> throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
                     "Too many wrong codes. Please try again later.").withRetryAfter(600);
-            case APPROVED -> complete(verification.challengeId(), counted, now);
+            case APPROVED -> complete(verification.challengeId(), counted, now, purpose);
         };
     }
 
-    private Verified complete(UUID challengeId, CountedTry counted, Instant now) {
+    private Verified complete(UUID challengeId, CountedTry counted, Instant now, String purpose) {
         return tx.execute(status -> {
             if (!requests.consume(challengeId, now)) {
                 throw expired();
             }
-            var inserted = users.insertIfAbsent(counted.phoneE164(), counted.firstName(), counted.lastName(), now);
+            var inserted = LOGIN.equals(purpose) ? Optional.<UserRow>empty()
+                    : users.insertIfAbsent(counted.phoneE164(), counted.firstName(), counted.lastName(), now);
             boolean created = inserted.isPresent();
             UserRow user = inserted.orElseGet(() -> users.touchLogin(counted.phoneE164(), now)
                     .orElseThrow(OtpService::expired));

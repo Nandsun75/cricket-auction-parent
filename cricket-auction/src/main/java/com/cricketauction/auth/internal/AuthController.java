@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Register with a mobile number and confirm it with an OTP (FEAT-001). All endpoints here are public. */
+/** Register with a mobile number and confirm it with an OTP (FEAT-001) and log in (FEAT-011). All endpoints here are public. */
 @RestController
 @RequestMapping("/api/v1/auth")
 class AuthController {
@@ -31,6 +31,17 @@ class AuthController {
         Verified verified = otp.verifyRegistration(InputValidator.verification(request));
         return ResponseEntity.status(verified.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(verified.session());
+    }
+
+    @PostMapping("/login")
+    ResponseEntity<ChallengeResponse> login(@RequestBody LoginRequest request, HttpServletRequest http) {
+        var valid = InputValidator.login(request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(otp.requestLogin(valid, clientIp(http)));
+    }
+
+    @PostMapping("/login/verify")
+    ResponseEntity<SessionResponse> loginVerify(@RequestBody VerifyRequest request) {
+        return ResponseEntity.ok(otp.verifyLogin(InputValidator.verification(request)).session());
     }
 
     /** Tomcat's RemoteIpValve has already replaced the remote address with the real client IP (ADR-0016). */

@@ -28,6 +28,12 @@ final class InputValidator {
         }
     }
 
+    record ValidLogin(String phone) {
+        String phoneE164() {
+            return "+91" + phone;
+        }
+    }
+
     record ValidVerification(UUID challengeId, String code) {
     }
 
@@ -59,6 +65,15 @@ final class InputValidator {
                     "The mobile number must be exactly 10 digits and start with 6, 7, 8 or 9.");
         }
         return new ValidRegistration(first, lastGiven ? last : null, phone);
+    }
+
+    static ValidLogin login(LoginRequest request) {
+        String phone = request.phone() instanceof String p ? p : null;
+        if (phone == null || !PHONE.matcher(phone).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHONE_NUMBER",
+                    "The mobile number must be exactly 10 digits and start with 6, 7, 8 or 9.");
+        }
+        return new ValidLogin(phone);
     }
 
     static ValidVerification verification(VerifyRequest request) {
