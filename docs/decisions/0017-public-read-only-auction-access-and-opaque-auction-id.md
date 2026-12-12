@@ -14,7 +14,7 @@ The user's answers on FEAT-001 (FQ-6, FQ-7) and FEAT-002 (OQ-1, OQ-2, OQ-4, OQ-6
 - **Public view.** "If I share the auction link with my friend… he can see the live auction, live bidding, player name, base price, current price, teams, team players, team remaining balance, sold players, unsold, yet to participate. Everything without login or location. It is read only."
 - **Phone numbers** are not in that list, so they stay private.
 - **Writes** are for the owner only, whatever the city.
-- **The list** ("my auctions, then auctions in my city, earliest first, status filter") needs login. The city comes from the phone (token claim). It is free text, compared case-insensitively and **not trimmed** (user's decision).
+- **The list** ("my auctions, then auctions in my city, earliest first, status filter") needs login. The city comes from the phone. ~~It was a token claim.~~ **Changed 2026-12-12 (user):** the app reads it from the OS location SDKs after login and sends it as the `city` query parameter of the list; login sends no city. It is free text, compared case-insensitively and **not trimmed** (user's decision).
 
 FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id (`/auctions/42`), anyone can walk the ids and read every auction of every city: names, teams, players and prices. Self-registration doesn't help, because login is not needed to read.
 
@@ -38,7 +38,7 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
    - Every write needs a token with role `AUCTIONEER` (every account has it, ADR-0016).
    - Any account that isn't the owner gets 403 `NOT_AUCTION_OWNER`. An unknown auction gets 404 `AUCTION_NOT_FOUND`.
    - City plays **no** part in access control; `AuctionGuard` (ADR-0015) already implements exactly this.
-4. **The list needs login.** `GET /api/v1/auctions?status=&page=&size=`:
+4. **The list needs login.** `GET /api/v1/auctions?city=&status=&page=&size=`:
    ```sql
    SELECT …, (owner_user_id = :me) AS mine
      FROM auction_auction
@@ -48,10 +48,11 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
     LIMIT :size OFFSET :offset;
    ```
    - Indexes: `(owner_user_id, scheduled_start_at)` and `(lower(city), scheduled_start_at)`.
-   - No `city` claim: own auctions only.
+   - `city` is optional, up to 100 characters (like the auction's city), otherwise 400 `VALIDATION_FAILED`. Missing or empty (`?city=`): own auctions only, e.g. when the phone has no location permission.
+   - The app sends the phone's current city on every list call, so a user who travels sees the new city at once; nothing about the city is stored per user or in the token.
    - Within each group (own, then same city), COMPLETED auctions come last (user's FEAT-002 rule, 2026-12-11); the rest stay earliest first.
    - `lower()` follows the database's UTF-8 ctype. The value is stored and compared untrimmed, as the user decided.
-   - The `city` claim is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
+   - The `city` parameter is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
 5. **Opaque auction id (decided, E1-Q24).** The auction's external id is a random, immutable `public_id`:
    - 12 characters base62 (~71 bits) from `SecureRandom`, generated on create, `UNIQUE`
    - it is the `{id}` in every `/api/v1/auctions/{id}/…` path and the `id` / `auctionId` field in responses (a JSON string)

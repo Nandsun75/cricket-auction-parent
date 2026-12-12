@@ -61,14 +61,14 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - Twilio Verify generates, sends and checks the codes (6 digits, 5 minutes); the app stores no code. Tries and sends are limited per number, per client IP and by a daily SMS cap, counted in PostgreSQL across pods.
   - Verify sits behind the `OtpProvider` port inside `auth`. The fake provider runs only in `local` and `test`, and fixed-code test numbers only in `dev` (startup checks); tests read codes in-process; Twilio credentials come from env vars.
   - Every account has the role `AUCTIONEER`, and ownership is per auction.
-- **Sessions (ADR-0016):** a verified OTP returns a 15-minute access JWT (`sub` = user id, never the phone; `roles`; `city` when the phone sent one) and an opaque refresh token. A bad token gets 401 `UNAUTHENTICATED`, also on public GETs.
+- **Sessions (ADR-0016):** a verified OTP returns a 15-minute access JWT (`sub` = user id, never the phone; `roles`; no city) and an opaque refresh token. A bad token gets 401 `UNAUTHENTICATED`, also on public GETs.
   - The refresh token is stored hashed, one row per device. It rotates on every refresh and expires after 90 days without use. Logout ends one device's session.
   - The client IP comes from the ingress via Tomcat's `RemoteIpValve` (trusted proxies only).
 - **Access (ADR-0017):**
   - Reading an auction, its teams and players needs no login.
   - Only the owner sees player phone numbers.
   - Every write is owner-only (403 `NOT_AUCTION_OWNER`).
-  - The auction list needs login: own auctions first, then same-city auctions (case-insensitive, untrimmed). The city plays no role in access control.
+  - The auction list needs login: own auctions first, then auctions in the `city` query parameter, which the app takes from the OS location SDKs (case-insensitive, untrimmed, up to 100 characters; none means own auctions only). The city plays no role in access control.
   - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
 - **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).

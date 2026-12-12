@@ -10,7 +10,7 @@ The user's answers on FEAT-001 (2026-12-11):
   - a short-lived access token (JWT)
   - an opaque refresh token, rotated on every refresh, that expires after 90 days without use (the window restarts on each use)
 - **Roles.** Every account has the role `AUCTIONEER`; ownership is per auction.
-- **City.** The `city` claim comes from the phone at login and refresh. It is not an account attribute (ADR-0017).
+- **City.** ~~The `city` claim comes from the phone at login and refresh.~~ **Changed 2026-12-12 (user):** tokens carry no city. The app reads the city from the OS location SDKs after login and sends it with the requests that use it (ADR-0017). It is not an account attribute.
 - **Multiple pods.** The app runs on 2–6 pods (HPA), so session state must be shared, and the client IP must come from a trusted proxy.
 
 **Rev3 (2026-12-11).** The user replaced username/password with phone number + OTP. How an account is created and proven is now in **ADR-0019**, which moved to its own feature **EPIC-002** (OTP registration and login, 2026-12-12: separate register and login flows). This ADR keeps only the session part, which both login flows end in, and the client-IP rule that ADR-0019's per-IP limit relies on. The rev2 parts are removed from this ADR:
@@ -56,7 +56,6 @@ CREATE INDEX auth_refresh_token_prev_idx ON auth_refresh_token (previous_token_h
     - `sub` = the user id (`auth_user.id`, as a string). It is **never the phone number**, which is PII.
     - `roles = ["AUCTIONEER"]`.
     - `iss`, `iat`, `exp`.
-    - `city`, only when the login, verify, register or refresh request sent one (the phone's current city).
   - Lifetime `app.security.jwt.ttl`, default **15 min** (today 8 h).
   - It cannot be revoked; it simply expires.
 - **401 `UNAUTHENTICATED`.** A missing, malformed, badly signed or expired access token gets 401 `UNAUTHENTICATED`:
@@ -69,7 +68,7 @@ CREATE INDEX auth_refresh_token_prev_idx ON auth_refresh_token (previous_token_h
 - **Opening a session.** The two OTP verify endpoints, `/auth/register/verify` and `/auth/login/verify` (ADR-0019, EPIC-002), insert an `auth_refresh_token` row for the device and return `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken }`. Expired and revoked rows of the user are deleted at the same time; no scheduler is added.
 
 ### Refresh (`POST /api/v1/auth/refresh`, public)
-Body `{ refreshToken, city? }`. Rotation is a single atomic statement:
+Body `{ refreshToken }` (no `city` since 2026-12-12). Rotation is a single atomic statement:
 ```sql
 UPDATE auth_refresh_token
    SET previous_token_hash = token_hash, token_hash = :newHash, rotated_at = :now,
@@ -77,7 +76,7 @@ UPDATE auth_refresh_token
  WHERE token_hash = :oldHash AND revoked_at IS NULL AND expires_at > :now
 RETURNING user_id;
 ```
-- **One row:** sign a new access token with the `city` from this request, and return the new refresh token. Two concurrent refreshes with the same token: exactly one wins.
+- **One row:** sign a new access token, and return the new refresh token. Two concurrent refreshes with the same token: exactly one wins.
 - **Zero rows:** check whether `:oldHash` equals some session's `previous_token_hash`, i.e. an already-rotated token is being used again. What happens then was **E1-Q29**. **Decided by the user on 2026-12-12 (E2-Q9): option (b), a 60-second grace period.**
   - **(a) Re-login (rejected; still what happens after the grace window).** The session is revoked (`revoked_at = now`), `FinalLog.event("auth", "refresh.reuse")` is logged, and the answer is 401 `INVALID_REFRESH_TOKEN`. The phone must log in again.
   - **(b) Short grace period: chosen.**
@@ -125,7 +124,7 @@ Other sessions of the same user are untouched. An access token already issued st
 ### Security config
 - Public: `POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify` (ADR-0019, EPIC-002) and `/refresh`. `/logout` needs a valid access token.
 - final_log masks `accessToken` and `refreshToken` (`LogMasker`); ADR-0019 adds the OTP `code`.
-- The `auth` module exposes no Java API to other modules. They read `sub`, `roles` and `city` from the validated JWT, as today.
+- The `auth` module exposes no Java API to other modules. They read `sub` and `roles` from the validated JWT, as today.
 
 ## Consequences
 - Easier:

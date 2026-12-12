@@ -73,7 +73,7 @@
 <text x="240" y="353" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">401 INVALID</text>
 <path d="M 372,444 H 876" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
 <rect x="714" y="424" width="76" height="12" rx="2" fill="#f5f5f5"/>
-<text x="752" y="433" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN + CITY</text>
+<text x="752" y="433" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN JWT</text>
 <path d="M 364,476 H 116" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 <rect x="200" y="456" width="80" height="12" rx="2" fill="#f5f5f5"/>
 <text x="240" y="465" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 · TOKENS</text>
@@ -113,7 +113,7 @@
 <text x="40" y="656" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">ROTATION AND LOGOUT (ADR-0016)</text>
 <text x="40" y="674" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Rotate atomically: UPDATE … SET previous_token_hash = token_hash, token_hash = :new, expires_at = :now + 90 d WHERE token_hash = :old AND revoked_at IS NULL AND expires_at &gt; :now.</text>
 <text x="40" y="690" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Concurrent refreshes with one token: one row update wins. 0 rows: 401; a replayed previous token revokes the session (E1-Q29 open: 60 s grace recommended).</text>
-<text x="40" y="706" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">The new access token carries the city sent with this refresh (the phone&#x27;s current city); no city in the request means no city claim.</text>
+<text x="40" y="706" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">No city in the token (2026-12-12): the app sends the phone&#x27;s city only with the requests that use it, e.g. GET /auctions?city=.</text>
 <text x="40" y="722" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Logout (access token required): UPDATE … SET revoked_at = :now WHERE token_hash = :hash AND user_id = :sub AND revoked_at IS NULL. 1 row: 204; 0 rows: 401 INVALID_REFRESH_TOKEN.</text>
 <text x="40" y="738" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Logout ends only this device&#x27;s session; other sessions of the user keep working. Issued access tokens stay valid until they expire (at most 15 min).</text>
 <line x1="40" y1="768" x2="1096" y2="768" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
