@@ -12,7 +12,7 @@ On 2026-12-12 the user replaced username/password authentication entirely (EPIC-
 - **Registration:** the user enters `firstName` (mandatory), `lastName` (optional) and an Indian mobile number. An OTP is sent; once it is verified the user is registered and authenticated.
 - **Login:** a registered user enters the mobile number, receives an OTP and is authenticated after verifying it.
 - **Login with a number that is not registered** gets an error that tells the user to register the number first.
-- Everything else stays: device sessions (ADR-0016), public auction links (ADR-0017), the city from the phone, the auction rules.
+- Everything else stays: device sessions (ADR-0016), public auction links (ADR-0017), the city from the phone (since C5 sent only with the requests that use it, never at registration or login), the auction rules.
 
 ### The user's answers (2026-12-12)
 | # | Answer |
@@ -34,6 +34,8 @@ On 2026-12-12 the user replaced username/password authentication entirely (EPIC-
 | C2 (2026-12-12) | The OTP is **6 digits, valid 5 minutes**, set on the Verify service. |
 | C3 (2026-12-12) | Record which text and language Verify uses and what DLT work remains for the user; mark Twilio facts that were not checked. |
 | C4 (2026-12-12) | The user confirmed the Twilio facts: only Indian numbers may register or log in; Verify's default expiry is 5 minutes; the message is "Your CricketAuction verification code is: 123456", English only; Twilio handles India's DLT rules (no DLT work for the user); Verify allows 5 tries and then locks for 10 minutes. |
+| C5 (2026-12-12) | **No city at registration, OTP request or verify.** Twilio only validates the OTP. After a successful login the app reads the city with the OS location SDKs and sends it with the requests that use it (`GET /api/v1/auctions?city=`, the auction create body). No `city` in the token, none on refresh (ADR-0016, ADR-0017). This answers BA Q20 / FEAT-001 OQ-1 differently from both offered options. The city rules stay where it is sent: up to 100 characters, case-insensitive, not trimmed. |
+| C6 (2026-12-12) | **Twilio health check and circuit breaker** (FEAT-013): a free read-only GET of the Verify Service details, healthy if it answers within 1 minute, and a circuit breaker around the Twilio calls. Design in ADR-0020 (Proposed; Q-H1, Q-H2 open). |
 
 An earlier draft of this ADR (EPIC-001 rev3, 2026-12-11, never approved) used one combined OTP flow that hid whether a number is registered. The user asked for separate flows and an explicit "register first" error on login, so this ADR replaces that draft.
 
@@ -165,11 +167,13 @@ Both run the same service with a different `purpose`:
     - Twilio reports its 10-minute lock → `SEND_FAILED`, 429 `OTP_RATE_LIMITED` with `Retry-After: 600`. The row still counts.
     - Any other error or timeout → `SEND_FAILED`, 503 `OTP_SEND_FAILED`. The row still counts.
 
+**Circuit breaker (ADR-0020, C6).** For a number that is not a dev test number, the `twilio-verify` breaker is asked right after step 1. While it is OPEN the answer is 503 `OTP_UNAVAILABLE` with `Retry-After`, before the lock and every count; no row is stored. Verify does the same before step 1 for a challenge that is not `TEST_CODE`, so no try is counted.
+
 Resending is simply calling `register` or `login` again after `resendAfter`; there is no separate resend endpoint. It supersedes the earlier challenge and starts a new verification.
 
 ### Verify the code
 - `POST /api/v1/auth/register/verify` and `POST /api/v1/auth/login/verify` (public).
-- Body `{ challengeId, code, city? }`. `code` must be exactly 6 digits, otherwise 400 `VALIDATION_FAILED`.
+- Body `{ challengeId, code }` (no `city` since C5; an unknown `city` field is ignored like any unknown field). `code` must be exactly 6 digits, otherwise 400 `VALIDATION_FAILED`.
 
 1. **Count the try** in one statement, committed on its own, before any check:
    ```sql
@@ -196,7 +200,7 @@ Resending is simply calling `register` or `login` again after `resendAfter`; the
        - `UPDATE auth_user SET last_login_at = :now WHERE phone_e164 = :phone RETURNING id, first_name, last_name`
        - **The submitted names are ignored and the stored names are kept and returned** (E2-Q1). The app shows the names from the response, so the user sees which account they entered.
    - **`LOGIN`:** the same `UPDATE … RETURNING`, answer 200.
-   - Then insert the device session and sign the access token (ADR-0016): `sub` = user id, `roles = ["AUCTIONEER"]`, `city` when the request sent one.
+   - Then insert the device session and sign the access token (ADR-0016): `sub` = user id, `roles = ["AUCTIONEER"]`. No city (C5).
    - Response body (E2-Q8): `{ accessToken, tokenType: "Bearer", expiresIn, refreshToken, firstName, lastName }`. `lastName` is `null` when absent.
    - The refresh response stays as in ADR-0016, with tokens only.
 
@@ -224,6 +228,7 @@ Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), nev
 - **`TwilioVerifyOtpProvider`** calls the Twilio Verify v2 REST API through Spring's `RestClient`, with HTTP basic auth (Account SID, Auth Token), a 5 s timeout and no retry. That needs no new dependency (no Twilio SDK in `pom.xml`). The calls (the developer checks the exact paths, fields and error codes against Twilio's API reference when building the adapter):
   - start: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/Verifications` with `To` (E.164), `Channel=sms` and `Locale=en`
   - check: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/VerificationCheck` with `To` and `Code`; `status` is `approved` when right and `pending` when wrong; 404 when no pending verification exists (expired or approved); Twilio's max-attempts error when the lock applies, mapped to `LOCKED`
+- **Health check and circuit breaker:** see ADR-0020 (startup GET of the Verify Service, 60 s; Resilience4j breaker around `start` and `check`; never for `fake` or test numbers).
 - **`FakeOtpProvider`** (`local`, `test`): generates a uniform 6-digit code with `SecureRandom`, keeps the latest code per number in memory, and `check` compares it. Functional tests read it in-process.
 - **Credentials** come only from environment variables (K8s Secrets, Actions secrets):
   - `TWILIO_ACCOUNT_SID`
@@ -312,7 +317,7 @@ Twilio facts confirmed by the user, 2026-12-12:
   - Tests and dev testers get codes without SMS, and neither path can run in uat or prod.
 - Harder:
   - The login endpoint tells anyone whether a number is registered, at 20 lookups per IP per hour (requested).
-  - Each verify makes a Twilio call (up to 5 s); a Twilio outage blocks both sending and checking (503).
+  - Each verify makes a Twilio call (up to 5 s); a Twilio outage blocks both sending and checking (503). ADR-0020 makes that fail fast while the circuit breaker is open.
   - The flow depends on one vendor's API; the `OtpProvider` port limits a later switch to one adapter.
   - Every login costs one verification. The 60-second refresh grace (ADR-0016) avoids re-logins after lost refresh responses.
   - A Twilio account with a Verify service and a budget, set up by the user (E2-Q13), is needed before dev real SMS, uat and prod can log in. Twilio handles India's DLT rules.

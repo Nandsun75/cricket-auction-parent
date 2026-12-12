@@ -74,8 +74,8 @@
 <rect x="202" y="444" width="76" height="12" rx="2" fill="#f5f5f5"/>
 <text x="240" y="453" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">401 INVALID</text>
 <path d="M 372,504 H 408 V 528 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-<rect x="416" y="510" width="76" height="12" rx="2" fill="#f5f5f5"/>
-<text x="454" y="519" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN + CITY</text>
+<rect x="416" y="510" width="56" height="12" rx="2" fill="#f5f5f5"/>
+<text x="444" y="519" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN JWT</text>
 <path d="M 364,584 H 116" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 <rect x="206" y="564" width="68" height="12" rx="2" fill="#f5f5f5"/>
 <text x="240" y="573" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 TOKENS</text>
@@ -106,8 +106,8 @@
 <text x="556" y="81" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PG</text>
 <text x="624" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
 <text x="624" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auth_refresh_token</text>
-<text x="40" y="808" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">REFRESH AND LOGOUT (ADR-0016) · POST /API/V1/AUTH/REFRESH {REFRESHTOKEN, CITY?} PUBLIC · POST /API/V1/AUTH/LOGOUT {REFRESHTOKEN} WITH ACCESS TOKEN</text>
-<text x="40" y="826" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Rotate atomically: UPDATE ... SET previous_token_hash = token_hash, token_hash = :new, rotated_at = :now WHERE token_hash = :old, not revoked, not expired. New access JWT: 15 min, this city.</text>
+<text x="40" y="808" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">REFRESH AND LOGOUT (ADR-0016) · POST /API/V1/AUTH/REFRESH {REFRESHTOKEN} PUBLIC · POST /API/V1/AUTH/LOGOUT {REFRESHTOKEN} WITH ACCESS TOKEN</text>
+<text x="40" y="826" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Rotate atomically: UPDATE ... SET previous_token_hash = token_hash, token_hash = :new, rotated_at = :now WHERE token_hash = :old, not revoked, not expired. New access JWT: 15 min, no city.</text>
 <text x="40" y="842" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">0 rows, :old is a previous token rotated under 60 s ago: grace rotation, once (token_hash = :new, rotated_at = NULL). The pair of the lost answer then fails (401, nothing revoked).</text>
 <text x="40" y="858" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">0 rows otherwise: a previous token reused (after 60 s, or a third time) revokes the session and logs refresh.reuse; any other token gets 401 INVALID_REFRESH_TOKEN, nothing revoked.</text>
 <text x="40" y="874" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Two concurrent refreshes with one token: both 200 (the second through the grace) and only the later token works. The app keeps one refresh in flight and refreshes only on 401.</text>
