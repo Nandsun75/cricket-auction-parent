@@ -70,7 +70,7 @@ Forces:
 - (c) **Chosen:** an `auth_otp_request` table in PostgreSQL. One row per request is both the challenge and the counter. It stores no code.
 
 **Codes for tests and for dev**
-- Functional tests (`local`, `test`): a fake `OtpProvider` generates 6-digit codes and keeps them in memory; the tests read them in the same JVM. No HTTP endpoint ever returns a code.
+- Functional tests (`local`, `test`): a fake `OtpProvider` generates 6-digit codes and keeps them in memory; ~~the tests read them in the same JVM~~ the tests read them from the fake's outbox file (2026-12-12, see "Functional test support"). No HTTP endpoint ever returns a code.
 - dev manual testing (E2-Q4): an allow-list of test numbers that accept one fixed code from config. Nothing is sent to Twilio for them, neither the start nor the check.
   - Rejected: enabling the fake in dev. Testers could not read codes from it.
   - Rejected: a code-returning endpoint. It would be an account-takeover endpoint if ever exposed.
@@ -229,7 +229,7 @@ Clients refresh their access token only on 401 `UNAUTHENTICATED` (ADR-0016), nev
   - start: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/Verifications` with `To` (E.164), `Channel=sms` and `Locale=en`
   - check: `POST https://verify.twilio.com/v2/Services/{VerifyServiceSid}/VerificationCheck` with `To` and `Code`; `status` is `approved` when right and `pending` when wrong; 404 when no pending verification exists (expired or approved); Twilio's max-attempts error when the lock applies, mapped to `LOCKED`
 - **Health check and circuit breaker:** see ADR-0020 (startup GET of the Verify Service, 60 s; Resilience4j breaker around `start` and `check`; never for `fake` or test numbers).
-- **`FakeOtpProvider`** (`local`, `test`): generates a uniform 6-digit code with `SecureRandom`, keeps the latest code per number in memory, and `check` compares it. Functional tests read it in-process.
+- **`FakeOtpProvider`** (`local`, `test`): generates a uniform 6-digit code with `SecureRandom`, keeps the latest code per number in memory, and `check` compares it. Functional tests read the issued codes from its outbox file (`app.sms.fake.outbox-file`, see "Functional test support").
 - **Credentials** come only from environment variables (K8s Secrets, Actions secrets):
   - `TWILIO_ACCOUNT_SID`
   - `TWILIO_AUTH_TOKEN`
@@ -262,7 +262,7 @@ Twilio facts confirmed by the user, 2026-12-12:
 ### Profiles: fake provider and dev test numbers (E2-Q4, E2-Q12)
 | Profile | `app.sms.provider` | Test numbers |
 |---|---|---|
-| `local`, `test` | `fake` (in-memory, read by functional tests in-process) | not allowed |
+| `local`, `test` | `fake` (in-memory; functional tests read its outbox file) | not allowed |
 | `dev` (also used as "QA") | `twilio-verify` for other numbers while `app.sms.real-sms-enabled=true` (now, cap about 50/day); refused with 400 `NOT_A_TEST_NUMBER` once it is set to false after the UAT release (E2-Q12) | allowed: `app.security.otp.test-numbers` + `app.security.otp.test-code` |
 | `uat`, `prod` | `twilio-verify` only | not allowed |
 
@@ -272,6 +272,7 @@ Twilio facts confirmed by the user, 2026-12-12:
   - `app.sms.real-sms-enabled=false` together with any profile other than `dev`: uat and prod must always send real SMS
   - `twilio-verify` is selected and any of the three Twilio credentials is missing
   - `app.sms.twilio.base-url` is not `https://` in `uat` or `prod`
+  - `app.sms.fake.outbox-file` is set (non-empty) together with any profile other than `local` or `test`
 
   The fixed-code path therefore cannot be enabled outside dev by configuration alone; unit tests cover the check.
 - **Test numbers.**
@@ -281,7 +282,7 @@ Twilio facts confirmed by the user, 2026-12-12:
   - The numbers should be numbers the team owns: anyone who knows a test number can log in as it in dev.
   - A test number still goes through validation, the login registration check and all limits except the SMS cap.
   - Its row has outcome `TEST_CODE`; no code is stored and Twilio is never called for it.
-- No HTTP endpoint exposes codes in any profile.
+- No HTTP endpoint exposes codes in any profile. The fake's outbox file (local/test only) is the only way tests read codes.
 
 ### Limits are configuration (`app.security.otp.*`)
 | Property | Value |
@@ -299,6 +300,44 @@ Twilio facts confirmed by the user, 2026-12-12:
 
 - The `test` profile raises `per-ip.hourly` and `daily-sms-cap`: the suite registers many owners from one IP, each with a fresh number.
 - Rate-limit tests simulate client IPs with `X-Forwarded-For` from `127.0.0.1`, which is a trusted proxy (ADR-0016), and use low limits in their own context.
+
+### Functional test support (FEAT-001 tester questions, 2026-12-12)
+Functional tests may import only `CricketAuctionApplication` and talk over HTTP (ADR-0009), so they cannot reach `FakeOtpProvider` in-process. The tester's options were (a) a fixed fake code, (b) a test-only HTTP endpoint, (c) a test-support contract.
+
+**1. Reading the codes: a fake-provider outbox file (option c).**
+- Property `app.sms.fake.outbox-file` (a file path, default empty = no outbox). When set and the provider is `fake`, `FakeOtpProvider.start` appends one line per code it issues, as JSON Lines in UTF-8, flushed before `start` returns:
+  ```
+  {"phone":"9876543210","code":"482913","issuedAt":"2026-12-12T10:15:30.123Z"}
+  ```
+  - `phone` is the 10-digit API form, `code` 6 digits, `issuedAt` an ISO-8601 instant. Appends are synchronized; the file is never truncated by the app.
+  - The functional base sets the property to a fresh temp file per test JVM (`@DynamicPropertySource`). Tests filter by their fresh number:
+    - "exactly one code issued" = one line for the number
+    - "no code issued" = no line (login refusals, limit refusals, test numbers and validation errors never call `start`)
+    - "a new code supersedes the old" = two lines; the last is the live code, and the old challenge id gets 401 `OTP_EXPIRED` (its row is superseded), and the old code sent with the new challenge id gets 401 `INVALID_OTP` (the fake answers `WRONG`)
+- **The fake behaves like Verify:** it keeps only the latest code per number; `check` answers `APPROVED` for that code within `validity` (then forgets it), `WRONG` for another code, `EXPIRED` when none is pending or it is older than `validity`. It never answers `LOCKED` (the Twilio stub contexts of FEAT-013 cover that).
+- **Kept out of dev, uat and prod:** the outbox exists only inside `FakeOtpProvider`, which is refused at startup outside `local`/`test`, and a non-empty `app.sms.fake.outbox-file` with any other profile is a sixth startup refusal. There is **no HTTP endpoint**: a code can only be read from the file system of the machine that runs the app, so the earlier rejection of a code-returning endpoint still holds.
+- Rejected: (a) a fixed fake code (cannot show "no code issued" or "supersedes"); (b) a test-only HTTP endpoint (an account-takeover endpoint if a profile mistake ever exposed it).
+
+**2. Property names** (the developer creates them in FEAT-001; `Duration` values accept `30s`, `5m`, `15m`, `90d`):
+
+| What | Property | Default |
+|---|---|---|
+| provider | `app.sms.provider` (`twilio-verify` or `fake`) | `twilio-verify`; `fake` in `application-local.yml` and `application-test.yml` |
+| fake outbox | `app.sms.fake.outbox-file` | empty |
+| resend wait | `app.security.otp.resend-wait` | `30s` |
+| code validity | `app.security.otp.validity` | `5m` |
+| tries per code | `app.security.otp.max-attempts` | `3` |
+| per-IP hourly limit | `app.security.otp.per-ip.hourly` | `20` |
+| per-number hourly limit | `app.security.otp.per-number.hourly` | `5` |
+| per-number daily limit | `app.security.otp.per-number.daily` | `10` |
+| wrong-try daily budget | `app.security.otp.per-number.daily-wrong-tries` | `10` |
+| global daily SMS cap | `app.security.otp.daily-sms-cap` | `1000` (dev `50`); counts fake sends too |
+| access-token lifetime | `app.security.jwt.ttl` (env `APP_JWT_TTL`, existing) | `15m` (today `8h`; ADR-0016) |
+| refresh inactivity lifetime | `app.security.refresh.inactivity-lifetime` | `90d` |
+
+**Functional base values** (the tester owns `FunctionalTestBase`): `@ActiveProfiles("test")`; `app.sms.provider=fake`; `app.sms.fake.outbox-file=<temp file>`; `app.security.otp.per-ip.hourly=100000`; `app.security.otp.daily-sms-cap=100000`. Everything else keeps its default, so the default limits (30 s resend wait, 5 per hour, 3 tries) are testable in the shared context. Tests that need other values (for example a short `resend-wait` for "supersedes", a short `validity` for expiry, or low per-IP limits) use their own context with `@TestPropertySource`.
+
+**3. Trusted proxy in functional tests: active.** `server.forward-headers-strategy: native` (Tomcat `RemoteIpValve`, ADR-0016) in `application.yml`, set by the developer in FEAT-001 because the per-IP limit needs it. `server.tomcat.remoteip.internal-proxies` keeps Spring Boot's default in `local` and `test`, which trusts the loopback addresses `127.0.0.1` and `::1`, and `server.tomcat.remoteip.remote-ip-header` is `x-forwarded-for`. So a functional test that sends `X-Forwarded-For: 203.0.113.7` from localhost is counted as that IP; without the header it counts as the loopback address. dev, uat and prod set `internal-proxies` to the ingress addresses (ADR-0016). The functional base does not need to set anything for this.
 
 ### Security config and masking
 - Public: `POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify` and `/refresh` (ADR-0016). `/logout` needs an access token.
