@@ -1,6 +1,6 @@
 # ADR-0018: One LIVE auction per owner; lifecycle commands (start, delete) take the exclusive lock
 
-- Status: Proposed (EPIC-001 rev2, awaiting the user's approval). Amends ADR-0015.
+- Status: Accepted (EPIC-001 design approved by the user on 2026-12-12). Amends ADR-0015.
 - Date: 2026-12-11
 - Deciders: user (product owner), lead/architect
 

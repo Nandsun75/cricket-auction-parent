@@ -1,6 +1,6 @@
 # ADR-0017: Public read-only access to auctions, owner-only writes, and an opaque auction id
 
-- Status: Proposed (EPIC-001 rev2, awaiting the user's approval of the revised design). The opaque id was decided by the user on 2026-12-11 (E1-Q24: "ok with this proposal").
+- Status: Accepted (EPIC-001 design approved by the user on 2026-12-12, including the city change of the same day). The opaque id was decided by the user on 2026-12-11 (E1-Q24: "ok with this proposal").
 - Date: 2026-12-11
 - Deciders: user (product owner), lead/architect
 

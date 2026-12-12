@@ -51,7 +51,7 @@ Options considered:
 - When a consumer of `AuctionStarted` needs guaranteed delivery, that story decides on Spring Modulith's JDBC event publication registry, in its own ADR.
 
 ## Amendments
-- **2026-12-11 (EPIC-001 rev2, proposed, pending the user's approval).** The decision above stays, with three changes:
+- **2026-12-11 (EPIC-001 rev2; approved by the user on 2026-12-12).** The decision above stays, with three changes:
   - [ADR-0018](0018-one-live-auction-per-owner-and-lifecycle-commands-take-the-exclusive-lock.md) adds the "one LIVE auction per owner" Start check (a partial unique index plus a pre-check, 409 `OWNER_HAS_LIVE_AUCTION`). It also makes auction delete a lifecycle command under `FOR UPDATE`, refused while a bulk upload runs.
   - [ADR-0017](0017-public-read-only-auction-access-and-opaque-auction-id.md) makes all auction reads public and writes owner-only (no city rule).
   - The opaque auction id was accepted (E1-Q24, user, 2026-12-11), so `lockForChange` takes the auction's public id and returns `AuctionRef` with the internal id.

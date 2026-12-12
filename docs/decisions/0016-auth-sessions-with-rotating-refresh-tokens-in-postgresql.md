@@ -1,6 +1,6 @@
 # ADR-0016: Auth sessions with rotating refresh tokens in PostgreSQL
 
-- Status: Proposed (EPIC-001 rev2/rev3, awaiting the user's approval)
+- Status: Accepted (EPIC-001 design approved by the user on 2026-12-12)
 - Date: 2026-12-11 (revised the same day for rev3: OTP login)
 - Deciders: user (product owner), lead/architect
 
