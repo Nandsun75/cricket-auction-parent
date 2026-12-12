@@ -223,6 +223,25 @@ NOTION_FORBIDDEN_PROPS = {
 }
 
 
+def is_row_append(updates):
+    """True when every update only appends dated table rows (e.g. a Change Log line) after the matched text."""
+    if not isinstance(updates, list) or not updates:
+        return False
+    for u in updates:
+        if not isinstance(u, dict) or u.get("replace_all_matches"):
+            return False
+        old, new = u.get("old_str") or "", u.get("new_str") or ""
+        if not old or not new.startswith(old) or len(new) == len(old):
+            return False
+        added = new[len(old):].strip()
+        rows = re.findall(r"<tr\b.*?</tr>", added, re.S)
+        if not rows or re.sub(r"<tr\b.*?</tr>", "", added, flags=re.S).strip():
+            return False
+        if not all(re.search(r"\b20\d\d-\d\d-\d\d\b", r) for r in rows):
+            return False
+    return True
+
+
 def check_notion(tool, inp, agent):
     if re.search(r"notion-(delete|move)-pages|update-data-source|delete-databases", tool):
         deny(f"{agent} may not delete/move Notion pages or change database schemas. Ask the lead.")
@@ -234,6 +253,9 @@ def check_notion(tool, inp, agent):
         for name in NOTION_FORBIDDEN_PROPS.get(agent, set()):
             if name in pr:
                 deny(f"{agent} may not set '{name}' in Notion.")
+    if agent in ("developer", "functional-tester") and inp.get("command") == "update_content" \
+            and is_row_append(inp.get("content_updates")):
+        return
     if agent in ("developer", "functional-tester") and inp.get("command") in ("replace_content", "update_content"):
         deny(f"{agent} may not edit story or defect content. Append with insert_content (e.g. a Change Log line) "
              f"or use comments; requirement changes go to the BA.")
