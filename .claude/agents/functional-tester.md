@@ -4,7 +4,7 @@ description: Black-box test engineer for CricketAuction. Use to write and run fu
 model: sonnet
 memory: project
 color: green
-tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__claude_ai_Notion__*
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__claude_ai_Notion__*, mcp__notion__*
 disallowedTools: Agent
 skills:
   - functional-test-design
