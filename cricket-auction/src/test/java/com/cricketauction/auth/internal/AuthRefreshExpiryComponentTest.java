@@ -25,11 +25,13 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Developer component test of FEAT-012 with the token lifetimes shortened by test configuration
- * (AC-4, AC-7): 1 s reuse grace, 5 s refresh inactivity. The expired access token (AC-13) is covered by
- * {@link AuthRefreshLogoutComponentTest}, because the JWT decoder keeps a 60 s clock skew.
+ * (AC-4, AC-7, AC-13): 1 s reuse grace, 5 s refresh inactivity, and a 2 s access-token TTL with the JWT
+ * clock skew set to 0 (lead decision 2026-12-12: the skew is configurable via
+ * {@code app.security.jwt.clock-skew}, 60 s by default).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"app.security.refresh.reuse-grace=1s", "app.security.refresh.inactivity-lifetime=5s"})
+        properties = {"app.security.refresh.reuse-grace=1s", "app.security.refresh.inactivity-lifetime=5s",
+                "app.security.jwt.ttl=2s", "app.security.jwt.clock-skew=0s"})
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
 class AuthRefreshExpiryComponentTest {
@@ -92,6 +94,21 @@ class AuthRefreshExpiryComponentTest {
         HttpResponse<String> expired = postRefresh(r3);
         assertThat(expired.statusCode()).isEqualTo(401);
         assertThat(expired.body()).contains("INVALID_REFRESH_TOKEN");
+    }
+
+    @Test
+    void anExpiredAccessTokenIsUnauthenticatedWithZeroClockSkew() throws Exception {
+        Session session = newSession(nextPhone());
+
+        Thread.sleep(3000); // the 2 s TTL has passed; with a 0 s clock skew the token is now expired
+
+        HttpResponse<String> logout = post("/api/v1/auth/logout", nextRequest(),
+                "{\"refreshToken\":\"" + session.refreshToken() + "\"}", session.accessToken());
+        assertThat(logout.statusCode()).isEqualTo(401);
+        assertThat(logout.body()).contains("\"errorCode\":\"UNAUTHENTICATED\"").contains("requestId");
+
+        // the logout never happened: the session still refreshes
+        assertThat(postRefresh(session.refreshToken()).statusCode()).isEqualTo(200);
     }
 
     // ------------------------------------------------------------- helpers

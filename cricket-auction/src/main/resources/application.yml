@@ -45,6 +45,7 @@ app:
       secret: ${APP_JWT_SECRET:}
       issuer: cricket-auction
       ttl: ${APP_JWT_TTL:15m}
+      clock-skew: ${APP_JWT_CLOCK_SKEW:60s}
     refresh:
       inactivity-lifetime: ${APP_REFRESH_INACTIVITY_LIFETIME:90d}
       reuse-grace: ${APP_REFRESH_REUSE_GRACE:60s}
