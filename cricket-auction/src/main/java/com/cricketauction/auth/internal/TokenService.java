@@ -38,15 +38,24 @@ class TokenService {
 
     /** Opens a new device session for the user and returns its tokens. */
     Tokens openSession(long userId, Instant now) {
-        byte[] raw = new byte[32];
-        random.nextBytes(raw);
-        String refreshToken = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+        String refreshToken = newRefreshToken();
         sessions.deleteDeadSessions(userId, now);
         sessions.insert(userId, sha256(refreshToken), now, now.plus(refresh.inactivityLifetime()));
-        return new Tokens(accessToken(userId, now), jwt.ttl().toSeconds(), refreshToken);
+        return new Tokens(accessToken(userId, now), accessTtlSeconds(), refreshToken);
     }
 
-    private String accessToken(long userId, Instant now) {
+    /** A fresh opaque refresh token; only its hash is ever stored. */
+    String newRefreshToken() {
+        byte[] raw = new byte[32];
+        random.nextBytes(raw);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    }
+
+    long accessTtlSeconds() {
+        return jwt.ttl().toSeconds();
+    }
+
+    String accessToken(long userId, Instant now) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(jwt.issuer())
                 .subject(Long.toString(userId))
