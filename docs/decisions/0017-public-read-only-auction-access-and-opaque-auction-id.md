@@ -50,6 +50,7 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
    - Indexes: `(owner_user_id, scheduled_start_at)` and `(lower(city), scheduled_start_at)`.
    - `city` is optional, up to 100 characters (like the auction's city), otherwise 400 `VALIDATION_FAILED`. Missing or empty (`?city=`): own auctions only, e.g. when the phone has no location permission.
    - The app sends the phone's current city on every list call, so a user who travels sees the new city at once; nothing about the city is stored per user or in the token.
+   - **Create:** with no token claim to default from, `city` is required in the create body (1 to 100 characters, stored as sent). The app pre-fills it from the OS location and the user may change it while the auction is in DRAFT (FEAT-002 OQ-1). This replaces "by default fetched from the user's token".
    - Within each group (own, then same city), COMPLETED auctions come last (user's FEAT-002 rule, 2026-12-11); the rest stay earliest first.
    - `lower()` follows the database's UTF-8 ctype. The value is stored and compared untrimmed, as the user decided.
    - The `city` parameter is asserted by the phone, not verified. That is acceptable: it only sorts and filters a list of auctions that are public anyway.
