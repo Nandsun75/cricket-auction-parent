@@ -122,6 +122,65 @@ class AuthRegistrationComponentTest {
         assertThat(jdbc.sql("select count(*) from auth_otp_request").query(Long.class).single()).isEqualTo(before);
     }
 
+    @Test
+    void unreadableBodiesAreValidationFailedWithoutFieldErrors() throws Exception {
+        for (String path : List.of("/api/v1/auth/register", "/api/v1/auth/register/verify")) {
+            for (String body : List.of("{\"phone\": \"98765", "", "null", "[]", "\"abc\"", "5")) {
+                HttpResponse<String> response = post(path, "req-u-" + path.length(), body);
+                assertThat(response.statusCode()).as(path + " " + body).isEqualTo(400);
+                assertThat(response.body()).contains("\"errorCode\":\"VALIDATION_FAILED\"").contains("requestId")
+                        .doesNotContain("fieldErrors");
+            }
+        }
+    }
+
+    @Test
+    void badBearerTokensAreIgnoredOnThePublicAuthEndpoints() throws Exception {
+        int n = 20;
+        for (String auth : List.of("Bearer abc.def.ghi", "Bearer ", "Bearer x", "Basic Zm9vOmJhcg==")) {
+            String phone = "98111" + (10000 + n++);
+            HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + "/api/v1/auth/register"))
+                    .header("Content-Type", "application/json").header("Authorization", auth)
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            "{\"firstName\":\"Ravi\",\"phone\":\"" + phone + "\"}")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(auth).isEqualTo(202);
+        }
+    }
+
+    @Test
+    void protectedEndpointsStillRejectABadToken() throws Exception {
+        HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/auctions"))
+                .header("Authorization", "Bearer abc.def.ghi").GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void jsonNumbersAreNotCoercedToStrings() throws Exception {
+        HttpResponse<String> phoneNumber = post("/api/v1/auth/register", "req-n-1",
+                "{\"firstName\":\"Ravi\",\"phone\":9811100009}");
+        assertThat(phoneNumber.statusCode()).isEqualTo(400);
+        assertThat(phoneNumber.body()).contains("INVALID_PHONE_NUMBER");
+
+        HttpResponse<String> nameArray = post("/api/v1/auth/register", "req-n-2",
+                "{\"firstName\":[\"Ravi\"],\"phone\":9811100009}");
+        assertThat(nameArray.body()).contains("VALIDATION_FAILED").contains("firstName").contains("phone");
+
+        String phone = "9811100010";
+        String challengeId = field(post("/api/v1/auth/register", "req-n-3",
+                "{\"firstName\":\"Ravi\",\"phone\":\"" + phone + "\"}").body(), "challengeId");
+        String code = lastOutboxCode(phone);
+        HttpResponse<String> codeNumber = post("/api/v1/auth/register/verify", "req-n-4",
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":" + code + "}");
+        assertThat(codeNumber.statusCode()).isEqualTo(400);
+        assertThat(codeNumber.body()).contains("VALIDATION_FAILED").contains("code");
+        assertThat(post("/api/v1/auth/register/verify", "req-n-5",
+                "{\"challengeId\":\"" + challengeId.toUpperCase() + "\",\"code\":\"" + code + "\"}")
+                .statusCode()).isEqualTo(201);
+    }
+
     private HttpResponse<String> post(String path, String requestId, String json) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")

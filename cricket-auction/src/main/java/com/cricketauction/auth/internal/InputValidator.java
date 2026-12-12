@@ -36,16 +36,17 @@ final class InputValidator {
 
     static ValidRegistration registration(RegisterRequest request) {
         List<Map<String, String>> errors = new ArrayList<>();
-        String first = trimmed(request.firstName());
+        String first = request.firstName() instanceof String f ? f.strip() : null;
         if (first == null || !validName(first)) {
             errors.add(error("firstName", "must be one word of letters, 1 to 100 characters"));
         }
-        String last = trimmed(request.lastName());
-        boolean lastGiven = last != null && !last.isEmpty();
-        if (lastGiven && !validName(last)) {
+        Object rawLast = request.lastName();
+        String last = rawLast instanceof String l ? l.strip() : null;
+        boolean lastGiven = rawLast != null && (!(rawLast instanceof String) || !last.isEmpty());
+        if (lastGiven && (last == null || !validName(last))) {
             errors.add(error("lastName", "must be one word of letters, up to 100 characters"));
         }
-        String phone = request.phone();
+        String phone = request.phone() instanceof String p ? p : null;
         boolean phoneValid = phone != null && PHONE.matcher(phone).matches();
         if (!errors.isEmpty()) {
             if (!phoneValid) {
@@ -62,11 +63,11 @@ final class InputValidator {
 
     static ValidVerification verification(VerifyRequest request) {
         List<Map<String, String>> errors = new ArrayList<>();
-        String id = request.challengeId();
+        String id = request.challengeId() instanceof String i ? i : null;
         if (id == null || !UUID_FORM.matcher(id).matches()) {
             errors.add(error("challengeId", "must be a UUID"));
         }
-        String code = request.code();
+        String code = request.code() instanceof String c ? c : null;
         if (code == null || !CODE.matcher(code).matches()) {
             errors.add(error("code", "must be exactly 6 digits"));
         }
@@ -78,10 +79,6 @@ final class InputValidator {
 
     private static boolean validName(String name) {
         return !name.isEmpty() && name.length() <= MAX_NAME && NAME.matcher(name).matches();
-    }
-
-    private static String trimmed(String value) {
-        return value == null ? null : value.strip();
     }
 
     private static Map<String, String> error(String field, String message) {

@@ -32,6 +32,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -48,6 +50,10 @@ public class SecurityConfig {
 
     static final String ROLES_CLAIM = "roles";
 
+    private static final java.util.Set<String> PUBLIC_AUTH_PATHS = java.util.Set.of(
+            "/api/v1/auth/register", "/api/v1/auth/register/verify", "/api/v1/auth/login",
+            "/api/v1/auth/login/verify", "/api/v1/auth/refresh");
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JsonMapper jsonMapper) throws Exception {
         http
@@ -63,6 +69,7 @@ public class SecurityConfig {
                 .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(rs -> rs
+                .bearerTokenResolver(bearerTokenResolver())
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
                 .authenticationEntryPoint((request, response, e) -> {
                     FinalLog.event("auth", "rejected", e.getClass().getSimpleName());
@@ -77,6 +84,16 @@ public class SecurityConfig {
                 }))
             .addFilterAfter(new RecordAuthenticatedUserFilter(), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** The public auth endpoints never read Authorization, so a bad token there is ignored (FEAT-001 BR-23). */
+    private static BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        return request -> isPublicAuthRequest(request) ? null : delegate.resolve(request);
+    }
+
+    private static boolean isPublicAuthRequest(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(request.getRequestURI());
     }
 
     @Bean

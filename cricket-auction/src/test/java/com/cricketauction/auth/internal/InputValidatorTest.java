@@ -129,4 +129,29 @@ class InputValidatorTest {
         return ((List<Map<String, String>>) e.properties().get("fieldErrors")).stream()
                 .map(m -> m.get("field")).toList();
     }
+
+    @Test
+    void phoneAsAJsonNumberIsAnInvalidPhone() {
+        assertThatThrownBy(() -> InputValidator.registration(new RegisterRequest("Ravi", "Kumar", 9876543210L)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo("INVALID_PHONE_NUMBER"));
+    }
+
+    @Test
+    void wrongTypedNamesAreFailingFieldsAndListThePhoneToo() {
+        assertThatThrownBy(() -> InputValidator.registration(new RegisterRequest(List.of("Ravi"), null, 9876543210L)))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(fields(e)).containsExactlyInAnyOrder("firstName", "phone");
+                });
+        assertThat(failingFields(new RegisterRequest("Ravi", Map.of("a", 1), PHONE))).containsExactly("lastName");
+    }
+
+    @Test
+    void codeOrChallengeIdAsAJsonNumberIsRejected() {
+        assertThatThrownBy(() -> InputValidator.verification(
+                new VerifyRequest("5f1c1b9e-0a53-4a0e-9c53-2a8d3f1d9e11", 482913)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(fields(e)).containsExactly("code"));
+        assertThatThrownBy(() -> InputValidator.verification(new VerifyRequest(12345, "123456")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(fields(e)).containsExactly("challengeId"));
+    }
 }
