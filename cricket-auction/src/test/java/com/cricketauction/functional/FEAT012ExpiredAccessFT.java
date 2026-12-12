@@ -9,13 +9,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** FEAT-012 AC-13: an expired access token on the first protected endpoint (lifetime shortened to 2 s). */
+/** FEAT-012 AC-13: an expired access token on the first protected endpoint (ttl 2 s, clock skew 0 s). */
 @Tag("FEAT-012")
 class FEAT012ExpiredAccessFT extends FunctionalTestBase {
 
     @DynamicPropertySource
     static void shortAccessToken(DynamicPropertyRegistry registry) {
         registry.add("app.security.jwt.ttl", () -> "2s");
+        // lead decision 2026-12-12: tests must not rely on the 60 s default skew
+        registry.add("app.security.jwt.clock-skew", () -> "0s");
     }
 
     @Test
@@ -27,9 +29,8 @@ class FEAT012ExpiredAccessFT extends FunctionalTestBase {
         String a = registration.path("accessToken");
         String r = registration.path("refreshToken");
 
-        // Spring Security's default JWT validator keeps a 60 s clock skew (developer note, PR #16), so a
-        // token is only refused once exp + skew has passed; 63 s puts a 2 s token deterministically past that.
-        sleepMillis(63_000);
+        // with clock-skew=0s a 2 s token is deterministically expired 3 s after issue
+        sleepMillis(3000);
 
         logout(a, r)
                 .then()
