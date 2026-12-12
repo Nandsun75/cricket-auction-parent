@@ -19,7 +19,9 @@ import com.cricketauction.auth.internal.OtpRequestRepository.PhoneRow;
 import com.cricketauction.auth.internal.UserRepository.UserRow;
 import com.cricketauction.auth.internal.otp.OtpProvider;
 import com.cricketauction.auth.internal.otp.OtpProvider.CheckResult;
+import com.cricketauction.auth.internal.otp.OtpProvider.StartResult;
 import com.cricketauction.auth.internal.otp.OtpProviderException;
+import com.cricketauction.auth.internal.otp.TwilioCircuitBreaker;
 import com.cricketauction.common.web.ApiException;
 import java.time.Clock;
 import java.time.Duration;
@@ -51,19 +53,22 @@ class OtpServiceTest {
     private static final String PHONE = "+919876543210";
     private static final String IP = "203.0.113.7";
     private static final ValidRegistration REG = new ValidRegistration("Ravi", "Kumar", "9876543210");
+    private static final ValidLogin LOGIN = new ValidLogin("9876543210");
+    private static final UUID CHALLENGE = UUID.randomUUID();
+    private static final ValidVerification VERIFICATION = new ValidVerification(CHALLENGE, "123456");
 
     @Mock OtpRequestRepository requests;
     @Mock UserRepository users;
     @Mock OtpProvider provider;
     @Mock TokenService tokens;
+    @Mock TwilioCircuitBreaker breaker;
 
+    private TransactionTemplate tx;
     private OtpService service;
 
     @BeforeEach
     void setUp() {
-        OtpProperties props = new OtpProperties(Duration.ofSeconds(30), Duration.ofMinutes(5), 3,
-                new OtpProperties.PerIp(20), new OtpProperties.PerNumber(5, 10, 10), 1000, List.of(), "");
-        TransactionTemplate tx = new TransactionTemplate(new PlatformTransactionManager() {
+        tx = new TransactionTemplate(new PlatformTransactionManager() {
             @Override
             public TransactionStatus getTransaction(TransactionDefinition definition) {
                 return new SimpleTransactionStatus();
@@ -77,11 +82,23 @@ class OtpServiceTest {
             public void rollback(TransactionStatus status) {
             }
         });
-        service = new OtpService(requests, users, tokens, provider, props, tx, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = newService(List.of(), "", true, "fake");
         when(requests.findIpRequestTimes(anyString(), any())).thenReturn(List.of());
         when(requests.findPhoneRows(anyString(), any())).thenReturn(List.of());
         when(requests.countSmsSince(any())).thenReturn(0L);
-        when(provider.start(PHONE)).thenReturn("sid-1");
+        when(requests.findOutcome(any())).thenReturn(Optional.of("SENT"));
+        when(provider.start(PHONE)).thenReturn(new StartResult.Sent("sid-1"));
+        when(breaker.isCallPermitted()).thenReturn(true);
+    }
+
+    private OtpService newService(List<String> testNumbers, String testCode, boolean realSmsEnabled,
+                                  String providerName) {
+        OtpProperties props = new OtpProperties(Duration.ofSeconds(30), Duration.ofMinutes(5), 3,
+                new OtpProperties.PerIp(20), new OtpProperties.PerNumber(5, 10, 10), 1000, testNumbers, testCode);
+        SmsProperties sms = new SmsProperties(providerName, realSmsEnabled, new SmsProperties.Fake(""),
+                SmsProperties.Twilio.defaults());
+        return new OtpService(requests, users, tokens, provider, breaker, props, sms, tx,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static PhoneRow row(long secondsAgo, int attempts, boolean consumed) {
@@ -165,7 +182,6 @@ class OtpServiceTest {
 
     @Test
     void newCodeGetsOnlyTheTriesLeftInTheWrongTryBudget() {
-        // 9 wrong tries today over three codes
         when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(
                 List.of(row(7200, 3, false), row(5400, 3, false), row(3600, 3, false)));
 
@@ -191,7 +207,6 @@ class OtpServiceTest {
         ApiException e = refusal();
 
         assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
-        // the budget is free again when the oldest row (80000 s ago) leaves the 24 h window
         assertThat(e.retryAfterSeconds()).isEqualTo(86_400 - 80_000);
         verifyNothingStoredOrSent();
     }
@@ -235,14 +250,23 @@ class OtpServiceTest {
         verify(requests).markSendFailed(any());
     }
 
-    // ------------------------------------------------------------ verify
+    @Test
+    void providerLockOnStartMarksFailedAndReturns429WithRetryAfter600() {
+        when(provider.start(PHONE)).thenReturn(new StartResult.Locked());
 
-    private static final UUID CHALLENGE = UUID.randomUUID();
-    private static final ValidVerification VERIFICATION = new ValidVerification(CHALLENGE, "123456");
+        ApiException e = refusal();
+
+        assertThat(e.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(e.errorCode()).isEqualTo("OTP_RATE_LIMITED");
+        assertThat(e.retryAfterSeconds()).isEqualTo(600);
+        verify(requests).markSendFailed(any());
+    }
+
+    // ------------------------------------------------------------ verify
 
     private void challengeLive(int attempts) {
         when(requests.countTry(eq(CHALLENGE), eq("REGISTER"), any())).thenReturn(
-                Optional.of(new CountedTry(PHONE, "Ravi", "Kumar", attempts, 3)));
+                Optional.of(new CountedTry(PHONE, "Ravi", "Kumar", "SENT", attempts, 3)));
     }
 
     private ApiException verifyFailure() {
@@ -355,8 +379,6 @@ class OtpServiceTest {
 
     // ------------------------------------------------------------ login (FEAT-011)
 
-    private static final ValidLogin LOGIN = new ValidLogin("9876543210");
-
     @Test
     void unknownNumberGetsARefusalRowAndNothingIsSent() {
         when(users.existsByPhone(PHONE)).thenReturn(false);
@@ -420,7 +442,7 @@ class OtpServiceTest {
     @Test
     void loginVerifyUsesTheLoginPurposeAndNeverCreatesAnAccount() {
         when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
-                Optional.of(new CountedTry(PHONE, null, null, 1, 3)));
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3)));
         when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
         when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
         when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
@@ -440,5 +462,80 @@ class OtpServiceTest {
         assertThatThrownBy(() -> service.verifyLogin(VERIFICATION)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.errorCode()).isEqualTo("OTP_EXPIRED"));
         verify(provider, never()).check(anyString(), anyString());
+    }
+
+    // ----------------------------------------- dev test numbers and circuit breaker (FEAT-013)
+
+    @Test
+    void devTestNumberInsertsTestCodeBypassesDailyCapAndOpenBreaker() {
+        service = newService(List.of("9876543210"), "246810", true, "twilio-verify");
+        when(requests.countSmsSince(any())).thenReturn(1000L);
+        when(breaker.isCallPermitted()).thenReturn(false);
+
+        ChallengeResponse response = service.requestRegistration(REG, IP);
+
+        assertThat(response.expiresIn()).isEqualTo(300);
+        verify(requests).insert(any(), eq("REGISTER"), eq(PHONE), eq("Ravi"), eq("Kumar"), eq(IP),
+                eq("TEST_CODE"), eq(NOW), eq(NOW.plusSeconds(300)), eq(3));
+        verify(provider, never()).start(anyString());
+    }
+
+    @Test
+    void devTestNumberVerifyComparesLocallyAndNeverCallsProvider() {
+        service = newService(List.of("9876543210"), "246810", true, "twilio-verify");
+        when(breaker.isCallPermitted()).thenReturn(false);
+        when(requests.findOutcome(CHALLENGE)).thenReturn(Optional.of("TEST_CODE"));
+        when(requests.countTry(eq(CHALLENGE), eq("REGISTER"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, "Ravi", "Kumar", "TEST_CODE", 1, 3)));
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(PHONE, "Ravi", "Kumar", NOW)).thenReturn(Optional.of(new UserRow(9, "Ravi", "Kumar")));
+        when(tokens.openSession(9, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified ok = service.verifyRegistration(new ValidVerification(CHALLENGE, "246810"));
+        assertThat(ok.created()).isTrue();
+        verify(provider, never()).check(anyString(), anyString());
+
+        assertThatThrownBy(() -> service.verifyRegistration(new ValidVerification(CHALLENGE, "111111")))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.errorCode()).isEqualTo("INVALID_OTP");
+                    assertThat(e.properties()).containsEntry("attemptsLeft", 2);
+                });
+        verify(provider, never()).check(anyString(), anyString());
+    }
+
+    @Test
+    void nonTestNumberGets400WhenRealSmsDisabledBeforeLockOrLoginCheck() {
+        service = newService(List.of("9999999999"), "246810", false, "twilio-verify");
+        when(users.existsByPhone(PHONE)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(e.errorCode()).isEqualTo("NOT_A_TEST_NUMBER");
+        });
+        verify(requests, never()).lockNumber(anyString());
+        verify(requests, never()).findIpRequestTimes(anyString(), any());
+        verify(users, never()).existsByPhone(anyString());
+    }
+
+    @Test
+    void openBreakerRejectsRealNumbersBeforeLockCountsAndVerifyTries() {
+        service = newService(List.of("9999999999"), "246810", true, "twilio-verify");
+        when(breaker.isCallPermitted()).thenReturn(false);
+
+        assertThatThrownBy(() -> service.requestLogin(LOGIN, IP)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(e.errorCode()).isEqualTo("OTP_UNAVAILABLE");
+            assertThat(e.retryAfterSeconds()).isEqualTo(120L);
+            assertThat(e.getMessage()).isEqualTo("Our servers are busy right now. Please try again in 2 minutes.");
+        });
+        verify(requests, never()).lockNumber(anyString());
+        verify(requests, never()).findIpRequestTimes(anyString(), any());
+
+        assertThatThrownBy(() -> service.verifyRegistration(VERIFICATION)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(e.errorCode()).isEqualTo("OTP_UNAVAILABLE");
+            assertThat(e.retryAfterSeconds()).isEqualTo(120L);
+        });
+        verify(requests, never()).countTry(any(), any(), any());
     }
 }

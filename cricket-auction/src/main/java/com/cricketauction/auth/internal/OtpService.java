@@ -8,9 +8,13 @@ import com.cricketauction.auth.internal.OtpRequestRepository.PhoneRow;
 import com.cricketauction.auth.internal.UserRepository.UserRow;
 import com.cricketauction.auth.internal.otp.OtpProvider;
 import com.cricketauction.auth.internal.otp.OtpProvider.CheckResult;
+import com.cricketauction.auth.internal.otp.OtpProvider.StartResult;
 import com.cricketauction.auth.internal.otp.OtpProviderException;
+import com.cricketauction.auth.internal.otp.TwilioCircuitBreaker;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.web.ApiException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,16 +27,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Request and verify an OTP (ADR-0019, FEAT-001 register, FEAT-011 login). Phone numbers and codes never reach a log line or a FinalLog event.
+ * Request and verify an OTP (ADR-0019, ADR-0020, FEAT-001 register, FEAT-011 login, FEAT-013 Twilio Verify and
+ * dev test numbers). Phone numbers and codes never reach a log line or a FinalLog event.
  */
 @Service
 class OtpService {
 
     static final String REGISTER = "REGISTER";
     static final String LOGIN = "LOGIN";
+    private static final String TEST_CODE = "TEST_CODE";
+    private static final String PENDING = "PENDING";
     private static final Duration HOUR = Duration.ofHours(1);
     private static final Duration DAY = Duration.ofDays(1);
     private static final long PROVIDER_RETRY_AFTER_SECONDS = 120;
+    private static final long LOCK_RETRY_AFTER_SECONDS = 600;
     private static final String BUSY = "Our servers are busy right now. Please try again in 2 minutes.";
 
     /** Result of a successful verify: {@code created} is true for a new account (201), false for a login (200). */
@@ -43,22 +51,28 @@ class OtpService {
     private final UserRepository users;
     private final TokenService tokens;
     private final OtpProvider provider;
+    private final TwilioCircuitBreaker breaker;
     private final OtpProperties props;
+    private final SmsProperties sms;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     OtpService(OtpRequestRepository requests, UserRepository users, TokenService tokens, OtpProvider provider,
-               OtpProperties props, TransactionTemplate tx, Clock clock) {
+               TwilioCircuitBreaker breaker, OtpProperties props, SmsProperties sms, TransactionTemplate tx,
+               Clock clock) {
         this.requests = requests;
         this.users = users;
         this.tokens = tokens;
         this.provider = provider;
+        this.breaker = breaker;
         this.props = props;
+        this.sms = sms;
         this.tx = tx;
         this.clock = clock;
     }
 
     ChallengeResponse requestRegistration(ValidRegistration reg, String clientIp) {
+        boolean testNumber = checkRequestPreconditions(reg.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
         String phone = reg.phoneE164();
@@ -69,17 +83,20 @@ class OtpService {
             checkIpLimit(clientIp, now);
             List<PhoneRow> rows = requests.findPhoneRows(phone, now.minus(DAY));
             int maxAttempts = checkNumberLimits(rows, now);
-            checkDailyCap(now);
+            if (!testNumber) {
+                checkDailyCap(now);
+            }
             requests.supersedeLiveChallenges(phone, now);
-            requests.insert(challengeId, REGISTER, phone, reg.firstName(), reg.lastName(), clientIp, "PENDING", now,
-                    now.plus(props.validity()), maxAttempts);
+            requests.insert(challengeId, REGISTER, phone, reg.firstName(), reg.lastName(), clientIp,
+                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts);
         });
 
-        return sendCode(challengeId, phone);
+        return finishRequest(challengeId, phone, testNumber);
     }
 
     /** Login (FEAT-011): an unknown number is refused with a committed NOT_REGISTERED row and nothing is sent. */
     ChallengeResponse requestLogin(ValidLogin login, String clientIp) {
+        boolean testNumber = checkRequestPreconditions(login.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
         String phone = login.phoneE164();
@@ -94,10 +111,12 @@ class OtpService {
             }
             List<PhoneRow> rows = requests.findPhoneRows(phone, now.minus(DAY));
             int maxAttempts = checkNumberLimits(rows, now);
-            checkDailyCap(now);
+            if (!testNumber) {
+                checkDailyCap(now);
+            }
             requests.supersedeLiveChallenges(phone, now);
-            requests.insert(challengeId, LOGIN, phone, null, null, clientIp, "PENDING", now,
-                    now.plus(props.validity()), maxAttempts);
+            requests.insert(challengeId, LOGIN, phone, null, null, clientIp,
+                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts);
             return true;
         });
         if (!Boolean.TRUE.equals(registered)) {
@@ -105,18 +124,50 @@ class OtpService {
             throw new ApiException(HttpStatus.NOT_FOUND, "PHONE_NOT_REGISTERED",
                     "This mobile number is not registered. Please register first.");
         }
+        return finishRequest(challengeId, phone, testNumber);
+    }
+
+    private boolean checkRequestPreconditions(String rawPhone) {
+        boolean testNumber = props.testNumbers().contains(rawPhone);
+        if (testNumber) {
+            return true;
+        }
+        if (!sms.realSmsEnabled()) {
+            FinalLog.event("auth", "otp.refused", "not-a-test-number");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_A_TEST_NUMBER",
+                    "This mobile number is not allowed while real SMS is disabled in dev.");
+        }
+        ensureTwilioAvailable();
+        return false;
+    }
+
+    private ChallengeResponse finishRequest(UUID challengeId, String phone, boolean testNumber) {
+        if (testNumber) {
+            FinalLog.event("auth", "otp.test-code");
+            return new ChallengeResponse(challengeId.toString(), props.validity().toSeconds(),
+                    props.resendWait().toSeconds());
+        }
         return sendCode(challengeId, phone);
     }
 
     private ChallengeResponse sendCode(UUID challengeId, String phone) {
+        StartResult started;
         try {
-            String sid = FinalLog.timed("sms", "otp.start", () -> provider.start(phone));
-            requests.markSent(challengeId, sid);
+            started = FinalLog.timed("sms", "otp.start", () -> provider.start(phone));
         } catch (OtpProviderException e) {
             requests.markSendFailed(challengeId);
             FinalLog.event("auth", "otp.send-failed");
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_SEND_FAILED", BUSY)
                     .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
+        }
+        switch (started) {
+            case StartResult.Sent sent -> requests.markSent(challengeId, sent.sid());
+            case StartResult.Locked() -> {
+                requests.markSendFailed(challengeId);
+                FinalLog.event("auth", "otp.rate-limited");
+                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
+                        "Too many requests. Please try again later.").withRetryAfter(LOCK_RETRY_AFTER_SECONDS);
+            }
         }
         FinalLog.event("auth", "otp.requested");
         return new ChallengeResponse(challengeId.toString(), props.validity().toSeconds(),
@@ -133,17 +184,17 @@ class OtpService {
 
     private Verified verify(ValidVerification verification, String purpose) {
         Instant now = clock.instant();
+        String existingOutcome = requests.findOutcome(verification.challengeId()).orElse(null);
+        if (!TEST_CODE.equals(existingOutcome)) {
+            ensureTwilioAvailable();
+        }
         CountedTry counted = requests.countTry(verification.challengeId(), purpose, now)
                 .orElseThrow(OtpService::expired);
 
-        CheckResult result;
-        try {
-            result = FinalLog.timed("sms", "otp.check", () -> provider.check(counted.phoneE164(), verification.code()));
-        } catch (OtpProviderException e) {
-            FinalLog.event("auth", "otp.check-failed");
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_CHECK_FAILED", BUSY)
-                    .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
-        }
+        CheckResult result = TEST_CODE.equals(counted.outcome())
+                ? checkTestCode(verification.code())
+                : checkWithProvider(counted.phoneE164(), verification.code());
+
         return switch (result) {
             case WRONG -> {
                 FinalLog.event("auth", "otp.invalid");
@@ -152,9 +203,37 @@ class OtpService {
             }
             case EXPIRED -> throw expired();
             case LOCKED -> throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
-                    "Too many wrong codes. Please try again later.").withRetryAfter(600);
+                    "Too many wrong codes. Please try again later.").withRetryAfter(LOCK_RETRY_AFTER_SECONDS);
             case APPROVED -> complete(verification.challengeId(), counted, now, purpose);
         };
+    }
+
+    private CheckResult checkTestCode(String code) {
+        if (props.testCode().isBlank()) {
+            return CheckResult.WRONG;
+        }
+        boolean matched = MessageDigest.isEqual(
+                props.testCode().getBytes(StandardCharsets.UTF_8),
+                code.getBytes(StandardCharsets.UTF_8));
+        return matched ? CheckResult.APPROVED : CheckResult.WRONG;
+    }
+
+    private CheckResult checkWithProvider(String phoneE164, String code) {
+        try {
+            return FinalLog.timed("sms", "otp.check", () -> provider.check(phoneE164, code));
+        } catch (OtpProviderException e) {
+            FinalLog.event("auth", "otp.check-failed");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_CHECK_FAILED", BUSY)
+                    .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
+        }
+    }
+
+    private void ensureTwilioAvailable() {
+        if (SmsProperties.TWILIO_VERIFY.equals(sms.provider()) && !breaker.isCallPermitted()) {
+            FinalLog.event("auth", "otp.circuit-open");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_UNAVAILABLE", BUSY)
+                    .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
+        }
     }
 
     private Verified complete(UUID challengeId, CountedTry counted, Instant now, String purpose) {

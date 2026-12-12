@@ -39,7 +39,7 @@ class FakeOtpProviderTest {
         OtpProperties otp = new OtpProperties(Duration.ofSeconds(30), Duration.ofMinutes(5), 3,
                 new OtpProperties.PerIp(20), new OtpProperties.PerNumber(5, 10, 10), 1000, List.of(), "");
         SmsProperties sms = new SmsProperties("fake", true, new SmsProperties.Fake(outboxFile),
-                new SmsProperties.Twilio("", "", ""));
+                SmsProperties.Twilio.defaults());
         return new FakeOtpProvider(clock, otp, sms);
     }
 

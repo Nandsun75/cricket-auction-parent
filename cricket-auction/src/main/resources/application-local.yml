@@ -14,7 +14,7 @@ app:
       # Local-only signing key (Base64 of "local-only-dev-key-NOT-a-secret-0123456789").
       secret: ${APP_JWT_SECRET:bG9jYWwtb25seS1kZXYta2V5LU5PVC1hLXNlY3JldC0wMTIzNDU2Nzg5}
   sms:
-    provider: fake
+    provider: ${APP_SMS_PROVIDER:fake}
   blob:
     endpoint: ${BLOB_ENDPOINT:http://localhost:9000}
     access-key: ${BLOB_ACCESS_KEY:cricket-minio}
