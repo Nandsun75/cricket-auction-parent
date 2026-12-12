@@ -98,6 +98,13 @@ Forces:
 - If any field other than `phone` fails (a name, `challengeId`, `code`), the answer is 400 `VALIDATION_FAILED`. `fieldErrors` also lists `phone` when it is wrong too.
 - 400 `INVALID_PHONE_NUMBER` is answered only when `phone` is the only failing field (missing, null or the wrong format).
 - Unknown JSON fields are ignored. An old `{ username, password }` body is therefore just a body without `phone`: 400 `INVALID_PHONE_NUMBER`.
+- **Wrong JSON types are invalid, not coerced** (FEAT-001 OQ-4, 2026-12-12). A field sent with a JSON type other than its declared one counts as a failing field. Examples: `phone` as a number (`9876543210`), `code` as a number, `firstName` as an array or object, `challengeId` as a number. Jackson's default coercion would turn `9876543210` into `"9876543210"` and accept it.
+  - The precedence above applies unchanged. A non-string `phone` as the only failure gives 400 `INVALID_PHONE_NUMBER`. Any other wrong-typed field gives 400 `VALIDATION_FAILED`, and `fieldErrors` lists every failing field, so a type mismatch must not stop the other fields from being checked.
+  - A body that is not JSON at all, or not a JSON object, gives 400 `VALIDATION_FAILED` with no `fieldErrors`. That includes an empty body (no body or `Content-Length: 0`), `null`, `[]`, a string or a number (FEAT-001 follow-up, 2026-12-12).
+  - **Content-Type is checked first.** The auth POSTs accept only `application/json` (parameters such as `charset=UTF-8` allowed). A missing or other `Content-Type` gives **415 `UNSUPPORTED_MEDIA_TYPE`** (RFC 7807 with `errorCode`), whatever the body, before the body is read. So an empty body with no `Content-Type` is 415, and an empty body with `application/json` is 400 `VALIDATION_FAILED`. If `GlobalExceptionHandler` does not yet render Spring's media-type error with this `errorCode`, the developer adds it.
+  - Why strict: the API contract says "exactly 10 digits as a string"; accepting numbers would also accept forms like `9.87654321E9` and drop leading zeros of other numeric strings in future fields.
+  - Scope: the auth request bodies of this ADR. Other modules keep their own contracts; making strict typing project-wide would be a separate decision.
+  - Mechanism (developer's choice): for example, read the string fields with a strict deserializer that records a type error for that field instead of throwing, then let Bean Validation report it with the others.
 
 ### Tables (auth module, `db/migration/auth/`)
 ```sql
@@ -341,6 +348,11 @@ Functional tests may import only `CricketAuctionApplication` and talk over HTTP 
 
 ### Security config and masking
 - Public: `POST /api/v1/auth/register`, `/register/verify`, `/login`, `/login/verify` and `/refresh` (ADR-0016). `/logout` needs an access token.
+- **A bearer token on the five public auth endpoints is ignored** (FEAT-001 OQ-3, 2026-12-12). On `/register`, `/register/verify`, `/login`, `/login/verify` and `/refresh`, an `Authorization` header is not read at all: a missing, malformed, badly signed or expired token never gives 401 there, and a valid one changes nothing.
+  - Why: the app calls `/refresh` exactly when its access token has expired, and an HTTP client often still attaches it. A 401 there would make refreshing impossible. The other four are pre-login calls, where no identity is used.
+  - Difference from the public auction GETs (ADR-0016, ADR-0017): there a bad token still gives 401 `UNAUTHENTICATED`, because a valid token changes the answer (`canManage`, phone numbers for the owner), so the app must refresh rather than silently get the anonymous view. The rule is: **an endpoint that can use the caller's identity validates a sent token; an endpoint that never uses it ignores the header.**
+  - `/logout` needs a valid access token (401 `UNAUTHENTICATED` otherwise).
+  - Mechanism (developer's choice): for example, a `BearerTokenResolver` that returns no token for these five paths, so the resource server never sees one.
 - `LogMasker` already masks `phone`, `accessToken` and `refreshToken`. It must also mask the JSON key `code`.
 - FinalLog events carry the request id or user id, never the phone or the code:
   - `otp.requested`, `otp.refused` (reason), `otp.rate-limited`, `otp.send-failed`, `otp.test-code` (dev)
