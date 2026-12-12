@@ -39,4 +39,25 @@ class FEAT012GraceFT extends FunctionalTestBase {
 
         refresh(s1).then().statusCode(200);
     }
+
+    @Test
+    @Tag("AC-20")
+    void logoutWithTheReplacedTokenAfterTheGraceIsRefusedAndRevolkesNothing() {
+        String n = freshPhone();
+        Response registration = registerUser("Ravi", "Kumar", n);
+        registration.then().statusCode(201);
+        String a = registration.path("accessToken");
+        String r1 = registration.path("refreshToken");
+
+        String r2 = refresh(r1).then().statusCode(200).extract().path("refreshToken");
+
+        sleepMillis(2000); // past the 1 s grace
+
+        logout(a, r1)
+                .then()
+                .statusCode(401)
+                .body("errorCode", equalTo("INVALID_REFRESH_TOKEN"));
+
+        refresh(r2).then().statusCode(200); // no reuse detection on /logout: nothing revoked
+    }
 }

@@ -126,6 +126,28 @@ class FEAT012LogoutFT extends FunctionalTestBase {
                 .body("errorCode", equalTo("VALIDATION_FAILED"));
     }
 
+    // ------------------------------------------------------------------ AC-20 (within the 60 s grace)
+
+    @Test
+    @Tag("AC-20")
+    void logoutWithTheReplacedTokenInsideTheGraceIsRefusedAndRevolkesNothing() {
+        String n = freshPhone();
+        Response registration = registerUser("Ravi", "Kumar", n);
+        registration.then().statusCode(201);
+        String a = registration.path("accessToken");
+        String r1 = registration.path("refreshToken");
+        String r2 = refresh(r1).then().statusCode(200).extract().path("refreshToken");
+
+        logout(a, r1) // inside the 60 s grace: no reuse detection on /logout
+                .then()
+                .statusCode(401)
+                .contentType("application/problem+json")
+                .body("errorCode", equalTo("INVALID_REFRESH_TOKEN"))
+                .body("requestId", notNullValue());
+
+        refresh(r2).then().statusCode(200);
+    }
+
     // ------------------------------------------------------------------ AC-12
 
     @Test
