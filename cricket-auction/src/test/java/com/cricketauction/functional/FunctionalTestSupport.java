@@ -25,6 +25,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
@@ -47,6 +48,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(classes = CricketAuctionApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+// The provider is an inline test property (not a dynamic one) so a subclass can override it (FEAT-013: twilio-verify).
+@TestPropertySource(properties = "app.sms.provider=fake")
 public abstract class FunctionalTestSupport {
 
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
@@ -68,7 +71,6 @@ public abstract class FunctionalTestSupport {
     @DynamicPropertySource
     static void supportProperties(DynamicPropertyRegistry registry) {
         registry.add("app.security.jwt.secret", () -> JWT_SECRET);
-        registry.add("app.sms.provider", () -> "fake");
         registry.add("app.sms.fake.outbox-file", () -> OUTBOX.toString());
     }
 
