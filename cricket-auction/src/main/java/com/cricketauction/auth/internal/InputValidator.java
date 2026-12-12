@@ -92,6 +92,14 @@ final class InputValidator {
         return new ValidVerification(UUID.fromString(id), code);
     }
 
+    /** FEAT-012 BR-5/BR-6: the refresh token must be a non-blank string; anything else is a validation failure. */
+    static String refreshToken(RefreshRequest request) {
+        if (request.refreshToken() instanceof String t && !t.isBlank()) {
+            return t;
+        }
+        throw validationFailed(List.of(error("refreshToken", "must be a non-blank string")));
+    }
+
     private static boolean validName(String name) {
         return !name.isEmpty() && name.length() <= MAX_NAME && NAME.matcher(name).matches();
     }
