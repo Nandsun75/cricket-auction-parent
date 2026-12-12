@@ -30,8 +30,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ApiException.class)
-    ProblemDetail handleApi(ApiException e) {
-        return problem(e, e.status(), e.errorCode(), e.getMessage());
+    ResponseEntity<ProblemDetail> handleApi(ApiException e) {
+        ProblemDetail body = problem(e, e.status(), e.errorCode(), e.getMessage());
+        e.properties().forEach(body::setProperty);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(e.status());
+        if (e.retryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)

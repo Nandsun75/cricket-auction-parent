@@ -1,0 +1,155 @@
+package com.cricketauction.auth.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.cricketauction.TestcontainersConfiguration;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * Developer component test of FEAT-001: real migrations on PostgreSQL, the whole register flow over HTTP with the
+ * fake provider, and the logging rules (BR-13). The functional tests of the tester cover the full AC matrix.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
+class AuthRegistrationComponentTest {
+
+    private static final Path OUTBOX = createOutbox();
+    private static final Pattern STRING_FIELD = Pattern.compile("\"%s\":\"([^\"]*)\"");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.sms.fake.outbox-file", () -> OUTBOX.toString());
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @Test
+    void registerThenVerifyCreatesTheAccountAndALaterRegistrationIsALogin(CapturedOutput output) throws Exception {
+        String phone = "9811100001";
+
+        HttpResponse<String> register = post("/api/v1/auth/register", "req-reg-1",
+                "{\"firstName\":\"Ravi\",\"lastName\":\"Kumar\",\"phone\":\"" + phone + "\"}");
+        assertThat(register.statusCode()).isEqualTo(202);
+        String challengeId = field(register.body(), "challengeId");
+        assertThat(register.body()).contains("\"expiresIn\":300").contains("\"resendAfter\":30");
+        String code = lastOutboxCode(phone);
+        assertThat(register.body()).doesNotContain(code);
+
+        HttpResponse<String> verify = post("/api/v1/auth/register/verify", "req-ver-1",
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
+        assertThat(verify.statusCode()).isEqualTo(201);
+        assertThat(verify.body()).contains("\"tokenType\":\"Bearer\"").contains("\"expiresIn\":900")
+                .contains("\"firstName\":\"Ravi\"").contains("\"lastName\":\"Kumar\"");
+
+        assertThat(jdbc.sql("select count(*) from auth_user where phone_e164 = :p").param("p", "+91" + phone)
+                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select count(*) from auth_refresh_token").query(Long.class).single()).isPositive();
+        assertThat(jdbc.sql("select outcome from auth_otp_request where id = cast(:id as uuid)")
+                .param("id", challengeId).query(String.class).single()).isEqualTo("SENT");
+
+        // a second request inside the resend wait is refused
+        HttpResponse<String> again = post("/api/v1/auth/register", "req-reg-2",
+                "{\"firstName\":\"Asha\",\"lastName\":\"Rao\",\"phone\":\"" + phone + "\"}");
+        assertThat(again.statusCode()).isEqualTo(429); // resend wait still running
+        assertThat(again.headers().firstValue("Retry-After")).isPresent();
+
+        // logs: one final_log per request, events present, phone and code never in them
+        List<String> finalLogs = Arrays.stream(output.getOut().split("\\R"))
+                .filter(line -> line.contains("\"logType\":\"final_log\"")).toList();
+        assertThat(finalLogs).anyMatch(l -> l.contains("req-reg-1") && l.contains("otp.requested"));
+        assertThat(finalLogs).anyMatch(l -> l.contains("req-ver-1") && l.contains("user.registered"));
+        assertThat(finalLogs).allSatisfy(l -> assertThat(l).doesNotContain(phone).doesNotContain("\"" + code + "\""));
+    }
+
+    @Test
+    void wrongCodeCountsDownTheTriesAndAFailedTryIsStored() throws Exception {
+        String phone = "9811100002";
+        String challengeId = field(post("/api/v1/auth/register", "req-w-1",
+                "{\"firstName\":\"Ravi\",\"phone\":\"" + phone + "\"}").body(), "challengeId");
+        String code = lastOutboxCode(phone);
+        String wrong = "000000".equals(code) ? "111111" : "000000";
+
+        HttpResponse<String> first = post("/api/v1/auth/register/verify", "req-w-2",
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + wrong + "\"}");
+
+        assertThat(first.statusCode()).isEqualTo(401);
+        assertThat(first.body()).contains("\"errorCode\":\"INVALID_OTP\"").contains("\"attemptsLeft\":2");
+        assertThat(jdbc.sql("select attempts from auth_otp_request where id = cast(:id as uuid)")
+                .param("id", challengeId).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void invalidPhoneIsRejectedWithoutStoringAnything() throws Exception {
+        long before = jdbc.sql("select count(*) from auth_otp_request").query(Long.class).single();
+
+        HttpResponse<String> response = post("/api/v1/auth/register", "req-bad-1",
+                "{\"firstName\":\"Ravi\",\"phone\":\"+919811100003\"}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("\"errorCode\":\"INVALID_PHONE_NUMBER\"").contains("requestId");
+        assertThat(jdbc.sql("select count(*) from auth_otp_request").query(Long.class).single()).isEqualTo(before);
+    }
+
+    private HttpResponse<String> post(String path, String requestId, String json) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .header("X-Request-Id", requestId)
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String field(String json, String name) {
+        Matcher m = Pattern.compile(STRING_FIELD.pattern().formatted(name)).matcher(json);
+        assertThat(m.find()).as("field %s in %s", name, json).isTrue();
+        return m.group(1);
+    }
+
+    private static String lastOutboxCode(String phone) throws IOException {
+        List<String> lines = Files.readAllLines(OUTBOX, StandardCharsets.UTF_8).stream()
+                .filter(l -> l.contains("\"phone\":\"" + phone + "\"")).toList();
+        assertThat(lines).isNotEmpty();
+        return field(lines.getLast(), "code");
+    }
+
+    private static Path createOutbox() {
+        try {
+            Path file = Files.createTempFile("component-fake-otp-outbox-", ".jsonl");
+            file.toFile().deleteOnExit();
+            return file;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

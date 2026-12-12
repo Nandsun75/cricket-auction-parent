@@ -1,0 +1,200 @@
+package com.cricketauction.auth.internal;
+
+import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
+import com.cricketauction.auth.internal.InputValidator.ValidVerification;
+import com.cricketauction.auth.internal.OtpRequestRepository.CountedTry;
+import com.cricketauction.auth.internal.OtpRequestRepository.PhoneRow;
+import com.cricketauction.auth.internal.UserRepository.UserRow;
+import com.cricketauction.auth.internal.otp.OtpProvider;
+import com.cricketauction.auth.internal.otp.OtpProvider.CheckResult;
+import com.cricketauction.auth.internal.otp.OtpProviderException;
+import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.web.ApiException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Request and verify an OTP (ADR-0019, FEAT-001). The REGISTER flow is built here; the same code serves
+ * LOGIN later. Phone numbers and codes never reach a log line or a FinalLog event.
+ */
+@Service
+class OtpService {
+
+    static final String REGISTER = "REGISTER";
+    private static final Duration HOUR = Duration.ofHours(1);
+    private static final Duration DAY = Duration.ofDays(1);
+    private static final long PROVIDER_RETRY_AFTER_SECONDS = 120;
+    private static final String BUSY = "Our servers are busy right now. Please try again in 2 minutes.";
+
+    /** Result of a successful verify: {@code created} is true for a new account (201), false for a login (200). */
+    record Verified(boolean created, SessionResponse session) {
+    }
+
+    private final OtpRequestRepository requests;
+    private final UserRepository users;
+    private final TokenService tokens;
+    private final OtpProvider provider;
+    private final OtpProperties props;
+    private final TransactionTemplate tx;
+    private final Clock clock;
+
+    OtpService(OtpRequestRepository requests, UserRepository users, TokenService tokens, OtpProvider provider,
+               OtpProperties props, TransactionTemplate tx, Clock clock) {
+        this.requests = requests;
+        this.users = users;
+        this.tokens = tokens;
+        this.provider = provider;
+        this.props = props;
+        this.tx = tx;
+        this.clock = clock;
+    }
+
+    ChallengeResponse requestRegistration(ValidRegistration reg, String clientIp) {
+        Instant now = clock.instant();
+        UUID challengeId = UUID.randomUUID();
+        String phone = reg.phoneE164();
+
+        tx.executeWithoutResult(status -> {
+            requests.lockNumber(phone);
+            requests.deleteOlderThan(now.minus(DAY), 100);
+            checkIpLimit(clientIp, now);
+            List<PhoneRow> rows = requests.findPhoneRows(phone, now.minus(DAY));
+            int maxAttempts = checkNumberLimits(rows, now);
+            checkDailyCap(now);
+            requests.supersedeLiveChallenges(phone, now);
+            requests.insert(challengeId, REGISTER, phone, reg.firstName(), reg.lastName(), clientIp, "PENDING", now,
+                    now.plus(props.validity()), maxAttempts);
+        });
+
+        try {
+            String sid = FinalLog.timed("sms", "otp.start", () -> provider.start(phone));
+            requests.markSent(challengeId, sid);
+        } catch (OtpProviderException e) {
+            requests.markSendFailed(challengeId);
+            FinalLog.event("auth", "otp.send-failed");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_SEND_FAILED", BUSY)
+                    .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
+        }
+        FinalLog.event("auth", "otp.requested");
+        return new ChallengeResponse(challengeId.toString(), props.validity().toSeconds(),
+                props.resendWait().toSeconds());
+    }
+
+    Verified verifyRegistration(ValidVerification verification) {
+        Instant now = clock.instant();
+        CountedTry counted = requests.countTry(verification.challengeId(), REGISTER, now)
+                .orElseThrow(OtpService::expired);
+
+        CheckResult result;
+        try {
+            result = FinalLog.timed("sms", "otp.check", () -> provider.check(counted.phoneE164(), verification.code()));
+        } catch (OtpProviderException e) {
+            FinalLog.event("auth", "otp.check-failed");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_CHECK_FAILED", BUSY)
+                    .withRetryAfter(PROVIDER_RETRY_AFTER_SECONDS);
+        }
+        return switch (result) {
+            case WRONG -> {
+                FinalLog.event("auth", "otp.invalid");
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_OTP", "The code is not correct.")
+                        .withProperty("attemptsLeft", counted.maxAttempts() - counted.attempts());
+            }
+            case EXPIRED -> throw expired();
+            case LOCKED -> throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
+                    "Too many wrong codes. Please try again later.").withRetryAfter(600);
+            case APPROVED -> complete(verification.challengeId(), counted, now);
+        };
+    }
+
+    private Verified complete(UUID challengeId, CountedTry counted, Instant now) {
+        return tx.execute(status -> {
+            if (!requests.consume(challengeId, now)) {
+                throw expired();
+            }
+            var inserted = users.insertIfAbsent(counted.phoneE164(), counted.firstName(), counted.lastName(), now);
+            boolean created = inserted.isPresent();
+            UserRow user = inserted.orElseGet(() -> users.touchLogin(counted.phoneE164(), now)
+                    .orElseThrow(OtpService::expired));
+            TokenService.Tokens issued = tokens.openSession(user.id(), now);
+            FinalLog.event("auth", "otp.verified");
+            FinalLog.event("auth", created ? "user.registered" : "user.logged-in");
+            return new Verified(created, new SessionResponse(issued.accessToken(), "Bearer", issued.expiresIn(),
+                    issued.refreshToken(), user.firstName(), user.lastName()));
+        });
+    }
+
+    private void checkIpLimit(String clientIp, Instant now) {
+        List<Instant> times = requests.findIpRequestTimes(clientIp, now.minus(HOUR));
+        int limit = props.perIp().hourly();
+        if (times.size() >= limit) {
+            throw rateLimited(times.get(times.size() - limit).plus(HOUR), now);
+        }
+    }
+
+    /** Resend wait, hourly and daily limits and the wrong-try budget. Returns the tries the new code gets. */
+    private int checkNumberLimits(List<PhoneRow> allRows, Instant now) {
+        List<PhoneRow> rows = allRows.stream().filter(PhoneRow::startedCode).toList();
+        List<Instant> allowedAt = new ArrayList<>();
+
+        if (!rows.isEmpty()) {
+            Instant resendAt = rows.getLast().createdAt().plus(props.resendWait());
+            if (resendAt.isAfter(now)) {
+                allowedAt.add(resendAt);
+            }
+        }
+        addWindowLimit(allowedAt, rows, now, HOUR, props.perNumber().hourly());
+        addWindowLimit(allowedAt, rows, now, DAY, props.perNumber().daily());
+
+        int budget = props.perNumber().dailyWrongTries();
+        int wrongToday = rows.stream().mapToInt(PhoneRow::wrongTries).sum();
+        if (wrongToday >= budget) {
+            int remaining = wrongToday;
+            for (PhoneRow row : rows) {
+                remaining -= row.wrongTries();
+                if (remaining < budget) {
+                    allowedAt.add(row.createdAt().plus(DAY));
+                    break;
+                }
+            }
+        }
+        if (!allowedAt.isEmpty()) {
+            throw rateLimited(allowedAt.stream().max(Instant::compareTo).orElseThrow(), now);
+        }
+        return Math.min(props.maxAttempts(), budget - wrongToday);
+    }
+
+    private static void addWindowLimit(List<Instant> allowedAt, List<PhoneRow> rows, Instant now, Duration window,
+                                       int limit) {
+        List<PhoneRow> inWindow = rows.stream().filter(r -> r.createdAt().isAfter(now.minus(window))).toList();
+        if (inWindow.size() >= limit) {
+            allowedAt.add(inWindow.get(inWindow.size() - limit).createdAt().plus(window));
+        }
+    }
+
+    private void checkDailyCap(Instant now) {
+        if (requests.countSmsSince(now.minus(DAY)) >= props.dailySmsCap()) {
+            FinalLog.event("auth", "otp.daily-cap-reached");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_UNAVAILABLE",
+                    "We cannot send codes right now. Please try again later.");
+        }
+    }
+
+    private static ApiException rateLimited(Instant allowedAt, Instant now) {
+        long seconds = Math.max(1, (Duration.between(now, allowedAt).toMillis() + 999) / 1000);
+        FinalLog.event("auth", "otp.rate-limited");
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
+                "Too many requests. Please try again later.").withRetryAfter(seconds);
+    }
+
+    private static ApiException expired() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "OTP_EXPIRED",
+                "The code has expired. Please request a new one.");
+    }
+}
