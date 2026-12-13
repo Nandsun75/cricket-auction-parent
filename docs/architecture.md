@@ -3,13 +3,13 @@
 Stories, acceptance criteria and LLDs live in Notion (see `CLAUDE.md`). This page describes the system shape; decisions are in [`decisions/`](decisions/).
 
 ## Context
-An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds teams and players (one by one or via Excel), then runs the live auction: picks the next player (random or manual), raises bids on a team's behalf and confirms the sale. A **bid cap** stops a team from bidding so high that it can no longer complete its minimum squad.
+An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds teams, each with a **team owner** who is a registered user and must accept, and players (one by one, by a registered user's phone, or via Excel). The auctioneer then runs the live auction: puts up the next player (manual or random), the **team owners bid from their own phones** (three raise options), and the auctioneer closes each player with Sold or Unsold. A **max bid** stops a team from bidding so high that it can no longer complete its minimum squad. Everyone, including anonymous viewers with the link, follows the auction live over SSE (EPIC-001 rev6).
 
 ```mermaid
 flowchart LR
-    A[Auctioneer app] -->|HTTPS + JWT| I[Ingress<br/>trusted proxy, X-Forwarded-For]
-    V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs| I
-    I --> APP[cricket-auction pods<br/>stateless, HPA]
+    A[Auctioneer and team-owner apps] -->|HTTPS + JWT, bids| I[Ingress<br/>trusted proxy, X-Forwarded-For, SSE unbuffered]
+    V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs + SSE /live| I
+    I --> APP[cricket-auction<br/>one pod in v1: live lot in memory, ADR-0022]
     APP --> PG[(PostgreSQL)]
     APP --> S3[(MinIO / S3<br/>player photos)]
     APP -->|OTP via OtpSender port| SMS[SMS provider<br/>fake in local/test]
@@ -25,7 +25,10 @@ flowchart TB
     auth --> common
     auction --> common
     team --> auction
+    team --> auth
     player --> auction
+    player --> auth
+    player --> team
     player --> media
     bidding --> auction
     bidding --> team
@@ -38,11 +41,11 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 
 | Module | Owns |
 |---|---|
-| auth | users identified by phone number, OTP login and registration, OTP send limits, refresh-token sessions per device, JWT issuing |
+| auth | `UserDirectory` (find a user by phone, rev6), users identified by phone number, OTP login and registration, OTP send limits, refresh-token sessions per device, JWT issuing |
 | auction | auction settings and lifecycle (DRAFT → LIVE → COMPLETED) |
-| team | teams, budgets, squad counts |
-| player | players, bulk upload jobs, sale status |
-| bidding | current lot, bids, bid cap rule, sale (atomic with team budget/squad) |
+| team | teams, owner (registered user) and invitation status, purse (spent, squad size) |
+| player | players (optionally linked to a registered user), bulk upload jobs, status AVAILABLE / IN_BIDDING / SOLD / UNSOLD, sale columns |
+| bidding | the current lot in memory (ADR-0022), bids, the SSE live hub, the sale transaction (player + team purse + `bidding_lot` + `bidding_bid`), the player card |
 | media | `BlobStorage` interface, photo storage |
 | common | final_log, errors (RFC 7807), security config, executors |
 
@@ -76,6 +79,8 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 - **Round amounts (ADR-0021):** min bid, bid increment and player base price must be round numbers (one digit then zeros: 1,000, 2,000, 5,000), checked by one helper in `common` and by CHECK constraints. Team budget is 1,000..1,000,000,000 points. Bids themselves are not restricted.
 - **Min bid, base price and bid slabs (ADR-0021 amendment, EPIC-001 rev5):** min bid is the minimum base price; a player's base price is optional and, when set, lies between min bid and the team budget. Bidding opens at the base price, or at min bid without one. The raise is `bidIncrement`, overridden by up to 10 optional bid slabs per auction (`auction_bid_slab`, owned by the auction module, locked once LIVE). Live bidding gets every amount from the pure `BidRules` (`openingBid`, `currentRaise`, `nextBid`) in the auction module's public API; the auctioneer taps the bidding team, the app shows current price, current raise and leading team.
 - **One session per user (ADR-0016 amendment, 2026-12-13):** a login on a new phone revokes the user's other session; the old phone's refresh gets 401 `SESSION_REPLACED`, and its access token lapses within 15 minutes.
+- **Team owners and linked players (ADR-0023, EPIC-001 rev6):** every team has an owner who is a registered user (found through the auth module's `UserDirectory`); the owner accepts or rejects in DRAFT, and Start needs every owner to have accepted. Players whose phone matches a registered user are linked. The auction list shows the caller's auctions as auctioneer, team owner or player. No new JWT roles: per-auction rights are checked in services.
+- **Live bidding (ADR-0022, EPIC-001 rev6):** the current lot of a LIVE auction lives in memory under one lock per auction; a bid is `{ lotId, version, amount }` and never touches the database; the first bid for a version wins, others get 409 with the state. Lot open, Sold and Unsold are short transactions (Sold writes the player sale, team purse, lot and the batch of bids). Live events go to every device over SSE (`/auctions/{id}/live`). **v1 runs one application pod**; multi-instance (Redis or LISTEN/NOTIFY) is v2. A restart restarts bidding on the current player.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.

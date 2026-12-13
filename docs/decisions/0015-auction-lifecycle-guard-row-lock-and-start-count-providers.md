@@ -56,3 +56,9 @@ Options considered:
   - [ADR-0017](0017-public-read-only-auction-access-and-opaque-auction-id.md) makes all auction reads public and writes owner-only (no city rule).
   - The opaque auction id was accepted (E1-Q24, user, 2026-12-11), so `lockForChange` takes the auction's public id and returns `AuctionRef` with the internal id.
 - **2026-12-13 (EPIC-001 rev5, BA point D-8).** Adds that are capped (team add, max 100; single player add and each bulk-upload batch, max 1,000 players) call `AuctionGuard.lockForAdd(auctionId, actingUserId, scope)`, which takes `FOR UPDATE` on the auction row instead of `FOR SHARE`. Two concurrent adds would otherwise both count 99 under their shared locks and both insert. With the exclusive lock the second add waits, then counts again in a new statement (READ COMMITTED) and sees the first one. Edits and deletes keep `FOR SHARE`. The lock is held for one count and one insert, so serializing adds of one auction costs milliseconds. Rejected: an advisory lock per auction (a second lock order to reason about next to the row lock); a counter column on `auction_auction` (the auction module would track team and player counts it does not own).
+
+- **2026-12-13 (EPIC-001 rev6, Proposed).** New `ChangeScope`s, all `FOR SHARE`:
+  - `TEAM_OWNER_RESPONSE`: DRAFT only, **no** auctioneer check (the team module checks that the caller owns the team); used by accept/reject (ADR-0023).
+  - `LOTS`: auctioneer only, **LIVE only** (409 `AUCTION_NOT_LIVE` otherwise); used by put-up, Sold and Unsold (ADR-0022). Complete keeps `FOR UPDATE`, so a sale and a Complete are serialized.
+  - Make available (UNSOLD → AVAILABLE) uses `PLAYERS` and the player module accepts it only while LIVE.
+  - `TeamCountProvider` gains `ownerStatusCounts(auctionId)` (and a batch form for the list); Start adds the violation `TEAM_OWNERS_NOT_ACCEPTED { pending, rejected }`. `PlayerCountProvider.hasPlayerInBidding` now reads the real `IN_BIDDING` status.

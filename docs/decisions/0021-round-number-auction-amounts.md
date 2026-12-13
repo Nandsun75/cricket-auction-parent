@@ -63,3 +63,7 @@ The user clarified the meaning of minBid and replaced the suggestion table (acce
 6. Bids stay unrestricted by the round rule: a slab threshold does not snap the bid (e.g. 98,000 → 1,03,000 → 1,13,000 with a 1,00,000 → 10,000 slab).
 
 Rejected: a separate `PUT /auctions/{id}/bid-slabs` endpoint (a second version and lock path, and the cross-field checks against minBid and budget would be split over two requests); auto-raising or clearing player base prices when minBid changes (silent data changes).
+
+## Amendment 2026-12-13 (EPIC-001 rev6, Proposed; user decision)
+- **Owners bid from their own phones with three options** (replaces "no jump bids", E1-Q51 and point 5 above): with N = the next valid amount (the opening price before the first bid, else current + raise) and the raise from the slabs for the current price, the options are N, N + raise and N + 3 × raise, i.e. current + 1, 2 and 4 raises. A bid by the leading team is still ignored (200).
+- `BidRules` gets `bidOptions(currentPriceOrNull, openingPrice)` and `maxBid(remaining, squadSize)` = 0 when `squadSize ≥ maxPlayersPerTeam`, else `remaining − minBid × max(0, minPlayersPerTeam − squadSize − 1)`; it therefore also carries the min/max players per team. It stays the only place amounts are computed. Bids stay unrestricted by the round rule.
