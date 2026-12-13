@@ -71,6 +71,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - The auction list needs login: own auctions first, then auctions in the `city` query parameter, which the app takes from the OS location SDKs (case-insensitive, untrimmed, up to 100 characters; none means own auctions only). The city plays no role in access control.
   - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
 - **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
+- **Round amounts (ADR-0021):** min bid, bid increment and player base price must be round numbers (one digit then zeros: 1,000, 2,000, 5,000), checked by one helper in `common` and by CHECK constraints. Team budget is 1,000..1,000,000,000 points. Bids themselves are not restricted.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
