@@ -2,6 +2,7 @@
 
 - Status: Accepted (EPIC-001 design approved by the user on 2026-12-12, including the city change of the same day). The opaque id was decided by the user on 2026-12-11 (E1-Q24: "ok with this proposal").
 - Date: 2026-12-11
+- **Amendment 2026-12-13 (EPIC-001 rev5, user: "remove the city option completely. we dont fetch or use city anywhere. we only show user auctions as of now, sorted by live -> draft -> completed"):** the auction has no `city` column and no request carries a city. Decision 4 changes: `GET /api/v1/auctions?status=&page=&size=` (login) lists **only the caller's own auctions**, LIVE first, then DRAFT (by `scheduled_start_at`, then id), then COMPLETED (most recently completed first, then id). The `?city=` parameter, the "same city" group and the `lower(city)` index are gone. Decisions 1-3 (public read of one auction and its teams and players by the opaque id, owner-only writes) stay: other people still reach an auction only through its shared link. Text below that mentions the city is historical.
 - Deciders: user (product owner), lead/architect
 
 ## Context

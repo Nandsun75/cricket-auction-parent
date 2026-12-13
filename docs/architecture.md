@@ -55,6 +55,8 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - LIVE: only single-add, edit and remove of players that are not sold.
   - COMPLETED: nothing.
 
+  Completing is manual only: the owner calls `POST /api/v1/auctions/{id}/complete` (LIVE → COMPLETED, final; refused while a player is in bidding). There is no automatic completion (EPIC-001 rev4). At completion every player not sold becomes UNSOLD (rev5). A COMPLETED auction has public results views: MVP (sold players by sold price) and all players with sold price and team; sold price and team are written by the sale (bidding, FEAT-007) through the player module.
+
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
 - **Accounts and OTP login (ADR-0019, feature EPIC-002):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
   - Separate flows: `POST /auth/register` and `POST /auth/login` send a code, then `/register/verify` or `/login/verify` checks it. Login with an unregistered number gets 404 `PHONE_NOT_REGISTERED` before any SMS. Registering a known number sends a code anyway and logs the person in after verification.
@@ -68,10 +70,12 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - Reading an auction, its teams and players needs no login.
   - Only the owner sees player phone numbers.
   - Every write is owner-only (403 `NOT_AUCTION_OWNER`).
-  - The auction list needs login: own auctions first, then auctions in the `city` query parameter, which the app takes from the OS location SDKs (case-insensitive, untrimmed, up to 100 characters; none means own auctions only). The city plays no role in access control.
+  - The auction list needs login and shows only the caller's own auctions: LIVE, then DRAFT (earliest start first), then COMPLETED (most recently completed first). There is no city anywhere (EPIC-001 rev5, 2026-12-13); other people's auctions are reached only through a shared link.
   - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
 - **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Round amounts (ADR-0021):** min bid, bid increment and player base price must be round numbers (one digit then zeros: 1,000, 2,000, 5,000), checked by one helper in `common` and by CHECK constraints. Team budget is 1,000..1,000,000,000 points. Bids themselves are not restricted.
+- **Min bid, base price and bid slabs (ADR-0021 amendment, EPIC-001 rev5):** min bid is the minimum base price; a player's base price is optional and, when set, lies between min bid and the team budget. Bidding opens at the base price, or at min bid without one. The raise is `bidIncrement`, overridden by up to 10 optional bid slabs per auction (`auction_bid_slab`, owned by the auction module, locked once LIVE). Live bidding gets every amount from the pure `BidRules` (`openingBid`, `currentRaise`, `nextBid`) in the auction module's public API; the auctioneer taps the bidding team, the app shows current price, current raise and leading team.
+- **One session per user (ADR-0016 amendment, 2026-12-13):** a login on a new phone revokes the user's other session; the old phone's refresh gets 401 `SESSION_REPLACED`, and its access token lapses within 15 minutes.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
