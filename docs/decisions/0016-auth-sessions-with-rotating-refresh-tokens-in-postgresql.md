@@ -144,3 +144,20 @@ Other sessions of the same user are untouched. An access token already issued st
   - `forward-headers-strategy: native` and `internal-proxies` per profile
   - ingress forwarding headers in `k8s/`
   - masking of the auth bodies
+
+## Amendment 2026-12-13: one active session per user (EPIC-001 E1-Q62, user)
+The user (2026-12-13): "as of now, we keep session alive in one device only. if user logged in another device, the old one will be logged out. it keeps code simple and less complex. we dont allow parallel sessions."
+
+This replaces "one row per device session, other sessions untouched" with **at most one active session per user**:
+
+1. **Opening a session replaces the old one.** `/auth/register/verify` (also when a known number is logged in through it, ADR-0019) and `/auth/login/verify` run in one transaction:
+   - `SELECT id FROM auth_user WHERE id = :userId FOR UPDATE`, which serializes two logins of the same user on two phones, so exactly one session survives (the later commit);
+   - `UPDATE auth_refresh_token SET revoked_at = :now, revoked_reason = 'NEW_LOGIN' WHERE user_id = :userId AND revoked_at IS NULL`;
+   - the existing clean-up of expired and revoked rows, then the insert of the new row, as before.
+2. **The old phone's refresh token** stops working at once: its row is revoked, so refresh (including the 60 s grace path, which requires `revoked_at IS NULL`) returns 401. A new nullable column `revoked_reason text CHECK (revoked_reason IN ('LOGOUT','REUSE','NEW_LOGIN'))` lets the zero-row path answer 401 `SESSION_REPLACED` instead of `INVALID_REFRESH_TOKEN`, so the app can say "You were signed out because you signed in on another phone" (E1-Q66). Logout and reuse set their own reasons; their behaviour is unchanged.
+3. **The old phone's access token** stays valid until it expires, at most 15 minutes (plus the 60 s clock skew). This needs no code. During that window the old phone can still read and write, including auction actions.
+   - Rejected alternative: a session id claim (`sid`) in the access token, checked against `auth_refresh_token` on **every** authenticated request. It closes the window but adds one database read per request (or a cache, which is new infrastructure and has its own staleness), a custom JWT validator in the security chain, and a new 401 path on every endpoint. Not worth it for a 15-minute window; revisit if the user wants an immediate sign-out.
+4. **Concurrency inside one session** is unchanged: optimistic locking with `version`, 409 `CONCURRENT_UPDATE`.
+5. **Table:** `auth_refresh_token` keeps one row per session; at most one row per user has `revoked_at IS NULL`. Optional safety net: `CREATE UNIQUE INDEX auth_refresh_token_one_active ON auth_refresh_token (user_id) WHERE revoked_at IS NULL`.
+
+Delivery: a new small auth story (see the EPIC-001 page, E1-Q62). The developer adds an additive migration: the `revoked_reason` column, then revoke all but the newest active session per user (EPIC-002 is live, so users may already have several), then the partial unique index.
