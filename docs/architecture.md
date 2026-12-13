@@ -74,6 +74,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - Auctions are addressed by an opaque random 12-character id in every link and API path, so links can't be enumerated; the bigint stays internal.
 - **One LIVE auction per owner (ADR-0018):** a partial unique index plus a check at Start (409 `OWNER_HAS_LIVE_AUCTION`). Start and delete take `FOR UPDATE`.
 - **Round amounts (ADR-0021):** min bid, bid increment and player base price must be round numbers (one digit then zeros: 1,000, 2,000, 5,000), checked by one helper in `common` and by CHECK constraints. Team budget is 1,000..1,000,000,000 points. Bids themselves are not restricted.
+- **Min bid, base price and bid slabs (ADR-0021 amendment, EPIC-001 rev5):** min bid is the minimum base price; a player's base price is optional and, when set, lies between min bid and the team budget. Bidding opens at the base price, or at min bid without one. The raise is `bidIncrement`, overridden by up to 10 optional bid slabs per auction (`auction_bid_slab`, owned by the auction module, locked once LIVE). Live bidding gets every amount from the pure `BidRules` (`openingBid`, `nextBid`) in the auction module's public API.
 - **Design per feature:** `docs/design/<EPIC-ID>/` holds the HLD and sequence diagram sources (ADR-0013).
 - **Config:** `application.yml` + `-dev/-uat/-prod`; secrets only from env vars / K8s Secrets.
 - **Delivery:** multi-stage Docker image (non-root), Kustomize overlays, GitHub Actions CI.
