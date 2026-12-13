@@ -3,7 +3,7 @@
 Stories, acceptance criteria and LLDs live in Notion (see `CLAUDE.md`). This page describes the system shape; decisions are in [`decisions/`](decisions/).
 
 ## Context
-An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds teams, each with a **team owner** who is a registered user and must accept, and players (one by one, by a registered user's phone, or via Excel). The auctioneer then runs the live auction: puts up the next player (manual or random), the **team owners bid from their own phones** (three raise options), and the auctioneer closes each player with Sold or Unsold. A **max bid** stops a team from bidding so high that it can no longer complete its minimum squad. Everyone, including anonymous viewers with the link, follows the auction live over SSE (EPIC-001 rev6).
+An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds teams, each with a **team owner** who is a registered user and must accept, and players (one by one, by a registered user's phone, or via Excel). The auctioneer then runs the live auction: puts up the next player (random in v1), the **team owners bid from their own phones** (three raise options), and the auctioneer closes each player with Sold or Unsold. A **max bid** stops a team from bidding so high that it can no longer complete its minimum squad. Everyone, including anonymous viewers with the link, follows the auction live over SSE (EPIC-001 rev6).
 
 ```mermaid
 flowchart LR

@@ -25,7 +25,7 @@
     <p class="eyebrow">EPIC-001 · LLD · Sequence (rev6)</p>
     <h1>Sold: one transaction, then the next player</h1>
     <div class="scroll">
-    <svg viewBox="0 0 1136 870" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-sold-title seq-sold-desc">
+    <svg viewBox="0 0 1136 886" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-sold-title seq-sold-desc">
       <title id="seq-sold-title">Sold: one transaction, then the next player</title>
       <desc id="seq-sold-desc">The auctioneer confirms the sale with the lot id and version they saw; the bidding module marks the in-memory lot as closing, writes the sale in one database transaction through the player and team modules&#x27; public APIs together with the batch of bids, and only after commit clears the lot and pushes the sold event; on a database error the lot reopens unchanged and the auctioneer taps Sold again.</desc>
 <defs>
@@ -36,8 +36,8 @@
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
 </defs>
 
-<rect x="0" y="0" width="1136" height="870" fill="#f5f5f5"/>
-<rect x="0" y="0" width="1136" height="870" fill="url(#dots)" opacity="0.55"/>
+<rect x="0" y="0" width="1136" height="886" fill="#f5f5f5"/>
+<rect x="0" y="0" width="1136" height="886" fill="url(#dots)" opacity="0.55"/>
 <line x1="112" y1="128" x2="112" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
 <line x1="336" y1="128" x2="336" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
 <line x1="560" y1="128" x2="560" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
@@ -125,23 +125,24 @@
 <text x="40" y="738" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Failure: the lot returns to OPEN with the same version and bids; 503 SALE_NOT_SAVED; the auctioneer taps Sold again. Bids during CLOSING get 409 LOT_CLOSING. Put up the next player</text>
 <text x="40" y="754" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">only after 200.</text>
 <text x="40" y="770" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Unsold uses the same pattern without bids: only when the lot has no bid (else 409 LOT_HAS_BIDS); IN_BIDDING → UNSOLD; nothing else is saved. Event &#x27;unsold&#x27;.</text>
-<text x="40" y="786" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Complete stays refused while a player is IN_BIDDING (409 BIDDING_IN_PROGRESS). The &#x27;sold&#x27; event carries the sale and the buyer&#x27;s new remaining budget, squad size and max bid.</text>
-<line x1="40" y1="806" x2="1096" y2="806" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-<text x="40" y="822" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
-<rect x="40" y="838" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-<text x="60" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
-<rect x="173" y="834" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
-<text x="189" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
-<path d="M 267,843 H 295" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<text x="301" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
-<path d="M 389,843 H 417" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-<text x="423" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
-<path d="M 471,843 H 499" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-<text x="505" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
-<path d="M 603,843 H 631" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
-<text x="637" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event / push</text>
-<path d="M 725,843 H 753" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-<text x="759" y="846" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
+<text x="40" y="786" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Complete stays refused while a player is IN_BIDDING (409 BIDDING_IN_PROGRESS). The &#x27;sold&#x27; event carries the sale and the buyer&#x27;s new remaining budget and squad size; max bids are</text>
+<text x="40" y="802" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">recomputed when the next player is put up.</text>
+<line x1="40" y1="822" x2="1096" y2="822" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="838" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="854" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="60" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
+<rect x="173" y="850" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<text x="189" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
+<path d="M 267,859 H 295" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="301" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
+<path d="M 389,859 H 417" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="423" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<path d="M 471,859 H 499" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="505" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
+<path d="M 603,859 H 631" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+<text x="637" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Event / push</text>
+<path d="M 725,859 H 753" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="759" y="862" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
     </svg>
     </div>
   </div>
