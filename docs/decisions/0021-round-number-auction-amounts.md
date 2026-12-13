@@ -1,6 +1,6 @@
 # ADR-0021: Auction amounts are round numbers (min bid, bid increment, base price)
 
-- Status: Proposed (EPIC-001 rev3, awaiting the user's approval of the revised design)
+- Status: Accepted (EPIC-001 rev3 approved by the user on 2026-12-13, including the detail answers Q2..Q9 as applied and the suggested minBid table as is)
 - Date: 2026-12-13
 - Deciders: user (product owner), architect
 
