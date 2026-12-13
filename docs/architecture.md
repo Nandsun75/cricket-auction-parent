@@ -55,6 +55,8 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
   - LIVE: only single-add, edit and remove of players that are not sold.
   - COMPLETED: nothing.
 
+  Completing is manual only: the owner calls `POST /api/v1/auctions/{id}/complete` (LIVE → COMPLETED, final; refused while a player is in bidding). There is no automatic completion (EPIC-001 rev4).
+
   Start needs at least 2 teams and enough unsold players: (teams − 1) × max + min, counted at Start. The delay before the start is derived from `scheduled_start_at` and an injected `Clock`; it is not stored.
 - **Accounts and OTP login (ADR-0019, feature EPIC-002):** an account is identified by its mobile number (E.164); there is no username or password. Registration takes `firstName` (required), `lastName` (optional) and the number.
   - Separate flows: `POST /auth/register` and `POST /auth/login` send a code, then `/register/verify` or `/login/verify` checks it. Login with an unregistered number gets 404 `PHONE_NOT_REGISTERED` before any SMS. Registering a known number sends a code anyway and logs the person in after verification.
