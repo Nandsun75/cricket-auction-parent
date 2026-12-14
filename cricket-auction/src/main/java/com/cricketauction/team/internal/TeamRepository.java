@@ -1,0 +1,239 @@
+package com.cricketauction.team.internal;
+
+import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
+import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.team.OwnerStatus;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** SQL for {@code team_team} (Spring JDBC, no JPA). */
+@Repository
+class TeamRepository {
+
+    private static final String SELECT_COLUMNS =
+            "id, auction_id, name, owner_user_id, owner_status, owner_responded_at, version, created_at, updated_at";
+
+    private final JdbcClient jdbc;
+
+    TeamRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    int countByAuctionId(long auctionId) {
+        return FinalLog.timed("db", "team.countByAuction", () -> jdbc
+                .sql("SELECT count(*) FROM team_team WHERE auction_id = :auctionId")
+                .param("auctionId", auctionId)
+                .query(Integer.class)
+                .single());
+    }
+
+    long insert(long auctionId, String name, long ownerUserId, Instant now) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        FinalLog.timed("db", "team.insert", () -> jdbc
+                .sql("INSERT INTO team_team("
+                        + "auction_id, name, owner_user_id, owner_status, version, created_at, updated_at) "
+                        + "VALUES (:auctionId, :name, :ownerUserId, 'PENDING', 0, :now, :now)")
+                .param("auctionId", auctionId)
+                .param("name", name)
+                .param("ownerUserId", ownerUserId)
+                .param("now", Timestamp.from(now))
+                .update(keys, "id"));
+        return keys.getKeyAs(Long.class);
+    }
+
+    Optional<TeamRow> findByIdAndAuctionId(long id, long auctionId) {
+        return FinalLog.timed("db", "team.findById", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM team_team WHERE id = :id AND auction_id = :auctionId")
+                .param("id", id)
+                .param("auctionId", auctionId)
+                .query(TeamRepository::mapRow)
+                .optional());
+    }
+
+    List<TeamRow> findByAuctionIdOrderByIdAsc(long auctionId) {
+        return FinalLog.timed("db", "team.listByAuction", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM team_team WHERE auction_id = :auctionId ORDER BY id ASC")
+                .param("auctionId", auctionId)
+                .query(TeamRepository::mapRow)
+                .list());
+    }
+
+    Optional<TeamRow> findByAuctionIdAndOwnerUserId(long auctionId, long ownerUserId) {
+        return FinalLog.timed("db", "team.findByOwner", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS
+                        + " FROM team_team WHERE auction_id = :auctionId AND owner_user_id = :ownerUserId")
+                .param("auctionId", auctionId)
+                .param("ownerUserId", ownerUserId)
+                .query(TeamRepository::mapRow)
+                .optional());
+    }
+
+    List<TeamRow> findByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> uniqueIds = ids.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+        return FinalLog.timed("db", "team.findByIds", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM team_team WHERE id IN (:ids)")
+                .param("ids", uniqueIds)
+                .query(TeamRepository::mapRow)
+                .list());
+    }
+
+    boolean existsByAuctionIdAndOwnerUserId(long auctionId, long ownerUserId) {
+        return FinalLog.timed("db", "team.existsByOwner", () -> jdbc
+                .sql("SELECT EXISTS("
+                        + "SELECT 1 FROM team_team WHERE auction_id = :auctionId AND owner_user_id = :ownerUserId)")
+                .param("auctionId", auctionId)
+                .param("ownerUserId", ownerUserId)
+                .query(Boolean.class)
+                .single());
+    }
+
+    boolean existsByAuctionIdAndOwnerUserIdExcludingTeam(long auctionId, long ownerUserId, long excludeTeamId) {
+        return FinalLog.timed("db", "team.existsByOwner", () -> jdbc
+                .sql("SELECT EXISTS(SELECT 1 FROM team_team "
+                        + "WHERE auction_id = :auctionId AND owner_user_id = :ownerUserId AND id <> :excludeTeamId)")
+                .param("auctionId", auctionId)
+                .param("ownerUserId", ownerUserId)
+                .param("excludeTeamId", excludeTeamId)
+                .query(Boolean.class)
+                .single());
+    }
+
+    boolean existsByAuctionIdAndNameIgnoreCase(long auctionId, String name) {
+        return FinalLog.timed("db", "team.existsByName", () -> jdbc
+                .sql("SELECT EXISTS("
+                        + "SELECT 1 FROM team_team WHERE auction_id = :auctionId AND lower(name) = lower(:name))")
+                .param("auctionId", auctionId)
+                .param("name", name)
+                .query(Boolean.class)
+                .single());
+    }
+
+    boolean existsByAuctionIdAndNameIgnoreCaseExcludingTeam(long auctionId, String name, long excludeTeamId) {
+        return FinalLog.timed("db", "team.existsByName", () -> jdbc
+                .sql("SELECT EXISTS(SELECT 1 FROM team_team "
+                        + "WHERE auction_id = :auctionId AND lower(name) = lower(:name) AND id <> :excludeTeamId)")
+                .param("auctionId", auctionId)
+                .param("name", name)
+                .param("excludeTeamId", excludeTeamId)
+                .query(Boolean.class)
+                .single());
+    }
+
+    int update(long id, long auctionId, long expectedVersion, String name, long ownerUserId,
+               OwnerStatus ownerStatus, Instant ownerRespondedAt, Instant now) {
+        return FinalLog.timed("db", "team.update", () -> jdbc
+                .sql("UPDATE team_team "
+                        + "SET name = :name, owner_user_id = :ownerUserId, owner_status = :ownerStatus, "
+                        + "owner_responded_at = :ownerRespondedAt, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND version = :version")
+                .param("name", name)
+                .param("ownerUserId", ownerUserId)
+                .param("ownerStatus", ownerStatus.name())
+                .param("ownerRespondedAt", ownerRespondedAt == null ? null : Timestamp.from(ownerRespondedAt))
+                .param("now", Timestamp.from(now))
+                .param("id", id)
+                .param("auctionId", auctionId)
+                .param("version", expectedVersion)
+                .update());
+    }
+
+    int deleteByIdAndAuctionId(long id, long auctionId) {
+        return FinalLog.timed("db", "team.delete", () -> jdbc
+                .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId")
+                .param("id", id)
+                .param("auctionId", auctionId)
+                .update());
+    }
+
+    int deleteByAuctionId(long auctionId) {
+        return FinalLog.timed("db", "team.deleteByAuction", () -> jdbc
+                .sql("DELETE FROM team_team WHERE auction_id = :auctionId")
+                .param("auctionId", auctionId)
+                .update());
+    }
+
+    OwnerStatusCounts ownerStatusCounts(long auctionId) {
+        return FinalLog.timed("db", "team.ownerStatusCounts", () -> jdbc
+                .sql("SELECT "
+                        + "count(*) FILTER (WHERE owner_status = 'ACCEPTED') AS accepted, "
+                        + "count(*) FILTER (WHERE owner_status = 'PENDING') AS pending, "
+                        + "count(*) FILTER (WHERE owner_status = 'REJECTED') AS rejected "
+                        + "FROM team_team WHERE auction_id = :auctionId")
+                .param("auctionId", auctionId)
+                .query((rs, n) -> new OwnerStatusCounts(
+                        rs.getInt("accepted"),
+                        rs.getInt("pending"),
+                        rs.getInt("rejected")))
+                .single());
+    }
+
+    Map<Long, OwnerStatusCounts> ownerStatusCountsByAuction(Collection<Long> auctionIds) {
+        if (auctionIds == null || auctionIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> uniqueIds = auctionIds.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+        if (uniqueIds.isEmpty()) {
+            return Map.of();
+        }
+        return FinalLog.timed("db", "team.ownerStatusCountsByAuction", () -> {
+            Map<Long, OwnerStatusCounts> result = new HashMap<>();
+            for (Long id : uniqueIds) {
+                result.put(id, OwnerStatusCounts.ZERO);
+            }
+            jdbc.sql("SELECT auction_id, "
+                    + "count(*) FILTER (WHERE owner_status = 'ACCEPTED') AS accepted, "
+                    + "count(*) FILTER (WHERE owner_status = 'PENDING') AS pending, "
+                    + "count(*) FILTER (WHERE owner_status = 'REJECTED') AS rejected "
+                    + "FROM team_team WHERE auction_id IN (:auctionIds) GROUP BY auction_id")
+                    .param("auctionIds", uniqueIds)
+                    .query((rs, n) -> {
+                        result.put(
+                                rs.getLong("auction_id"),
+                                new OwnerStatusCounts(
+                                        rs.getInt("accepted"),
+                                        rs.getInt("pending"),
+                                        rs.getInt("rejected")));
+                        return null;
+                    })
+                    .list();
+            return Map.copyOf(result);
+        });
+    }
+
+    private static TeamRow mapRow(ResultSet rs, int rowNum) throws SQLException {
+        return new TeamRow(
+                rs.getLong("id"),
+                rs.getLong("auction_id"),
+                rs.getString("name"),
+                rs.getLong("owner_user_id"),
+                OwnerStatus.valueOf(rs.getString("owner_status")),
+                nullableInstant(rs.getTimestamp("owner_responded_at")),
+                rs.getLong("version"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static Instant nullableInstant(Timestamp ts) {
+        return ts == null ? null : ts.toInstant();
+    }
+}

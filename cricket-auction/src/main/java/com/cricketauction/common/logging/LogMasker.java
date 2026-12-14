@@ -11,7 +11,7 @@ public final class LogMasker {
     static final String MASK = "****";
 
     private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
-            "(\"(?:password|passwd|secret|token|accessToken|refreshToken|authorization|apiKey|phone|phoneNumber|mobile|code)\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^,}\\]\\s]+)",
+            "(\"(?:password|passwd|secret|token|accessToken|refreshToken|authorization|apiKey|phone|phoneNumber|ownerPhone|mobile|code)\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^,}\\]\\s]+)",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern SENSITIVE_QUERY_PARAM = Pattern.compile(

@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
+import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.TeamDirectory;
+import com.cricketauction.team.TeamSummary;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
@@ -31,5 +34,17 @@ class ModularityTest {
         assertThat(auth.getDirectDependencies(modules).uniqueModules())
                 .extracting(m -> m.getIdentifier().toString())
                 .doesNotContain("team", "player", "auction", "bidding", "media");
+    }
+
+    @Test
+    void teamExposesTeamDirectoryAndOwnerStatusWithoutCycles() {
+        ApplicationModule team = modules.getModuleByName("team").orElseThrow();
+        assertThat(team.isExposed(TeamDirectory.class)).isTrue();
+        assertThat(team.isExposed(TeamSummary.class)).isTrue();
+        assertThat(team.isExposed(OwnerStatus.class)).isTrue();
+        assertThat(team.getDirectDependencies(modules).uniqueModules())
+                .extracting(m -> m.getIdentifier().toString())
+                .contains("auction", "auth")
+                .doesNotContain("player", "bidding", "media");
     }
 }
