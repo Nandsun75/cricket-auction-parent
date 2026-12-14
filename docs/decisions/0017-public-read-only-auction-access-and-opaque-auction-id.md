@@ -79,3 +79,9 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
   - FEAT-002 delivers the public-read matchers in `SecurityConfig` (in `common`) for all three read paths, so FEAT-003 and FEAT-004 don't touch it.
   - FEAT-003, FEAT-004 and FEAT-005 replace their "same city read-only / other city 404" ACs with "public read / non-owner write 403".
 - This ADR replaces the access paragraph of the EPIC-001 design approved on 2026-12-11. The `AuctionGuard` contract in ADR-0015 is unchanged, apart from the id type in point 5 (E1-Q24).
+
+## Amendment 2026-12-13 (EPIC-001 rev6, Proposed; ADR-0023)
+- **The list** shows the auctions where the caller is the auctioneer, a team owner (invitation PENDING or ACCEPTED; REJECTED is hidden) or a linked player, still LIVE → DRAFT → COMPLETED. Items carry `myRoles`, `myTeam` and, for the auctioneer's DRAFT auctions, `actionItems`.
+- **Public reads** add the live stream `GET /auctions/{id}/live` (SSE) and `GET /auctions/{id}/live/state` (ADR-0022), team purses (remaining budget, squad size, max bid) and the player card of a completed auction.
+- **Phone numbers:** a team owner's phone is returned masked (e.g. `98******10`) only to the auctioneer and to that owner; public viewers see the owner's name only. Player phones stay auctioneer-only.
+- **New non-auctioneer writes:** accept/reject by the team owner and bids by the team owner; everything else stays auctioneer-only.
