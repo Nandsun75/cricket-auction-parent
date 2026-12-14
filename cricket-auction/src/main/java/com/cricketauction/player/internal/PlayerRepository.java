@@ -100,19 +100,20 @@ class PlayerRepository {
                 .single());
     }
 
-    long insert(long auctionId, PlayerValidator.ValidPlayer player, Instant now) {
+    long insert(long auctionId, PlayerValidator.ValidPlayer player, Long userId, Instant now) {
         KeyHolder keys = new GeneratedKeyHolder();
         FinalLog.timed("db", "player.insert", () -> jdbc
                 .sql("INSERT INTO player_player(auction_id, first_name, last_name, role, phone, base_price, "
-                        + "status, version, created_at, updated_at) "
+                        + "user_id, status, version, created_at, updated_at) "
                         + "VALUES (:auctionId, :firstName, :lastName, :role, :phone, :basePrice, "
-                        + "'AVAILABLE', 0, :now, :now)")
+                        + ":userId, 'AVAILABLE', 0, :now, :now)")
                 .param("auctionId", auctionId)
                 .param("firstName", player.firstName())
                 .param("lastName", player.lastName(), Types.VARCHAR)
                 .param("role", player.role().name())
                 .param("phone", player.phone(), Types.VARCHAR)
                 .param("basePrice", player.basePrice(), Types.BIGINT)
+                .param("userId", userId, Types.BIGINT)
                 .param("now", Timestamp.from(now))
                 .update(keys, "id"));
         return keys.getKeyAs(Long.class);
@@ -153,21 +154,61 @@ class PlayerRepository {
     }
 
     int updateAvailable(long auctionId, long playerId, long expectedVersion,
-                        PlayerValidator.ValidPlayer player, Instant now) {
+                        PlayerValidator.ValidPlayer player, Long userId, Instant now) {
         return FinalLog.timed("db", "player.update", () -> jdbc
                 .sql("UPDATE player_player "
                         + "SET first_name = :firstName, last_name = :lastName, role = :role, "
-                        + "phone = :phone, base_price = :basePrice, version = version + 1, updated_at = :now "
+                        + "phone = :phone, base_price = :basePrice, user_id = :userId, "
+                        + "version = version + 1, updated_at = :now "
                         + "WHERE id = :id AND auction_id = :auctionId AND status = 'AVAILABLE' AND version = :version")
                 .param("firstName", player.firstName())
                 .param("lastName", player.lastName(), Types.VARCHAR)
                 .param("role", player.role().name())
                 .param("phone", player.phone(), Types.VARCHAR)
                 .param("basePrice", player.basePrice(), Types.BIGINT)
+                .param("userId", userId, Types.BIGINT)
                 .param("now", Timestamp.from(now))
                 .param("id", playerId)
                 .param("auctionId", auctionId)
                 .param("version", expectedVersion)
+                .update());
+    }
+
+    /** Auctions with a player row linked to the user, in every auction status (FEAT-021 BR-5). */
+    List<Long> findAuctionIdsByUserId(long userId) {
+        return FinalLog.timed("db", "player.findAuctionIdsByUser", () -> jdbc
+                .sql("SELECT DISTINCT auction_id FROM player_player WHERE user_id = :userId ORDER BY auction_id")
+                .param("userId", userId)
+                .query(Long.class)
+                .list());
+    }
+
+    /** Auction ids of unlinked player rows with this 10-digit phone (FEAT-021 BR-3). */
+    List<Long> findUnlinkedAuctionIdsByPhone(String phone) {
+        return FinalLog.timed("db", "player.findUnlinkedByPhone", () -> jdbc
+                .sql("SELECT DISTINCT auction_id FROM player_player WHERE phone = :phone AND user_id IS NULL")
+                .param("phone", phone)
+                .query(Long.class)
+                .list());
+    }
+
+    /**
+     * Links the unlinked rows with this phone in the given auctions to the user; rows already linked are left
+     * alone, so a second delivery changes nothing (FEAT-021 BR-3). The link is not visible in any response,
+     * so {@code version} and {@code updated_at} stay as they are and an auctioneer's edit in flight is not
+     * refused as stale.
+     */
+    int linkUnlinked(Collection<Long> auctionIds, String phone, long userId) {
+        if (auctionIds == null || auctionIds.isEmpty()) {
+            return 0;
+        }
+        List<Long> idList = List.copyOf(auctionIds);
+        return FinalLog.timed("db", "player.linkUnlinked", () -> jdbc
+                .sql("UPDATE player_player SET user_id = :userId "
+                        + "WHERE auction_id IN (:auctionIds) AND phone = :phone AND user_id IS NULL")
+                .param("userId", userId)
+                .param("auctionIds", idList)
+                .param("phone", phone)
                 .update());
     }
 
