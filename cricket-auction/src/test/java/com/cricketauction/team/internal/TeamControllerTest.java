@@ -1,0 +1,174 @@
+package com.cricketauction.team.internal;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.cricketauction.common.security.JwtProperties;
+import com.cricketauction.common.security.SecurityConfig;
+import com.cricketauction.common.web.GlobalExceptionHandler;
+import com.cricketauction.team.OwnerStatus;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+@WebMvcTest(TeamController.class)
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@EnableConfigurationProperties(JwtProperties.class)
+@ActiveProfiles("test")
+class TeamControllerTest {
+
+    private static final String PUBLIC_ID = "aB3dE5fG7hJ9";
+    private static final String BASE = "/api/v1/auctions/" + PUBLIC_ID + "/teams";
+    private static final String VALID_CREATE_JSON = """
+            {
+              "name": "Hyderabad Hawks",
+              "ownerPhone": "9876543210"
+            }
+            """;
+
+    @Autowired
+    MockMvc mvc;
+
+    @MockitoBean
+    TeamService teams;
+
+    @Test
+    void writeEndpointsRequireRoleAuctioneerBeforeMediaTypeOrBody() throws Exception {
+        RequestPostProcessor viewer = jwt().jwt(j -> j.subject("42"))
+                .authorities(new SimpleGrantedAuthority("ROLE_VIEWER"));
+
+        mvc.perform(post(BASE).contentType(TEXT_PLAIN).content("hi").with(viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        mvc.perform(put(BASE + "/7").contentType(TEXT_PLAIN).content("hi").with(viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        mvc.perform(delete(BASE + "/7").with(viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        verifyNoInteractions(teams);
+    }
+
+    @Test
+    void writeEndpointsRejectAnonymousWith401() throws Exception {
+        mvc.perform(post(BASE).contentType(APPLICATION_JSON).content(VALID_CREATE_JSON))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        mvc.perform(put(BASE + "/7").contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"Hawks\",\"ownerPhone\":\"9876543210\",\"version\":0}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        mvc.perform(delete(BASE + "/7"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        verifyNoInteractions(teams);
+    }
+
+    @Test
+    void createReturns201WithLocationAndExpectedBody() throws Exception {
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        when(teams.create(eq(PUBLIC_ID), eq(42L), any())).thenReturn(new TeamResponse(
+                7L, PUBLIC_ID, "Hyderabad Hawks",
+                new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.PENDING, "98******10"),
+                null, 0L, now, now));
+
+        mvc.perform(post(BASE)
+                        .contentType(APPLICATION_JSON)
+                        .content(VALID_CREATE_JSON)
+                        .with(auctioneer("42")))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", BASE + "/7"))
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.auctionId").value(PUBLIC_ID))
+                .andExpect(jsonPath("$.owner.name").value("Ravi Kumar"))
+                .andExpect(jsonPath("$.owner.status").value("PENDING"))
+                .andExpect(jsonPath("$.owner.phoneMasked").value("98******10"))
+                .andExpect(jsonPath("$.logoUrl").isEmpty())
+                .andExpect(jsonPath("$.version").value(0));
+    }
+
+    @Test
+    void unreadableAndNonObjectBodiesReturn400WithoutFieldErrorsAndBadMediaTypeReturns415() throws Exception {
+        for (String badBody : List.of("", "null", "[]", "\"str\"", "{bad")) {
+            mvc.perform(post(BASE)
+                            .contentType(APPLICATION_JSON)
+                            .content(badBody)
+                            .with(auctioneer("42")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors").doesNotExist());
+        }
+
+        mvc.perform(post(BASE)
+                        .contentType(TEXT_PLAIN)
+                        .content(VALID_CREATE_JSON)
+                        .with(auctioneer("42")))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"));
+    }
+
+    @Test
+    void publicGetsAllowAnonymousAndOmitPhoneMaskedKeyWhenNull() throws Exception {
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        TeamResponse publicTeam = new TeamResponse(
+                7L, PUBLIC_ID, "Hyderabad Hawks",
+                new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.PENDING, null),
+                null, 0L, now, now);
+        when(teams.list(eq(PUBLIC_ID), isNull())).thenReturn(List.of(publicTeam));
+        when(teams.get(eq(PUBLIC_ID), eq("abc"), isNull())).thenReturn(publicTeam);
+
+        mvc.perform(get(BASE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].owner.name").value("Ravi Kumar"))
+                .andExpect(jsonPath("$[0].owner.phoneMasked").doesNotExist());
+
+        mvc.perform(get(BASE + "/abc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.owner.phoneMasked").doesNotExist());
+
+        verify(teams).list(PUBLIC_ID, null);
+        verify(teams).get(PUBLIC_ID, "abc", null);
+    }
+
+    @Test
+    void deleteReturns204() throws Exception {
+        mvc.perform(delete(BASE + "/7").with(auctioneer("42")))
+                .andExpect(status().isNoContent());
+
+        verify(teams).delete(PUBLIC_ID, "7", 42L);
+    }
+
+    private static RequestPostProcessor auctioneer(String sub) {
+        return jwt().jwt(j -> j.subject(sub)).authorities(new SimpleGrantedAuthority("ROLE_AUCTIONEER"));
+    }
+}

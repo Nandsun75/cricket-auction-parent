@@ -1,0 +1,268 @@
+package com.cricketauction.team.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.cricketauction.auction.AuctionDirectory;
+import com.cricketauction.auction.AuctionGuard;
+import com.cricketauction.auction.AuctionRef;
+import com.cricketauction.auction.AuctionStatus;
+import com.cricketauction.auction.ChangeScope;
+import com.cricketauction.auth.UserDirectory;
+import com.cricketauction.auth.UserSummary;
+import com.cricketauction.common.web.ApiException;
+import com.cricketauction.team.OwnerStatus;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySource;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
+
+@ExtendWith(MockitoExtension.class)
+class TeamServiceTest {
+
+    private static final String PUBLIC_ID = "aB3dE5fG7hJ9";
+    private static final long AUCTION_ID = 10L;
+    private static final long AUCTIONEER_ID = 100L;
+    private static final long OWNER1_ID = 201L;
+    private static final long OWNER2_ID = 202L;
+    private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
+
+    @Mock
+    TeamRepository repository;
+    @Mock
+    AuctionGuard auctionGuard;
+    @Mock
+    AuctionDirectory auctionDirectory;
+    @Mock
+    UserDirectory userDirectory;
+
+    TeamService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new TeamService(
+                repository,
+                auctionGuard,
+                auctionDirectory,
+                userDirectory,
+                new TeamProperties(100),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void defaultTeamCapIs100() {
+        ConfigurationPropertySource empty = new MapConfigurationPropertySource(Map.of());
+        TeamProperties bound = new Binder(empty).bindOrCreate("app.auction", TeamProperties.class);
+        assertThat(bound.maxTeams()).isEqualTo(100);
+    }
+
+    @Test
+    void createUsesFirstAndLastNameOrFirstAloneWhenLastNameAbsent() {
+        when(auctionGuard.lockForAdd(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.countByAuctionId(AUCTION_ID)).thenReturn(0);
+        when(userDirectory.findByPhone("+919876543211"))
+                .thenReturn(Optional.of(new UserSummary(OWNER2_ID, "Suresh", null, "98******11")));
+        when(repository.existsByAuctionIdAndOwnerUserId(AUCTION_ID, OWNER2_ID)).thenReturn(false);
+        when(repository.existsByAuctionIdAndNameIgnoreCase(AUCTION_ID, "Chennai Super")).thenReturn(false);
+        when(repository.insert(AUCTION_ID, "Chennai Super", OWNER2_ID, NOW)).thenReturn(7L);
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
+                new TeamRow(7L, AUCTION_ID, "Chennai Super", OWNER2_ID, OwnerStatus.PENDING, null, 0L, NOW, NOW)));
+
+        TeamResponse created = service.create(
+                PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Chennai Super", "9876543211"));
+
+        assertThat(created.id()).isEqualTo(7L);
+        assertThat(created.owner().name()).isEqualTo("Suresh");
+        assertThat(created.owner().status()).isEqualTo(OwnerStatus.PENDING);
+        assertThat(created.owner().phoneMasked()).isEqualTo("98******11");
+        assertThat(created.logoUrl()).isNull();
+    }
+
+    @Test
+    void createChecksTeamCapBeforeOwnerLookup() {
+        TeamService capped = new TeamService(
+                repository, auctionGuard, auctionDirectory, userDirectory,
+                new TeamProperties(3), Clock.fixed(NOW, ZoneOffset.UTC));
+        when(auctionGuard.lockForAdd(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.countByAuctionId(AUCTION_ID)).thenReturn(3);
+
+        assertThatThrownBy(() -> capped.create(
+                PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Fourth", "9876543210")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.status().value()).isEqualTo(409);
+                    assertThat(api.errorCode()).isEqualTo("TEAM_LIMIT_REACHED");
+                    assertThat(api.properties()).containsEntry("currentTeams", 3).containsEntry("maxTeams", 3);
+                });
+        verifyNoInteractions(userDirectory);
+    }
+
+    @Test
+    void createChecksOwnerNotRegisteredThenAuctioneerThenAlreadyHasTeamThenNameTaken() {
+        when(auctionGuard.lockForAdd(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.countByAuctionId(AUCTION_ID)).thenReturn(1);
+
+        // 1. Unregistered owner -> 404 OWNER_NOT_REGISTERED (even if name would be taken)
+        when(userDirectory.findByPhone("+919999999999")).thenReturn(Optional.empty());
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Taken", "9999999999")),
+                404, "OWNER_NOT_REGISTERED");
+
+        // 2. Owner is auctioneer -> 409 AUCTIONEER_CANNOT_OWN_TEAM
+        when(userDirectory.findByPhone("+919876543200"))
+                .thenReturn(Optional.of(new UserSummary(AUCTIONEER_ID, "Boss", "Man", "98******00")));
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Taken", "9876543200")),
+                409, "AUCTIONEER_CANNOT_OWN_TEAM");
+
+        // 3. Owner already has a team -> 409 OWNER_ALREADY_HAS_TEAM
+        when(userDirectory.findByPhone("+919876543210"))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+        when(repository.existsByAuctionIdAndOwnerUserId(AUCTION_ID, OWNER1_ID)).thenReturn(true);
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Taken", "9876543210")),
+                409, "OWNER_ALREADY_HAS_TEAM");
+
+        // 4. Name taken -> 409 TEAM_NAME_TAKEN
+        when(repository.existsByAuctionIdAndOwnerUserId(AUCTION_ID, OWNER1_ID)).thenReturn(false);
+        when(repository.existsByAuctionIdAndNameIgnoreCase(AUCTION_ID, "Taken")).thenReturn(true);
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Taken", "9876543210")),
+                409, "TEAM_NAME_TAKEN");
+    }
+
+    @Test
+    void createMapsUniqueIndexViolationsByIndexName() {
+        when(auctionGuard.lockForAdd(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.countByAuctionId(AUCTION_ID)).thenReturn(0);
+        when(userDirectory.findByPhone("+919876543210"))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+        when(repository.existsByAuctionIdAndOwnerUserId(AUCTION_ID, OWNER1_ID)).thenReturn(false);
+        when(repository.existsByAuctionIdAndNameIgnoreCase(AUCTION_ID, "Hawks")).thenReturn(false);
+
+        when(repository.insert(anyLong(), anyString(), anyLong(), any()))
+                .thenThrow(new DuplicateKeyException(
+                        "duplicate key value violates unique constraint \"team_one_team_per_owner\""))
+                .thenThrow(new DuplicateKeyException(
+                        "duplicate key value violates unique constraint \"team_unique_name_per_auction\""));
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Hawks", "9876543210")),
+                409, "OWNER_ALREADY_HAS_TEAM");
+
+        assertApiError(
+                () -> service.create(PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Hawks", "9876543210")),
+                409, "TEAM_NAME_TAKEN");
+    }
+
+    @Test
+    void updateChecksStaleVersionBeforeOwnerLookup() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
+                new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, 2L, NOW, NOW)));
+
+        assertThatThrownBy(() -> service.update(
+                PUBLIC_ID, "7", AUCTIONEER_ID,
+                new TeamValidator.ValidUpdate(new TeamValidator.ValidTeam("Hawks", "9999999999"), 1L)))
+                .isInstanceOf(OptimisticLockingFailureException.class);
+        verifyNoInteractions(userDirectory);
+    }
+
+    @Test
+    void updateKeepsAcceptedStatusWhenOwnerUnchangedAndResetsToPendingWhenOwnerChanged() {
+        Instant respondedAt = NOW.minusSeconds(60);
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 0L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, 2L, NOW, NOW)));
+
+        when(userDirectory.findByPhone("+919876543210"))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+        when(repository.existsByAuctionIdAndNameIgnoreCaseExcludingTeam(AUCTION_ID, "Hyd Hawks", 7L)).thenReturn(false);
+        when(repository.update(7L, AUCTION_ID, 0L, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, NOW))
+                .thenReturn(1);
+
+        TeamResponse renamed = service.update(
+                PUBLIC_ID, "7", AUCTIONEER_ID,
+                new TeamValidator.ValidUpdate(new TeamValidator.ValidTeam("Hyd Hawks", "9876543210"), 0L));
+        assertThat(renamed.owner().status()).isEqualTo(OwnerStatus.ACCEPTED);
+
+        when(userDirectory.findByPhone("+919876543211"))
+                .thenReturn(Optional.of(new UserSummary(OWNER2_ID, "Suresh", null, "98******11")));
+        when(repository.existsByAuctionIdAndOwnerUserIdExcludingTeam(AUCTION_ID, OWNER2_ID, 7L)).thenReturn(false);
+        when(repository.update(7L, AUCTION_ID, 1L, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, NOW))
+                .thenReturn(1);
+
+        TeamResponse reassigned = service.update(
+                PUBLIC_ID, "7", AUCTIONEER_ID,
+                new TeamValidator.ValidUpdate(new TeamValidator.ValidTeam("Hyd Hawks", "9876543211"), 1L));
+        assertThat(reassigned.owner().status()).isEqualTo(OwnerStatus.PENDING);
+        assertThat(reassigned.owner().name()).isEqualTo("Suresh");
+    }
+
+    @Test
+    void listRevealsPhoneMaskedOnlyToAuctioneerAndThatTeamsOwner() {
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draftAuction());
+        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, 0L, NOW, NOW);
+        TeamRow t2 = new TeamRow(2L, AUCTION_ID, "Kings", OWNER2_ID, OwnerStatus.ACCEPTED, NOW, 0L, NOW, NOW);
+        when(repository.findByAuctionIdOrderByIdAsc(AUCTION_ID)).thenReturn(List.of(t1, t2));
+        when(userDirectory.findByIds(Set.of(OWNER1_ID, OWNER2_ID))).thenReturn(Map.of(
+                OWNER1_ID, new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10"),
+                OWNER2_ID, new UserSummary(OWNER2_ID, "Suresh", null, "98******11")));
+
+        List<TeamResponse> forAuctioneer = service.list(PUBLIC_ID, AUCTIONEER_ID);
+        assertThat(forAuctioneer).extracting(r -> r.owner().phoneMasked())
+                .containsExactly("98******10", "98******11");
+
+        List<TeamResponse> forOwner1 = service.list(PUBLIC_ID, OWNER1_ID);
+        assertThat(forOwner1).extracting(r -> r.owner().phoneMasked())
+                .containsExactly("98******10", null);
+
+        List<TeamResponse> forAnonymous = service.list(PUBLIC_ID, null);
+        assertThat(forAnonymous).extracting(r -> r.owner().phoneMasked())
+                .containsExactly(null, null);
+    }
+
+    @Test
+    void deleteThrowsNotFoundWhenNoRowDeleted() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.deleteByIdAndAuctionId(99L, AUCTION_ID)).thenReturn(0);
+
+        assertApiError(() -> service.delete(PUBLIC_ID, "99", AUCTIONEER_ID), 404, "TEAM_NOT_FOUND");
+    }
+
+    private static AuctionRef draftAuction() {
+        return new AuctionRef(AUCTION_ID, PUBLIC_ID, AUCTIONEER_ID, AuctionStatus.DRAFT, 1_000L, 100_000L, 15);
+    }
+
+    private static void assertApiError(Runnable call, int expectedStatus, String expectedCode) {
+        assertThatThrownBy(call::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.status().value()).isEqualTo(expectedStatus);
+                    assertThat(api.errorCode()).isEqualTo(expectedCode);
+                });
+    }
+}

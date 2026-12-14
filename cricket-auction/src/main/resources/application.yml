@@ -97,6 +97,7 @@ app:
     access-key: ${BLOB_ACCESS_KEY:}
     secret-key: ${BLOB_SECRET_KEY:}
   auction:
+    max-teams: ${APP_AUCTION_MAX_TEAMS:100}
     max-players: ${APP_AUCTION_MAX_PLAYERS:1000}
 
 management:

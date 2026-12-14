@@ -57,4 +57,17 @@ class LogMaskerTest {
                 .contains("phone **** done")
                 .doesNotContain("9876543210");
     }
+
+    @Test
+    void masksOwnerPhoneFieldIncludingShortAndNumericValues() {
+        String shortVal = LogMasker.mask("{\"name\":\"Hawks\",\"ownerPhone\":\"987654321\"}");
+        assertThat(shortVal)
+                .contains("\"ownerPhone\":\"****\"")
+                .doesNotContain("987654321");
+
+        String numericVal = LogMasker.mask("{\"name\":\"Hawks\",\"ownerPhone\":9876543210}");
+        assertThat(numericVal)
+                .contains("\"ownerPhone\":\"****\"")
+                .doesNotContain("9876543210");
+    }
 }
