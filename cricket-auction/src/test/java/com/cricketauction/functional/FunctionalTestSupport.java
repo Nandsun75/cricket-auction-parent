@@ -197,6 +197,18 @@ public abstract class FunctionalTestSupport {
                 .post(LOGOUT);
     }
 
+    // ---------------------------------------------------------------- FEAT-022 user lookup helpers
+
+    protected static final String USER_LOOKUP = "/api/v1/users/lookup";
+
+    protected static Response lookupUser(String accessToken, String phone) {
+        return given().auth().oauth2(accessToken).queryParam("phone", phone).get(USER_LOOKUP);
+    }
+
+    protected static Response lookupUserWithoutPhone(String accessToken) {
+        return given().auth().oauth2(accessToken).get(USER_LOOKUP);
+    }
+
     /** Opens a second session for an already-registered number: re-register + verify (expects 200). */
     protected static Response secondSession(String phone) {
         String challenge = postRegister(registerBody("Ravi", "Kumar", phone))
