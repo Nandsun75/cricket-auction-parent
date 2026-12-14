@@ -1,0 +1,274 @@
+package com.cricketauction.auction.internal;
+
+import com.cricketauction.auction.AuctionStatus;
+import com.cricketauction.auction.BidSlab;
+import com.cricketauction.common.logging.FinalLog;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** SQL for {@code auction_auction} and {@code auction_bid_slab} (Spring JDBC, no JPA). */
+@Repository
+class AuctionRepository {
+
+    private static final String SELECT_COLUMNS =
+            "id, owner_user_id, name, public_id, scheduled_start_at, started_at, completed_at, status, "
+            + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
+            + "version, created_at, updated_at";
+
+    private final JdbcClient jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
+
+    AuctionRepository(JdbcClient jdbc, NamedParameterJdbcTemplate namedJdbc) {
+        this.jdbc = jdbc;
+        this.namedJdbc = namedJdbc;
+    }
+
+    long insert(long ownerUserId, String publicId, AuctionValidator.ValidAuction auction, Instant now) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        FinalLog.timed("db", "auction.insert", () -> jdbc
+                .sql("INSERT INTO auction_auction(owner_user_id, name, public_id, scheduled_start_at, status, "
+                        + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
+                        + "version, created_at, updated_at) "
+                        + "VALUES (:ownerUserId, :name, :publicId, :scheduledStartAt, 'DRAFT', "
+                        + ":budgetPerTeam, :minPlayers, :maxPlayers, :minBid, :bidIncrement, 0, :now, :now)")
+                .param("ownerUserId", ownerUserId)
+                .param("name", auction.name())
+                .param("publicId", publicId)
+                .param("scheduledStartAt", Timestamp.from(auction.scheduledStartAt()))
+                .param("budgetPerTeam", auction.budgetPerTeam())
+                .param("minPlayers", auction.minPlayersPerTeam())
+                .param("maxPlayers", auction.maxPlayersPerTeam())
+                .param("minBid", auction.minBid())
+                .param("bidIncrement", auction.bidIncrement())
+                .param("now", Timestamp.from(now))
+                .update(keys, "id"));
+        return keys.getKeyAs(Long.class);
+    }
+
+    Optional<AuctionRow> findByPublicId(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.findByPublicId", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE public_id = :publicId")
+                .param("publicId", publicId)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    Optional<AuctionRow> findByPublicIdForShare(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.lockForChange", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE public_id = :publicId FOR SHARE")
+                .param("publicId", publicId)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    Optional<AuctionRow> findByPublicIdForUpdate(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.lockForUpdate", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE public_id = :publicId FOR UPDATE")
+                .param("publicId", publicId)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    Optional<AuctionRow> findById(long id) {
+        return FinalLog.timed("db", "auction.findById", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE id = :id")
+                .param("id", id)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    Map<Long, AuctionStatus> findStatusesByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> idList = List.copyOf(ids);
+        return FinalLog.timed("db", "auction.findStatusesByIds", () -> {
+            Map<Long, AuctionStatus> result = new HashMap<>();
+            jdbc.sql("SELECT id, status FROM auction_auction WHERE id IN (:ids)")
+                    .param("ids", idList)
+                    .query((rs, n) -> {
+                        result.put(rs.getLong("id"), AuctionStatus.valueOf(rs.getString("status")));
+                        return null;
+                    }).list();
+            return Map.copyOf(result);
+        });
+    }
+
+    int updateDraft(long id, long expectedVersion, AuctionValidator.ValidAuction auction, Instant now) {
+        return FinalLog.timed("db", "auction.updateDraft", () -> jdbc
+                .sql("UPDATE auction_auction "
+                        + "SET name = :name, scheduled_start_at = :scheduledStartAt, "
+                        + "budget_per_team = :budgetPerTeam, min_players_per_team = :minPlayers, "
+                        + "max_players_per_team = :maxPlayers, min_bid = :minBid, bid_increment = :bidIncrement, "
+                        + "version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND version = :version AND status = 'DRAFT'")
+                .param("name", auction.name())
+                .param("scheduledStartAt", Timestamp.from(auction.scheduledStartAt()))
+                .param("budgetPerTeam", auction.budgetPerTeam())
+                .param("minPlayers", auction.minPlayersPerTeam())
+                .param("maxPlayers", auction.maxPlayersPerTeam())
+                .param("minBid", auction.minBid())
+                .param("bidIncrement", auction.bidIncrement())
+                .param("now", Timestamp.from(now))
+                .param("id", id)
+                .param("version", expectedVersion)
+                .update());
+    }
+
+    void deleteById(long id) {
+        FinalLog.timed("db", "auction.delete", () -> jdbc
+                .sql("DELETE FROM auction_auction WHERE id = :id")
+                .param("id", id)
+                .update());
+    }
+
+    List<BidSlab> findSlabs(long auctionId) {
+        return FinalLog.timed("db", "auction.findSlabs", () -> jdbc
+                .sql("SELECT from_amount, increment FROM auction_bid_slab "
+                        + "WHERE auction_id = :auctionId ORDER BY from_amount ASC")
+                .param("auctionId", auctionId)
+                .query((rs, n) -> new BidSlab(rs.getLong("from_amount"), rs.getLong("increment")))
+                .list());
+    }
+
+    void replaceSlabs(long auctionId, List<BidSlab> slabs) {
+        FinalLog.timed("db", "auction.deleteSlabs", () -> jdbc
+                .sql("DELETE FROM auction_bid_slab WHERE auction_id = :auctionId")
+                .param("auctionId", auctionId)
+                .update());
+        insertSlabs(auctionId, slabs);
+    }
+
+    void insertSlabs(long auctionId, List<BidSlab> slabs) {
+        if (slabs == null || slabs.isEmpty()) {
+            return;
+        }
+        SqlParameterSource[] batch = slabs.stream()
+                .map(s -> new MapSqlParameterSource()
+                        .addValue("auctionId", auctionId)
+                        .addValue("fromAmount", s.fromAmount())
+                        .addValue("increment", s.increment()))
+                .toArray(SqlParameterSource[]::new);
+        FinalLog.timed("db", "auction.insertSlabs", () -> namedJdbc.batchUpdate(
+                "INSERT INTO auction_bid_slab(auction_id, from_amount, increment) "
+                        + "VALUES (:auctionId, :fromAmount, :increment)",
+                batch));
+    }
+
+    List<AuctionRow> findPage(long ownerUserId, boolean includeOwned, Collection<Long> participantIds,
+                              Set<AuctionStatus> statuses, int limit, long offset) {
+        WhereSpec where = buildWhere(ownerUserId, includeOwned, participantIds, statuses);
+        if (where == null) {
+            return List.of();
+        }
+        String sql = "SELECT " + SELECT_COLUMNS + " FROM auction_auction " + where.clause()
+                + " ORDER BY CASE status WHEN 'LIVE' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, "
+                + "CASE WHEN status = 'LIVE' THEN started_at END ASC, "
+                + "CASE WHEN status = 'DRAFT' THEN scheduled_start_at END ASC, "
+                + "CASE WHEN status = 'COMPLETED' THEN completed_at END DESC, "
+                + "id ASC "
+                + "LIMIT :limit OFFSET :offset";
+        return FinalLog.timed("db", "auction.listPage", () -> {
+            JdbcClient.StatementSpec spec = jdbc.sql(sql);
+            for (Map.Entry<String, Object> entry : where.params().entrySet()) {
+                spec = spec.param(entry.getKey(), entry.getValue());
+            }
+            return spec.param("limit", limit).param("offset", offset)
+                    .query(AuctionRepository::mapRow)
+                    .list();
+        });
+    }
+
+    long countMatching(long ownerUserId, boolean includeOwned, Collection<Long> participantIds,
+                       Set<AuctionStatus> statuses) {
+        WhereSpec where = buildWhere(ownerUserId, includeOwned, participantIds, statuses);
+        if (where == null) {
+            return 0L;
+        }
+        String sql = "SELECT count(*) FROM auction_auction " + where.clause();
+        return FinalLog.timed("db", "auction.listCount", () -> {
+            JdbcClient.StatementSpec spec = jdbc.sql(sql);
+            for (Map.Entry<String, Object> entry : where.params().entrySet()) {
+                spec = spec.param(entry.getKey(), entry.getValue());
+            }
+            return spec.query(Long.class).single();
+        });
+    }
+
+    private record WhereSpec(String clause, Map<String, Object> params) {
+    }
+
+    private static WhereSpec buildWhere(long ownerUserId, boolean includeOwned, Collection<Long> participantIds,
+                                        Set<AuctionStatus> statuses) {
+        boolean hasParticipants = participantIds != null && !participantIds.isEmpty();
+        if (!includeOwned && !hasParticipants) {
+            return null;
+        }
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder sb = new StringBuilder("WHERE ");
+        if (includeOwned && hasParticipants) {
+            sb.append("(owner_user_id = :ownerUserId OR id IN (:participantIds))");
+            params.put("ownerUserId", ownerUserId);
+            params.put("participantIds", List.copyOf(participantIds));
+        } else if (includeOwned) {
+            sb.append("owner_user_id = :ownerUserId");
+            params.put("ownerUserId", ownerUserId);
+        } else {
+            sb.append("id IN (:participantIds)");
+            params.put("participantIds", List.copyOf(participantIds));
+        }
+        if (statuses != null && !statuses.isEmpty()) {
+            sb.append(" AND status IN (:statuses)");
+            params.put("statuses", statuses.stream().map(Enum::name).toList());
+        }
+        return new WhereSpec(sb.toString(), params);
+    }
+
+    private static AuctionRow mapRow(ResultSet rs, int rowNum) throws SQLException {
+        return new AuctionRow(
+                rs.getLong("id"),
+                rs.getLong("owner_user_id"),
+                rs.getString("name"),
+                rs.getString("public_id"),
+                rs.getTimestamp("scheduled_start_at").toInstant(),
+                nullableInstant(rs.getTimestamp("started_at")),
+                nullableInstant(rs.getTimestamp("completed_at")),
+                AuctionStatus.valueOf(rs.getString("status")),
+                rs.getLong("budget_per_team"),
+                rs.getInt("min_players_per_team"),
+                rs.getInt("max_players_per_team"),
+                rs.getLong("min_bid"),
+                rs.getLong("bid_increment"),
+                rs.getLong("version"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static Instant nullableInstant(Timestamp ts) {
+        return ts == null ? null : ts.toInstant();
+    }
+}

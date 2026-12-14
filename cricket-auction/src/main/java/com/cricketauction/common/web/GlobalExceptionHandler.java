@@ -71,13 +71,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * An unreadable body on the public auth endpoints is a validation failure without field errors
-     * (FEAT-001 BR-20). Other endpoints keep Spring's BAD_REQUEST.
+     * An unreadable or non-object JSON body on any {@code /api/v1/} endpoint is a validation failure without
+     * field errors (EPIC-001 D-1, FEAT-001 BR-20, FEAT-002 BR-12).
      */
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException e,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (request instanceof ServletWebRequest web && web.getRequest().getRequestURI().startsWith("/api/v1/auth/")) {
+        if (request instanceof ServletWebRequest web && web.getRequest().getRequestURI().startsWith("/api/v1/")) {
             return ResponseEntity.badRequest()
                     .body(problem(e, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed."));
         }
