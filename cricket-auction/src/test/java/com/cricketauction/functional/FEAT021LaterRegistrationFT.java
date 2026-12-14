@@ -21,15 +21,23 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * FEAT-021 AC-2 (BR-3, E1-Q95): a player added with a number nobody has registered links nobody; when that number
  * registers, the new user's list includes the auction straight away, with the access token that
  * {@code /register/verify} returned. Only players that still carry the number at registration are linked.
  * LIVE and COMPLETED auctions are verified in FEAT-008 / FEAT-010 (notes left on those stories).
+ * Own Spring context with a short OTP resend wait (200 ms), so the same number can open a second session.
  */
 @Tag("FEAT-021")
 class FEAT021LaterRegistrationFT extends FunctionalTestBase {
+
+    @DynamicPropertySource
+    static void shortResend(DynamicPropertyRegistry registry) {
+        registry.add("app.security.otp.resend-wait", () -> "200ms");
+    }
 
     // ------------------------------------------------------------------ AC-2
 
@@ -200,6 +208,7 @@ class FEAT021LaterRegistrationFT extends FunctionalTestBase {
         TestUser registered = registerUserAccountWithPhone("Rahul", "Dravid", u);
         assertPlayerOnlyItem(itemFor(registered, a1));
 
+        sleepMillis(400);
         Response again = secondSession(u);
         again.then().statusCode(200);
         TestUser secondToken = new TestUser(u, again.path("accessToken"), "Rahul Dravid", null);
