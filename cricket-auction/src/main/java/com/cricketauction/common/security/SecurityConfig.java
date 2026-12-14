@@ -69,6 +69,24 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/verify",
                         "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/refresh").permitAll()
+                // Bulk upload job reads are owner-only; must precede the public player GET matcher (ADR-0017).
+                .requestMatchers(HttpMethod.GET, "/api/v1/auctions/*/players/bulk",
+                        "/api/v1/auctions/*/players/bulk/**").authenticated()
+                // Public read-only auction views (ADR-0017, ADR-0022). A bad token still yields 401.
+                .requestMatchers(HttpMethod.GET,
+                        "/api/v1/auctions/*",
+                        "/api/v1/auctions/*/teams",
+                        "/api/v1/auctions/*/teams/**",
+                        "/api/v1/auctions/*/players",
+                        "/api/v1/auctions/*/players/**",
+                        "/api/v1/auctions/*/live",
+                        "/api/v1/auctions/*/live/state",
+                        "/api/v1/auctions/*/results/**").permitAll()
+                // Auction management and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18).
+                .requestMatchers(HttpMethod.POST, "/api/v1/auctions").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*").hasRole("AUCTIONEER")
                 .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/error").permitAll()

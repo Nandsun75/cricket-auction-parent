@@ -1,6 +1,12 @@
 package com.cricketauction;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.cricketauction.auth.UserDirectory;
+import com.cricketauction.auth.UserRegistered;
+import com.cricketauction.auth.UserSummary;
 import org.junit.jupiter.api.Test;
+import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
 
 /**
@@ -14,5 +20,16 @@ class ModularityTest {
     @Test
     void moduleBoundariesAreRespected() {
         modules.verify();
+    }
+
+    @Test
+    void authExposesUserDirectoryAndEventWithoutDependingOnTeamOrPlayer() {
+        ApplicationModule auth = modules.getModuleByName("auth").orElseThrow();
+        assertThat(auth.isExposed(UserDirectory.class)).isTrue();
+        assertThat(auth.isExposed(UserSummary.class)).isTrue();
+        assertThat(auth.isExposed(UserRegistered.class)).isTrue();
+        assertThat(auth.getDirectDependencies(modules).uniqueModules())
+                .extracting(m -> m.getIdentifier().toString())
+                .doesNotContain("team", "player", "auction", "bidding", "media");
     }
 }

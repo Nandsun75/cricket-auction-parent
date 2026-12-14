@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.internal.InputValidator.ValidLogin;
 import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
 import com.cricketauction.auth.internal.InputValidator.ValidVerification;
@@ -38,6 +39,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -62,6 +64,7 @@ class OtpServiceTest {
     @Mock OtpProvider provider;
     @Mock TokenService tokens;
     @Mock TwilioCircuitBreaker breaker;
+    @Mock ApplicationEventPublisher events;
 
     private TransactionTemplate tx;
     private OtpService service;
@@ -97,7 +100,7 @@ class OtpServiceTest {
                 new OtpProperties.PerIp(20), new OtpProperties.PerNumber(5, 10, 10), 1000, testNumbers, testCode);
         SmsProperties sms = new SmsProperties(providerName, realSmsEnabled, new SmsProperties.Fake(""),
                 SmsProperties.Twilio.defaults());
-        return new OtpService(requests, users, tokens, provider, breaker, props, sms, tx,
+        return new OtpService(requests, users, tokens, provider, breaker, props, sms, tx, events,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -348,6 +351,7 @@ class OtpServiceTest {
         assertThat(verified.created()).isTrue();
         assertThat(verified.session()).isEqualTo(new SessionResponse("jwt", "Bearer", 900, "refresh", "Ravi", "Kumar"));
         verify(users, never()).touchLogin(anyString(), any());
+        verify(events).publishEvent(new UserRegistered(7L, PHONE));
     }
 
     @Test
@@ -364,6 +368,7 @@ class OtpServiceTest {
         assertThat(verified.created()).isFalse();
         assertThat(verified.session().firstName()).isEqualTo("Asha");
         assertThat(verified.session().lastName()).isNull();
+        verify(events, never()).publishEvent(any());
     }
 
     @Test
@@ -453,6 +458,20 @@ class OtpServiceTest {
         assertThat(verified.created()).isFalse();
         assertThat(verified.session()).isEqualTo(new SessionResponse("jwt", "Bearer", 900, "refresh", "Asha", null));
         verify(users, never()).insertIfAbsent(anyString(), any(), any(), any());
+        verify(events, never()).publishEvent(any());
+    }
+
+    @Test
+    void userRegisteredIsNotPublishedWhenSessionOpeningFails() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(PHONE, "Ravi", "Kumar", NOW)).thenReturn(Optional.of(new UserRow(7, "Ravi", "Kumar")));
+        when(tokens.openSession(7, NOW)).thenThrow(new IllegalStateException("db down"));
+
+        assertThatThrownBy(() -> service.verifyRegistration(VERIFICATION))
+                .isInstanceOf(IllegalStateException.class);
+        verify(events, never()).publishEvent(any());
     }
 
     @Test
