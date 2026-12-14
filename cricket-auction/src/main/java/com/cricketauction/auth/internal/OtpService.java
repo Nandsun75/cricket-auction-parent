@@ -1,5 +1,6 @@
 package com.cricketauction.auth.internal;
 
+import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.internal.InputValidator.ValidLogin;
 import com.cricketauction.auth.internal.InputValidator.ValidRegistration;
 import com.cricketauction.auth.internal.InputValidator.ValidVerification;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -55,11 +57,12 @@ class OtpService {
     private final OtpProperties props;
     private final SmsProperties sms;
     private final TransactionTemplate tx;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     OtpService(OtpRequestRepository requests, UserRepository users, TokenService tokens, OtpProvider provider,
                TwilioCircuitBreaker breaker, OtpProperties props, SmsProperties sms, TransactionTemplate tx,
-               Clock clock) {
+               ApplicationEventPublisher events, Clock clock) {
         this.requests = requests;
         this.users = users;
         this.tokens = tokens;
@@ -68,6 +71,7 @@ class OtpService {
         this.props = props;
         this.sms = sms;
         this.tx = tx;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -247,6 +251,9 @@ class OtpService {
             UserRow user = inserted.orElseGet(() -> users.touchLogin(counted.phoneE164(), now)
                     .orElseThrow(OtpService::expired));
             TokenService.Tokens issued = tokens.openSession(user.id(), now);
+            if (created) {
+                events.publishEvent(new UserRegistered(user.id(), counted.phoneE164()));
+            }
             FinalLog.event("auth", "otp.verified");
             FinalLog.event("auth", created ? "user.registered" : "user.logged-in");
             return new Verified(created, new SessionResponse(issued.accessToken(), "Bearer", issued.expiresIn(),

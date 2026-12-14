@@ -198,4 +198,22 @@ class InputValidatorTest {
     void acceptsANonBlankRefreshToken() {
         assertThat(InputValidator.refreshToken(new RefreshRequest(" abc "))).isEqualTo(" abc ");
     }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"+919876500001", "98765 00001", "987650000", "98765000011", "5876500001",
+            "0876500001", "abcdefghij", " 9876500001", "9876500001\n"})
+    void lookupRejectsBadPhoneWithValidationFailedFieldPhone(String phone) {
+        assertThatThrownBy(() -> InputValidator.lookupPhoneE164(phone))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(fields(e)).containsExactly("phone");
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"6000000000", "7123456789", "8123456789", "9876500001"})
+    void lookupAcceptsTenDigitIndianMobileAndReturnsE164(String phone) {
+        assertThat(InputValidator.lookupPhoneE164(phone)).isEqualTo("+91" + phone);
+    }
 }
