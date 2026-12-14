@@ -32,7 +32,7 @@ class FEAT004ExpiredAccessFT extends FunctionalTestBase {
 
     @DynamicPropertySource
     static void shortAccessToken(DynamicPropertyRegistry registry) {
-        registry.add("app.security.jwt.ttl", () -> "2s");
+        registry.add("app.security.jwt.ttl", () -> "5s");
         registry.add("app.security.jwt.clock-skew", () -> "0s");
     }
 
@@ -40,15 +40,15 @@ class FEAT004ExpiredAccessFT extends FunctionalTestBase {
     @Tag("AC-17")
     void expiredAccessTokenIsRejectedWith401OnAllPlayerAndPhotoEndpoints() {
         Response registration = registerUser("Ravi", "Kumar", freshPhone());
-        registration.then().statusCode(201).body("expiresIn", equalTo(2));
+        registration.then().statusCode(201).body("expiresIn", equalTo(5));
         String token = registration.path("accessToken");
 
         String auctionId = createAuctionId(token, validCreateBody());
         long playerId = createPlayerId(token, auctionId, validPlayerBody());
         putPhoto(token, auctionId, playerId, validSmallJpeg(), "p.jpg", "image/jpeg").then().statusCode(200);
 
-        // Deterministically expired 3 s after issue when ttl = 2 s and clock-skew = 0 s
-        sleepMillis(3_000);
+        // Deterministically expired 6 s after issue when ttl = 5 s and clock-skew = 0 s
+        sleepMillis(6_000);
 
         // Public GET reads reject an expired token with 401 UNAUTHENTICATED
         listPlayers(token, auctionId)

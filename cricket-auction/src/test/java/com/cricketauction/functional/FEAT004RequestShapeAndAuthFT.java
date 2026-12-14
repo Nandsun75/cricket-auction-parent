@@ -131,11 +131,20 @@ class FEAT004RequestShapeAndAuthFT extends FunctionalTestBase {
                 "{\"sub\":\"" + randomForgedSub() + "\",\"iss\":\"other-issuer\","
                         + "\"roles\":[\"AUCTIONEER\"],\"iat\":" + now + ",\"exp\":" + (now + 600) + "}");
 
+        String[] parts = token.split("\\.");
+        String alteredPayload = java.util.Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(jwtPayload(token)
+                        .raw()
+                        .replace(jwtPayload(token).str("sub"), randomForgedSub())
+                        .getBytes(StandardCharsets.UTF_8));
+        String alteredJwt = parts[0] + "." + alteredPayload + "." + parts[2];
+
         for (String badAuthHeader : List.of(
                 "Bearer abc.def.ghi",
                 "Bearer ",
-                "Basic dXNlcjpwYXNz",
                 "Bearer " + wrongKeyJwt,
+                "Bearer " + alteredJwt,
                 "Bearer " + wrongIssuerJwt)) {
             given().header("Authorization", badAuthHeader)
                     .get(playersPath(auctionId))
@@ -167,6 +176,16 @@ class FEAT004RequestShapeAndAuthFT extends FunctionalTestBase {
                     .contentType("application/problem+json")
                     .body("errorCode", equalTo("UNAUTHENTICATED"));
         }
+
+        // Non-Bearer auth header on a protected write -> 401 UNAUTHENTICATED
+        given().header("Authorization", "Basic dXNlcjpwYXNz")
+                .contentType(ContentType.JSON)
+                .body(validPlayerBody())
+                .post(playersPath(auctionId))
+                .then()
+                .statusCode(401)
+                .contentType("application/problem+json")
+                .body("errorCode", equalTo("UNAUTHENTICATED"));
     }
 
     // ------------------------------------------------------------------ AC-18 (request bodies)
