@@ -223,7 +223,7 @@ class FEAT005RunningJobFT extends FunctionalTestBase {
                 .then()
                 .statusCode(403)
                 .body("errorCode", equalTo("NOT_AUCTION_OWNER"))
-                .body("status", nullValue());
+                .body("importedRows", nullValue());
 
         awaitFinished(a.accessToken(), auctionId, jobId, LONG_WAIT_MS);
     }

@@ -65,7 +65,7 @@ class FEAT005AccessFT extends FunctionalTestBase {
                 .statusCode(403)
                 .body("errorCode", equalTo("NOT_AUCTION_OWNER"))
                 .body("jobId", nullValue())
-                .body("status", nullValue())
+                .body("importedRows", nullValue())
                 .body("errors", nullValue());
 
         // No second job was created: A's job finishes alone with the 2 rows.
