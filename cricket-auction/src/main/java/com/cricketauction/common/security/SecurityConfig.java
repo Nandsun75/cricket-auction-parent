@@ -82,11 +82,11 @@ public class SecurityConfig {
                         "/api/v1/auctions/*/live",
                         "/api/v1/auctions/*/live/state",
                         "/api/v1/auctions/*/results/**").permitAll()
-                // Auction management and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18).
-                .requestMatchers(HttpMethod.POST, "/api/v1/auctions").hasRole("AUCTIONEER")
+                // Auction management and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18, FEAT-003 BR-14).
+                .requestMatchers(HttpMethod.POST, "/api/v1/auctions", "/api/v1/auctions/*/teams").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
-                .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*").hasRole("AUCTIONEER")
-                .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*").hasRole("AUCTIONEER")
                 .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/error").permitAll()

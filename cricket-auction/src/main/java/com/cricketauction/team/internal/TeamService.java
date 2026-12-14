@@ -1,0 +1,241 @@
+package com.cricketauction.team.internal;
+
+import com.cricketauction.auction.AuctionDeleting;
+import com.cricketauction.auction.AuctionDirectory;
+import com.cricketauction.auction.AuctionGuard;
+import com.cricketauction.auction.AuctionRef;
+import com.cricketauction.auction.ChangeScope;
+import com.cricketauction.auth.UserDirectory;
+import com.cricketauction.auth.UserSummary;
+import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.web.ApiException;
+import com.cricketauction.team.OwnerStatus;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.context.event.EventListener;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Team CRUD and auction-deletion cleanup (FEAT-003). */
+@Service
+class TeamService {
+
+    private final TeamRepository repository;
+    private final AuctionGuard auctionGuard;
+    private final AuctionDirectory auctionDirectory;
+    private final UserDirectory userDirectory;
+    private final TeamProperties properties;
+    private final Clock clock;
+
+    TeamService(
+            TeamRepository repository,
+            AuctionGuard auctionGuard,
+            AuctionDirectory auctionDirectory,
+            UserDirectory userDirectory,
+            TeamProperties properties,
+            Clock clock) {
+        this.repository = repository;
+        this.auctionGuard = auctionGuard;
+        this.auctionDirectory = auctionDirectory;
+        this.userDirectory = userDirectory;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    @Transactional
+    TeamResponse create(String auctionPublicId, long actingUserId, TeamValidator.ValidTeam valid) {
+        AuctionRef auction = auctionGuard.lockForAdd(auctionPublicId, actingUserId, ChangeScope.TEAMS);
+
+        int currentTeams = repository.countByAuctionId(auction.id());
+        if (currentTeams >= properties.maxTeams()) {
+            throw new ApiException(HttpStatus.CONFLICT, "TEAM_LIMIT_REACHED",
+                    "This auction has reached the maximum of " + properties.maxTeams() + " teams.")
+                    .withProperty("currentTeams", currentTeams)
+                    .withProperty("maxTeams", properties.maxTeams());
+        }
+
+        UserSummary owner = resolveRegisteredOwner(valid.ownerPhoneE164(), auction.ownerUserId());
+        if (repository.existsByAuctionIdAndOwnerUserId(auction.id(), owner.id())) {
+            throw ownerAlreadyHasTeam();
+        }
+        if (repository.existsByAuctionIdAndNameIgnoreCase(auction.id(), valid.name())) {
+            throw teamNameTaken();
+        }
+
+        Instant now = nowMicros();
+        long id;
+        try {
+            id = repository.insert(auction.id(), valid.name(), owner.id(), now);
+        } catch (DuplicateKeyException e) {
+            throw mapUniqueViolation(e);
+        }
+
+        TeamRow saved = repository.findByIdAndAuctionId(id, auction.id()).orElseThrow();
+        FinalLog.event("domain", "team.created", "auctionId=" + auctionPublicId + " teamId=" + saved.id());
+        return TeamResponse.from(auctionPublicId, saved, owner, true);
+    }
+
+    @Transactional(readOnly = true)
+    List<TeamResponse> list(String auctionPublicId, Long actingUserId) {
+        AuctionRef auction = auctionDirectory.find(auctionPublicId);
+        List<TeamRow> rows = repository.findByAuctionIdOrderByIdAsc(auction.id());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> ownerIds = rows.stream().map(TeamRow::ownerUserId).collect(Collectors.toSet());
+        Map<Long, UserSummary> ownersById = userDirectory.findByIds(ownerIds);
+        return rows.stream()
+                .map(row -> {
+                    UserSummary owner = ownersById.get(row.ownerUserId());
+                    if (owner == null) {
+                        throw new IllegalStateException("Missing owner user " + row.ownerUserId() + " for team " + row.id());
+                    }
+                    boolean showPhone = canSeeMaskedPhone(actingUserId, auction.ownerUserId(), row.ownerUserId());
+                    return TeamResponse.from(auctionPublicId, row, owner, showPhone);
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    TeamResponse get(String auctionPublicId, String rawTeamId, Long actingUserId) {
+        AuctionRef auction = auctionDirectory.find(auctionPublicId);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        TeamRow row = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+        UserSummary owner = userDirectory.findById(row.ownerUserId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Missing owner user " + row.ownerUserId() + " for team " + row.id()));
+        boolean showPhone = canSeeMaskedPhone(actingUserId, auction.ownerUserId(), row.ownerUserId());
+        return TeamResponse.from(auctionPublicId, row, owner, showPhone);
+    }
+
+    @Transactional
+    TeamResponse update(
+            String auctionPublicId,
+            String rawTeamId,
+            long actingUserId,
+            TeamValidator.ValidUpdate update) {
+        AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAMS);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        TeamRow existing = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+
+        if (existing.version() != update.version()) {
+            throw new OptimisticLockingFailureException("team " + teamId + " version " + update.version());
+        }
+
+        TeamValidator.ValidTeam valid = update.team();
+        UserSummary owner = resolveRegisteredOwner(valid.ownerPhoneE164(), auction.ownerUserId());
+        if (owner.id() != existing.ownerUserId()
+                && repository.existsByAuctionIdAndOwnerUserIdExcludingTeam(auction.id(), owner.id(), existing.id())) {
+            throw ownerAlreadyHasTeam();
+        }
+        if (repository.existsByAuctionIdAndNameIgnoreCaseExcludingTeam(auction.id(), valid.name(), existing.id())) {
+            throw teamNameTaken();
+        }
+
+        boolean ownerChanged = owner.id() != existing.ownerUserId();
+        OwnerStatus nextStatus = ownerChanged ? OwnerStatus.PENDING : existing.ownerStatus();
+        Instant nextRespondedAt = ownerChanged ? null : existing.ownerRespondedAt();
+
+        Instant now = nowMicros();
+        int updatedRows;
+        try {
+            updatedRows = repository.update(
+                    existing.id(),
+                    auction.id(),
+                    update.version(),
+                    valid.name(),
+                    owner.id(),
+                    nextStatus,
+                    nextRespondedAt,
+                    now);
+        } catch (DuplicateKeyException e) {
+            throw mapUniqueViolation(e);
+        }
+        if (updatedRows == 0) {
+            throw new OptimisticLockingFailureException("team " + teamId + " version " + update.version());
+        }
+
+        TeamRow saved = repository.findByIdAndAuctionId(existing.id(), auction.id()).orElseThrow();
+        FinalLog.event("domain", "team.updated", "auctionId=" + auctionPublicId + " teamId=" + saved.id());
+        return TeamResponse.from(auctionPublicId, saved, owner, true);
+    }
+
+    @Transactional
+    void delete(String auctionPublicId, String rawTeamId, long actingUserId) {
+        AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAMS);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        int deleted = repository.deleteByIdAndAuctionId(teamId, auction.id());
+        if (deleted == 0) {
+            throw teamNotFound();
+        }
+        FinalLog.event("domain", "team.deleted", "auctionId=" + auctionPublicId + " teamId=" + teamId);
+    }
+
+    @EventListener
+    void onAuctionDeleting(AuctionDeleting event) {
+        repository.deleteByAuctionId(event.auctionId());
+    }
+
+    private UserSummary resolveRegisteredOwner(String phoneE164, long auctionOwnerUserId) {
+        UserSummary owner = userDirectory.findByPhone(phoneE164)
+                .orElseThrow(TeamService::ownerNotRegistered);
+        if (owner.id() == auctionOwnerUserId) {
+            throw new ApiException(HttpStatus.CONFLICT, "AUCTIONEER_CANNOT_OWN_TEAM",
+                    "The auctioneer cannot own a team in their own auction.");
+        }
+        return owner;
+    }
+
+    private Instant nowMicros() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static long parseTeamIdOrThrow(String rawTeamId) {
+        return TeamValidator.parsePositiveTeamId(rawTeamId)
+                .orElseThrow(TeamService::teamNotFound);
+    }
+
+    private static boolean canSeeMaskedPhone(Long actingUserId, long auctionOwnerId, long teamOwnerId) {
+        return actingUserId != null && (actingUserId == auctionOwnerId || actingUserId == teamOwnerId);
+    }
+
+    private static RuntimeException mapUniqueViolation(DuplicateKeyException e) {
+        String message = e.getMessage();
+        if (message != null && message.contains("team_one_team_per_owner")) {
+            return ownerAlreadyHasTeam();
+        }
+        if (message != null && message.contains("team_unique_name_per_auction")) {
+            return teamNameTaken();
+        }
+        return e;
+    }
+
+    private static ApiException teamNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "TEAM_NOT_FOUND", "Team not found.");
+    }
+
+    private static ApiException ownerNotRegistered() {
+        return new ApiException(HttpStatus.NOT_FOUND, "OWNER_NOT_REGISTERED",
+                "No registered user has this mobile number.");
+    }
+
+    private static ApiException ownerAlreadyHasTeam() {
+        return new ApiException(HttpStatus.CONFLICT, "OWNER_ALREADY_HAS_TEAM",
+                "This user already owns a team in this auction.");
+    }
+
+    private static ApiException teamNameTaken() {
+        return new ApiException(HttpStatus.CONFLICT, "TEAM_NAME_TAKEN",
+                "A team with this name already exists in this auction.");
+    }
+}

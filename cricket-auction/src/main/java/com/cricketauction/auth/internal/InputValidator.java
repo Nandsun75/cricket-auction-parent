@@ -100,6 +100,14 @@ final class InputValidator {
         throw validationFailed(List.of(error("refreshToken", "must be a non-blank string")));
     }
 
+    /** FEAT-022 BR-2: lookup query param must be exactly 10 digits starting with 6-9; else VALIDATION_FAILED. */
+    static String lookupPhoneE164(String phone) {
+        if (phone == null || phone.length() != 10 || !PHONE.matcher(phone).matches()) {
+            throw validationFailed(List.of(error("phone", "must be exactly 10 digits of an Indian mobile number")));
+        }
+        return "+91" + phone;
+    }
+
     private static boolean validName(String name) {
         return !name.isEmpty() && name.length() <= MAX_NAME && NAME.matcher(name).matches();
     }
