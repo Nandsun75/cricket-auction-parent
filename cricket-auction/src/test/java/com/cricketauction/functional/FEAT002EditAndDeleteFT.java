@@ -409,6 +409,56 @@ class FEAT002EditAndDeleteFT extends FunctionalTestBase {
                 .then().statusCode(403).body("errorCode", equalTo("NOT_AUCTION_OWNER"));
     }
 
+    @Test
+    @Tag("AC-28")
+    @Tag("AC-30")
+    @Tag("EDGE")
+    void putCheckOrderRunsNotFoundAndOwnershipBeforeStartTimeRangeAndStartTimeRangeBeforeConcurrentUpdate() {
+        String tokenA = registerAuctioneer("Asha", "Rao");
+        String tokenB = registerAuctioneer("Bala", "Nair");
+        Map<String, Object> initial = validCreateBody();
+        String id = createAuctionId(tokenA, initial);
+
+        Map<String, Object> pastEdit = editBody(initial, 0);
+        pastEdit.put("scheduledStartAt", pastInstant(1, ChronoUnit.MINUTES).toString());
+
+        Map<String, Object> tooFarEdit = editBody(initial, 0);
+        tooFarEdit.put("scheduledStartAt", futureInstant(366, ChronoUnit.DAYS).toString());
+
+        // 404 AUCTION_NOT_FOUND runs before BR-7 start-time range checks on PUT
+        putAuction(tokenA, "ZZZZZZZZZZZZ", pastEdit)
+                .then().statusCode(404).body("errorCode", equalTo("AUCTION_NOT_FOUND"));
+        putAuction(tokenA, "ZZZZZZZZZZZZ", tooFarEdit)
+                .then().statusCode(404).body("errorCode", equalTo("AUCTION_NOT_FOUND"));
+
+        // 403 NOT_AUCTION_OWNER runs before BR-7 start-time range checks on PUT
+        putAuction(tokenB, id, pastEdit)
+                .then().statusCode(403).body("errorCode", equalTo("NOT_AUCTION_OWNER"));
+        putAuction(tokenB, id, tooFarEdit)
+                .then().statusCode(403).body("errorCode", equalTo("NOT_AUCTION_OWNER"));
+
+        // BR-7 start-time range checks run before 409 CONCURRENT_UPDATE on PUT
+        Map<String, Object> stalePastEdit = editBody(initial, 99);
+        stalePastEdit.put("scheduledStartAt", pastInstant(1, ChronoUnit.MINUTES).toString());
+        putAuction(tokenA, id, stalePastEdit)
+                .then()
+                .statusCode(400)
+                .contentType("application/problem+json")
+                .body("errorCode", equalTo("START_TIME_NOT_IN_FUTURE"))
+                .body("fieldErrors[*].field", hasItem("scheduledStartAt"));
+
+        Map<String, Object> staleTooFarEdit = editBody(initial, 99);
+        staleTooFarEdit.put("scheduledStartAt", futureInstant(366, ChronoUnit.DAYS).toString());
+        putAuction(tokenA, id, staleTooFarEdit)
+                .then()
+                .statusCode(400)
+                .contentType("application/problem+json")
+                .body("errorCode", equalTo("START_TIME_TOO_FAR"))
+                .body("fieldErrors[*].field", hasItem("scheduledStartAt"));
+
+        getAuction(tokenA, id).then().statusCode(200).body("version", equalTo(0));
+    }
+
     // ------------------------------------------------------------------ AC-31 (delete in DRAFT)
 
     @Test
