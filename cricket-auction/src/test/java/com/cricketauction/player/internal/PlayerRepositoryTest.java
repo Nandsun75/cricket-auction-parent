@@ -1,0 +1,171 @@
+package com.cricketauction.player.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cricketauction.TestcontainersConfiguration;
+import com.cricketauction.auction.PlayerCountProvider;
+import com.cricketauction.player.PlayerRole;
+import com.cricketauction.player.PlayerStatus;
+import com.cricketauction.player.PlayerStatusCounts;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+
+@JdbcTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({TestcontainersConfiguration.class, PlayerRepository.class})
+@ActiveProfiles("test")
+class PlayerRepositoryTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
+
+    @Autowired
+    PlayerRepository repo;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Test
+    void insertsReadsUpdatesFiltersAndDeletesInCreationOrder() {
+        long auction1 = 1001L;
+        long auction2 = 1002L;
+
+        long p1 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
+                "Rohit", "Sharma", PlayerRole.BATSMAN, "9876543210", 2_000L), NOW);
+        long p2 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, null, null), NOW.plusSeconds(1));
+        long p3 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
+                "Jasprit", "Bumrah", PlayerRole.BOWLER, null, 5_000L), NOW.plusSeconds(2));
+        // Same phone in another auction is allowed
+        long otherAuctionPlayer = repo.insert(auction2, new PlayerValidator.ValidPlayer(
+                "Rohit", null, PlayerRole.BATSMAN, "9876543210", 1_000L), NOW);
+
+        assertThat(repo.findAll(auction1, Set.of(), null))
+                .extracting(PlayerRow::id)
+                .containsExactly(p1, p2, p3);
+        assertThat(repo.findByAuctionAndId(auction1, otherAuctionPlayer)).isEmpty();
+
+        // Update available with optimistic lock
+        assertThat(repo.updateAvailable(auction1, p1, 0L, new PlayerValidator.ValidPlayer(
+                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), NOW.plusSeconds(10))).isEqualTo(1);
+        assertThat(repo.updateAvailable(auction1, p1, 0L, new PlayerValidator.ValidPlayer(
+                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), NOW.plusSeconds(11))).isEqualTo(0);
+
+        // Photo update keeps version at 1
+        assertThat(repo.updatePhotoAvailable(auction1, p1, "players/1001/1/a.jpg", "image/jpeg",
+                NOW.plusSeconds(12))).isEqualTo(1);
+        PlayerRow updated = repo.findByAuctionAndId(auction1, p1).orElseThrow();
+        assertThat(updated.version()).isEqualTo(1L);
+        assertThat(updated.photoKey()).isEqualTo("players/1001/1/a.jpg");
+
+        // Delete available returns photo key
+        PlayerRepository.DeleteResult deleted = repo.deleteAvailable(auction1, p1);
+        assertThat(deleted.deleted()).isTrue();
+        assertThat(deleted.photoKey()).isEqualTo("players/1001/1/a.jpg");
+        assertThat(repo.findByAuctionAndId(auction1, p1)).isEmpty();
+
+        // Delete all by auction returns remaining photo keys
+        repo.updatePhotoAvailable(auction1, p2, "players/1001/2/b.png", "image/png", NOW.plusSeconds(15));
+        assertThat(repo.deleteAllByAuction(auction1)).containsExactly("players/1001/2/b.png");
+        assertThat(repo.countByAuction(auction1)).isZero();
+        assertThat(repo.countByAuction(auction2)).isEqualTo(1);
+    }
+
+    @Test
+    void enforcesUniquePhonePerAuction() {
+        long auction = 2001L;
+        repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "A", null, PlayerRole.BATSMAN, "9999900001", 2_000L), NOW);
+
+        assertThatThrownBy(() -> repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "C", null, PlayerRole.BATSMAN, "9999900001", null), NOW))
+                .isInstanceOf(DuplicateKeyException.class);
+    }
+
+    @Test
+    void enforcesRoundBasePriceCheckConstraint() {
+        long p1 = repo.insert(2002L, new PlayerValidator.ValidPlayer(
+                "A", null, PlayerRole.BATSMAN, null, 2_000L), NOW);
+
+        assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET base_price = 2500 WHERE id = :id")
+                .param("id", p1).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesOneInBiddingPerAuction() {
+        long auction = 2003L;
+        long p1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "A", null, PlayerRole.BATSMAN, null, null), NOW);
+        long p2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "B", null, PlayerRole.BOWLER, null, null), NOW);
+
+        jdbc.sql("UPDATE player_player SET status = 'IN_BIDDING' WHERE id = :id").param("id", p1).update();
+        assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET status = 'IN_BIDDING' WHERE id = :id")
+                .param("id", p2).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesSoldConsistencyCheckConstraint() {
+        long p1 = repo.insert(2004L, new PlayerValidator.ValidPlayer(
+                "A", null, PlayerRole.BATSMAN, null, null), NOW);
+
+        assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET status = 'SOLD' WHERE id = :id")
+                .param("id", p1).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void providerAndLotQueriesCountFilterAndTransitionStatuses() {
+        long auction = 3001L;
+        long otherAuction = 3002L;
+        long p1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "P1", null, PlayerRole.BATSMAN, null, 2_000L), NOW);
+        long p2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "P2", null, PlayerRole.BOWLER, null, 80_000L), NOW);
+        long p3 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "P3", null, PlayerRole.ALL_ROUNDER, null, null), NOW);
+
+        assertThat(repo.basePriceViolations(auction, 5_000L, 70_000L))
+                .isEqualTo(new PlayerCountProvider.BasePriceViolations(1, 1));
+        assertThat(repo.findAvailableBasePrices(auction))
+                .containsExactlyInAnyOrder(2_000L, 80_000L, null);
+
+        PlayerRow lot = repo.putUpRandom(auction, NOW.plusSeconds(5)).orElseThrow();
+        assertThat(lot.status()).isEqualTo(PlayerStatus.IN_BIDDING);
+        assertThat(lot.version()).isEqualTo(1L);
+        assertThat(repo.hasInBidding(auction)).isTrue();
+        assertThat(repo.findInBidding(auction)).isPresent();
+
+        // Mark unsold then put up another and sell it
+        assertThat(repo.markUnsold(auction, lot.id(), NOW.plusSeconds(6))).isEqualTo(1);
+        PlayerRow lot2 = repo.putUpRandom(auction, NOW.plusSeconds(7)).orElseThrow();
+        assertThat(repo.recordSale(auction, lot2.id(), 77L, 12_000L,
+                NOW.plusSeconds(8), NOW.plusSeconds(8))).isEqualTo(1);
+
+        assertThat(repo.statusCounts(auction)).isEqualTo(new PlayerStatusCounts(1, 0, 1, 1));
+        // countAvailable counts status <> 'SOLD' (AVAILABLE + UNSOLD = 2)
+        assertThat(repo.countAvailable(auction)).isEqualTo(2);
+        assertThat(repo.countAvailableByAuction(List.of(auction, otherAuction)))
+                .containsOnly(Map.entry(auction, 2), Map.entry(otherAuction, 0));
+
+        // Filter by soldTeamId and status combined
+        assertThat(repo.findAll(auction, Set.of(), 77L)).extracting(PlayerRow::id).containsExactly(lot2.id());
+        assertThat(repo.findAll(auction, Set.of(PlayerStatus.AVAILABLE), 77L)).isEmpty();
+        assertThat(repo.findAll(auction, Set.of(PlayerStatus.SOLD, PlayerStatus.UNSOLD), null))
+                .hasSize(2);
+    }
+}

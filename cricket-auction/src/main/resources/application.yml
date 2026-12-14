@@ -84,18 +84,21 @@ app:
         permitted-calls-in-half-open-state: 3
   logging:
     max-body-chars: 1000
-  auction:
-    max-teams: ${APP_AUCTION_MAX_TEAMS:100}
   executors:
     bulk-upload:
       core-pool-size: ${BULK_UPLOAD_POOL_CORE:4}
       max-pool-size: ${BULK_UPLOAD_POOL_MAX:8}
       queue-capacity: ${BULK_UPLOAD_QUEUE:100}
   blob:
+    provider: ${APP_BLOB_PROVIDER:s3}
     endpoint: ${BLOB_ENDPOINT:http://localhost:9000}
     bucket: ${BLOB_BUCKET:cricket-auction}
+    region: ${BLOB_REGION:us-east-1}
     access-key: ${BLOB_ACCESS_KEY:}
     secret-key: ${BLOB_SECRET_KEY:}
+  auction:
+    max-teams: ${APP_AUCTION_MAX_TEAMS:100}
+    max-players: ${APP_AUCTION_MAX_PLAYERS:1000}
 
 management:
   endpoints:
