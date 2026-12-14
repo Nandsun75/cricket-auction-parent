@@ -20,6 +20,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -82,6 +83,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                     .body(problem(e, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed."));
         }
         return super.handleHttpMessageNotReadable(e, headers, status, request);
+    }
+
+    /** Payloads exceeding Spring's multipart limit still render with FEAT-004's {@code PHOTO_TOO_LARGE} code. */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
+                        "Photo must be at most 5 MB."));
     }
 
     /** Framework errors (bad JSON, 404, 405, ...) keep Spring's status; we add our properties. */

@@ -73,6 +73,12 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Object storage (MinIO / S3, ADR-0008, FEAT-004) -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+        </dependency>
+
         <!-- Circuit breaker (ADR-0020) -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
