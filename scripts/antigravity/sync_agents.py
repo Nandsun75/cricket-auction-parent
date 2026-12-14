@@ -28,7 +28,8 @@ You run as an Antigravity subagent. The instructions below were written for Clau
 - **Skill tool**: the skills are in `.agents/skills/<name>/SKILL.md`; read the one named. Plugin skills
   (`diagram-design:*`, `agent-skills:*`, `mattpocock-skills:*`) exist only in Claude Code; if you need one and it
   is missing, say so in your reply instead of improvising.
-- **Read/Write/Edit/Grep/Glob/Bash**: your file and terminal tools.
+- **Read/Write/Edit/Bash**: `read_file`, `write_file`, `edit_file`, `run_command`. There is no Grep/Glob tool:
+  search with `run_command` (`git grep`, `rg`) if you have it, otherwise read the files named in your instructions.
 - **Memory** (`memory: project`): your memory folder is `.claude/agent-memory/{name}/`. Read its `MEMORY.md` at the
   start; save durable lessons there (one fact per file, one index line in `MEMORY.md`). Never read another
   agent's memory folder.
@@ -54,6 +55,25 @@ def field(fm, key):
     return m.group(1).strip() if m else ""
 
 
+# Claude Code tool -> Antigravity built-in tools (names from the Antigravity hooks docs). Antigravity has no
+# grep/glob tool: agents with run_command search with the shell, the others read files they know.
+# A misspelled name can hang the subagent, so only documented names are used. Without `tools`, Antigravity gave
+# the subagent no write or shell tools.
+TOOL_MAP = {
+    "Read": ["read_file"], "Grep": [], "Glob": [], "Skill": ["read_file"],
+    "Write": ["write_file"], "Edit": ["edit_file"], "Bash": ["run_command"],
+}
+
+
+def antigravity_tools(claude_tools, memory):
+    out = []
+    # `memory: project` gives a Claude Code agent Write/Edit for its memory folder (the guard limits where).
+    for t in [x.strip() for x in claude_tools.split(",")] + (["Write", "Edit"] if memory else []):
+        names = ["call_mcp_tool"] if t.startswith("mcp__") else TOOL_MAP.get(t, [])
+        out += [n for n in names if n not in out]
+    return out + ["send_message"]
+
+
 def agent_files():
     out = {}
     src_dir = os.path.join(CLAUDE, "agents")
@@ -68,7 +88,8 @@ def agent_files():
         lines = ["---", f"name: {name}", "description: " + json.dumps(desc, ensure_ascii=False),
                  # Antigravity documents only inherit/flash/pro. Pick Opus/Sonnet in the session's model menu.
                  "model: inherit",
-                 f"hooks: [hooks/{name}.json]"]
+                 f"hooks: [hooks/{name}.json]",
+                 "tools:"] + [f"  - {t}" for t in antigravity_tools(field(fm, "tools"), bool(field(fm, "memory")))]
         if local:
             lines.append("skills: [" + ", ".join(f"skills/{s}" for s in local) + "]")
         lines.append("---")
