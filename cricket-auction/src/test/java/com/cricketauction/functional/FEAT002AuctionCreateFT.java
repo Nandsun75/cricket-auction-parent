@@ -534,7 +534,7 @@ class FEAT002AuctionCreateFT extends FunctionalTestBase {
                 .statusCode(400)
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'minBid' }.message", containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'minBid')].message", hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
     }
 
     @Test
@@ -598,7 +598,7 @@ class FEAT002AuctionCreateFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'bidIncrement' }.message", containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'bidIncrement')].message", hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
     }
 
     // ------------------------------------------------------------------ AC-10 (budget >= min * minBid)
@@ -650,7 +650,7 @@ class FEAT002AuctionCreateFT extends FunctionalTestBase {
         String id2 = createAuctionId(token, body);
 
         assertThat(id1).isNotEqualTo(id2);
-        List<String> listed = listAuctions(token).then().statusCode(200).extract().path("items.id");
+        List<String> listed = listAuctions(token).then().statusCode(200).extract().path("items[*].id");
         assertThat(listed).containsExactly(id1, id2);
     }
 
@@ -681,7 +681,7 @@ class FEAT002AuctionCreateFT extends FunctionalTestBase {
 
         Response listed = listAuctions(token);
         listed.then().statusCode(200);
-        List<Object> rawIds = listed.path("items.id");
+        List<Object> rawIds = listed.path("items[*].id");
         assertThat(rawIds).containsExactly(id1, id2);
         for (Object rawId : rawIds) {
             assertThat(rawId).isInstanceOf(String.class);

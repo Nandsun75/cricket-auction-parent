@@ -68,8 +68,8 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("maxPlayersPerTeam", equalTo(15))
                 .body("minBid", equalTo(1_000))
                 .body("bidIncrement", equalTo(500))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000))
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000))
                 .body("version", equalTo(0))
                 .body("createdAt", endsWith("Z"))
                 .body("updatedAt", endsWith("Z"))
@@ -99,7 +99,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("id", equalTo(id))
                 .body("name", equalTo("City Premier League 2027"))
                 .body("status", equalTo("DRAFT"))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
                 .body("canManage", equalTo(false))
                 .body("timing.delayed", equalTo(false))
                 .body("$", not(hasKey("city")));
@@ -216,7 +216,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("page", equalTo(0))
                 .body("size", equalTo(20))
                 .body("totalElements", equalTo(4))
-                .body("items.id", contains(d2, d3, d4, d1));
+                .body("items[*].id", contains(d2, d3, d4, d1));
 
         for (int i = 0; i < 4; i++) {
             String p = "items[" + i + "]";
@@ -236,19 +236,19 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
         listAuctions(tokenB).then()
                 .statusCode(200)
                 .body("totalElements", equalTo(1))
-                .body("items.id", contains(b1));
+                .body("items[*].id", contains(b1));
 
         // AC-23: status filter & ignored city / unknown params
         given().auth().oauth2(tokenA).queryParam("status", "DRAFT").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1));
         given().auth().oauth2(tokenA).queryParam("status", "LIVE").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
         given().auth().oauth2(tokenA).queryParam("status", "COMPLETED").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
         given().auth().oauth2(tokenA).queryParam("status", "DRAFT", "LIVE").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1));
         given().auth().oauth2(tokenA).queryParam("city", "Hyderabad").queryParam("unused", "1").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1));
 
         // AC-23: invalid status values
         for (String badStatus : List.of("FOO", "draft", "")) {
@@ -267,13 +267,13 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
 
         // AC-33: role filter (rev6)
         given().auth().oauth2(tokenA).queryParam("role", "AUCTIONEER").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1)).body("totalElements", equalTo(4));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1)).body("totalElements", equalTo(4));
         given().auth().oauth2(tokenA).queryParam("role", "TEAM_OWNER").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
         given().auth().oauth2(tokenA).queryParam("role", "PLAYER").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
         given().auth().oauth2(tokenA).queryParam("role", "AUCTIONEER", "PLAYER").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1)).body("totalElements", equalTo(4));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1)).body("totalElements", equalTo(4));
         given().auth().oauth2(tokenA).queryParam("role", "TEAM_OWNER", "PLAYER").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
 
@@ -283,7 +283,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .then().statusCode(200).body("items", empty()).body("totalElements", equalTo(0));
         given().auth().oauth2(tokenA)
                 .queryParam("status", "DRAFT").queryParam("role", "AUCTIONEER").get(AUCTIONS)
-                .then().statusCode(200).body("items.id", contains(d2, d3, d4, d1));
+                .then().statusCode(200).body("items[*].id", contains(d2, d3, d4, d1));
         given().auth().oauth2(tokenA)
                 .queryParam("status", "DRAFT").queryParam("role", "TEAM_OWNER").get(AUCTIONS)
                 .then().statusCode(200).body("items", empty());
@@ -340,7 +340,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("size", equalTo(2))
                 .body("totalElements", equalTo(5))
                 .body("items.size()", equalTo(2));
-        collected.addAll(p0.path("items.id"));
+        collected.addAll(p0.path("items[*].id"));
 
         Response p1 = given().auth().oauth2(token).queryParam("page", 1).queryParam("size", 2).get(AUCTIONS);
         p1.then().statusCode(200)
@@ -348,7 +348,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("size", equalTo(2))
                 .body("totalElements", equalTo(5))
                 .body("items.size()", equalTo(2));
-        collected.addAll(p1.path("items.id"));
+        collected.addAll(p1.path("items[*].id"));
 
         Response p2 = given().auth().oauth2(token).queryParam("page", 2).queryParam("size", 2).get(AUCTIONS);
         p2.then().statusCode(200)
@@ -356,7 +356,7 @@ class FEAT002ViewAndListFT extends FunctionalTestBase {
                 .body("size", equalTo(2))
                 .body("totalElements", equalTo(5))
                 .body("items.size()", equalTo(1));
-        collected.addAll(p2.path("items.id"));
+        collected.addAll(p2.path("items[*].id"));
 
         assertThat(collected).containsExactly(a1, a2, a3, a4, a5);
 

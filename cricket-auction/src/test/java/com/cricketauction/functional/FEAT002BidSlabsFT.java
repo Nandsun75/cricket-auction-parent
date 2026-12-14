@@ -45,19 +45,19 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
         created.then()
                 .statusCode(201)
                 .body("bidSlabs.size()", equalTo(2))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
 
         String id = created.path("id");
         // GET with owner token and public GET without token both return sorted slabs
         getAuction(token, id).then()
                 .statusCode(200)
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
         getAuction(id).then()
                 .statusCode(200)
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
     }
 
     @Test
@@ -70,13 +70,13 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
         Response created = postAuction(token, body);
         created.then()
                 .statusCode(201)
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
 
         getAuction(created.path("id")).then()
                 .statusCode(200)
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
     }
 
     @Test
@@ -114,9 +114,9 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .then()
                 .statusCode(201)
                 .body("bidSlabs.size()", equalTo(10))
-                .body("bidSlabs.fromAmount", contains(
+                .body("bidSlabs[*].fromAmount", contains(
                         2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000, 9_000, 10_000, 20_000))
-                .body("bidSlabs.increment", contains(
+                .body("bidSlabs[*].increment", contains(
                         600, 700, 800, 900, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000));
     }
 
@@ -222,8 +222,8 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .statusCode(400)
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'bidSlabs[0].fromAmount' }.message",
-                        containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'bidSlabs[0].fromAmount')].message",
+                        hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
 
         Map<String, Object> badInc = validCreateBody();
         badInc.put("bidSlabs", List.of(slab(10_000L, 1_500L)));
@@ -231,8 +231,8 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .then()
                 .statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'bidSlabs[0].increment' }.message",
-                        containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'bidSlabs[0].increment')].message",
+                        hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
 
         listAuctions(token).then().statusCode(200).body("items", empty());
     }
@@ -328,8 +328,8 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
         postAuction(token, equalToBudget)
                 .then()
                 .statusCode(201)
-                .body("bidSlabs.fromAmount", contains(90_000))
-                .body("bidSlabs.increment", contains(100_000));
+                .body("bidSlabs[*].fromAmount", contains(90_000))
+                .body("bidSlabs[*].increment", contains(100_000));
     }
 
     // ------------------------------------------------------------------ AC-16 (growth & uniqueness)
@@ -446,8 +446,8 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .statusCode(200)
                 .body("version", equalTo(v + 1))
                 .body("bidSlabs.size()", equalTo(1))
-                .body("bidSlabs.fromAmount", contains(20_000))
-                .body("bidSlabs.increment", contains(2_000));
+                .body("bidSlabs[*].fromAmount", contains(20_000))
+                .body("bidSlabs[*].increment", contains(2_000));
 
         // Omitting bidSlabs clears all stored slabs
         Map<String, Object> omitSlabs = editBody(validCreateBody(), v + 1);
@@ -464,7 +464,7 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .then()
                 .statusCode(200)
                 .body("version", equalTo(v + 3))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000));
 
         // Raise minBid to 10,000 (with budget 200,000 so minBid itself is valid under 7% and min*minBid)
         // -> stored slab fromAmount 10,000 is no longer > minBid
@@ -484,8 +484,8 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .body("minBid", equalTo(1_000))
                 .body("budgetPerTeam", equalTo(100_000))
                 .body("version", equalTo(v + 3))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000))
-                .body("bidSlabs.increment", contains(1_000, 5_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000))
+                .body("bidSlabs[*].increment", contains(1_000, 5_000));
 
         // Raise bidIncrement to 1,000 -> first slab increment 1,000 is no longer > bidIncrement
         Map<String, Object> raiseIncrement = editBody(initial, v + 3);
@@ -512,7 +512,7 @@ class FEAT002BidSlabsFT extends FunctionalTestBase {
                 .body("bidIncrement", equalTo(500))
                 .body("budgetPerTeam", equalTo(100_000))
                 .body("version", equalTo(v + 3))
-                .body("bidSlabs.fromAmount", contains(10_000, 50_000));
+                .body("bidSlabs[*].fromAmount", contains(10_000, 50_000));
 
         // Explicit null clears slabs too
         Map<String, Object> nullSlabs = editBody(initial, v + 3);

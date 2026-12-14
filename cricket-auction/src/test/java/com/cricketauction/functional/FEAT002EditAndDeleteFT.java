@@ -267,14 +267,14 @@ class FEAT002EditAndDeleteFT extends FunctionalTestBase {
         nonRoundMinBid.put("minBid", 2_500L);
         putAuction(token, id, nonRoundMinBid).then().statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'minBid' }.message", containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'minBid')].message", hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
 
         // bidIncrement = 1,600 (not round)
         Map<String, Object> nonRoundIncrement = editBody(initial, 0);
         nonRoundIncrement.put("bidIncrement", 1_600L);
         putAuction(token, id, nonRoundIncrement).then().statusCode(400)
                 .body("errorCode", equalTo("VALIDATION_FAILED"))
-                .body("fieldErrors.find { it.field == 'bidIncrement' }.message", containsString(ROUND_AMOUNT_MESSAGE));
+                .body("fieldErrors[?(@.field == 'bidIncrement')].message", hasItem(containsString(ROUND_AMOUNT_MESSAGE)));
 
         // budgetPerTeam = 999
         Map<String, Object> lowBudget = editBody(initial, 0);
