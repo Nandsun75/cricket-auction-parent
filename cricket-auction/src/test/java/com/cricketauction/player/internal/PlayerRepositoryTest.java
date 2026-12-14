@@ -43,14 +43,14 @@ class PlayerRepositoryTest {
         long auction2 = 1002L;
 
         long p1 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
-                "Rohit", "Sharma", PlayerRole.BATSMAN, "9876543210", 2_000L), NOW);
+                "Rohit", "Sharma", PlayerRole.BATSMAN, "9876543210", 2_000L), null, NOW);
         long p2 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
-                "Virat", null, PlayerRole.BATSMAN, null, null), NOW.plusSeconds(1));
+                "Virat", null, PlayerRole.BATSMAN, null, null), null, NOW.plusSeconds(1));
         long p3 = repo.insert(auction1, new PlayerValidator.ValidPlayer(
-                "Jasprit", "Bumrah", PlayerRole.BOWLER, null, 5_000L), NOW.plusSeconds(2));
+                "Jasprit", "Bumrah", PlayerRole.BOWLER, null, 5_000L), null, NOW.plusSeconds(2));
         // Same phone in another auction is allowed
         long otherAuctionPlayer = repo.insert(auction2, new PlayerValidator.ValidPlayer(
-                "Rohit", null, PlayerRole.BATSMAN, "9876543210", 1_000L), NOW);
+                "Rohit", null, PlayerRole.BATSMAN, "9876543210", 1_000L), null, NOW);
 
         assertThat(repo.findAll(auction1, Set.of(), null))
                 .extracting(PlayerRow::id)
@@ -59,9 +59,9 @@ class PlayerRepositoryTest {
 
         // Update available with optimistic lock
         assertThat(repo.updateAvailable(auction1, p1, 0L, new PlayerValidator.ValidPlayer(
-                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), NOW.plusSeconds(10))).isEqualTo(1);
+                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), null, NOW.plusSeconds(10))).isEqualTo(1);
         assertThat(repo.updateAvailable(auction1, p1, 0L, new PlayerValidator.ValidPlayer(
-                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), NOW.plusSeconds(11))).isEqualTo(0);
+                "Rohit", "S", PlayerRole.ALL_ROUNDER, null, 5_000L), null, NOW.plusSeconds(11))).isEqualTo(0);
 
         // Photo update keeps version at 1
         assertThat(repo.updatePhotoAvailable(auction1, p1, "players/1001/1/a.jpg", "image/jpeg",
@@ -87,17 +87,17 @@ class PlayerRepositoryTest {
     void enforcesUniquePhonePerAuction() {
         long auction = 2001L;
         repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "A", null, PlayerRole.BATSMAN, "9999900001", 2_000L), NOW);
+                "A", null, PlayerRole.BATSMAN, "9999900001", 2_000L), null, NOW);
 
         assertThatThrownBy(() -> repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "C", null, PlayerRole.BATSMAN, "9999900001", null), NOW))
+                "C", null, PlayerRole.BATSMAN, "9999900001", null), null, NOW))
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test
     void enforcesRoundBasePriceCheckConstraint() {
         long p1 = repo.insert(2002L, new PlayerValidator.ValidPlayer(
-                "A", null, PlayerRole.BATSMAN, null, 2_000L), NOW);
+                "A", null, PlayerRole.BATSMAN, null, 2_000L), null, NOW);
 
         assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET base_price = 2500 WHERE id = :id")
                 .param("id", p1).update())
@@ -108,9 +108,9 @@ class PlayerRepositoryTest {
     void enforcesOneInBiddingPerAuction() {
         long auction = 2003L;
         long p1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "A", null, PlayerRole.BATSMAN, null, null), NOW);
+                "A", null, PlayerRole.BATSMAN, null, null), null, NOW);
         long p2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "B", null, PlayerRole.BOWLER, null, null), NOW);
+                "B", null, PlayerRole.BOWLER, null, null), null, NOW);
 
         jdbc.sql("UPDATE player_player SET status = 'IN_BIDDING' WHERE id = :id").param("id", p1).update();
         assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET status = 'IN_BIDDING' WHERE id = :id")
@@ -121,7 +121,7 @@ class PlayerRepositoryTest {
     @Test
     void enforcesSoldConsistencyCheckConstraint() {
         long p1 = repo.insert(2004L, new PlayerValidator.ValidPlayer(
-                "A", null, PlayerRole.BATSMAN, null, null), NOW);
+                "A", null, PlayerRole.BATSMAN, null, null), null, NOW);
 
         assertThatThrownBy(() -> jdbc.sql("UPDATE player_player SET status = 'SOLD' WHERE id = :id")
                 .param("id", p1).update())
@@ -133,11 +133,11 @@ class PlayerRepositoryTest {
         long auction = 3001L;
         long otherAuction = 3002L;
         long p1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "P1", null, PlayerRole.BATSMAN, null, 2_000L), NOW);
+                "P1", null, PlayerRole.BATSMAN, null, 2_000L), null, NOW);
         long p2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "P2", null, PlayerRole.BOWLER, null, 80_000L), NOW);
+                "P2", null, PlayerRole.BOWLER, null, 80_000L), null, NOW);
         long p3 = repo.insert(auction, new PlayerValidator.ValidPlayer(
-                "P3", null, PlayerRole.ALL_ROUNDER, null, null), NOW);
+                "P3", null, PlayerRole.ALL_ROUNDER, null, null), null, NOW);
 
         assertThat(repo.basePriceViolations(auction, 5_000L, 70_000L))
                 .isEqualTo(new PlayerCountProvider.BasePriceViolations(1, 1));
@@ -167,5 +167,83 @@ class PlayerRepositoryTest {
         assertThat(repo.findAll(auction, Set.of(PlayerStatus.AVAILABLE), 77L)).isEmpty();
         assertThat(repo.findAll(auction, Set.of(PlayerStatus.SOLD, PlayerStatus.UNSOLD), null))
                 .hasSize(2);
+    }
+
+    @Test
+    void storesUserLinksAndReportsTheLinkedUsersAuctions() {
+        long auction = 4001L;
+        long otherAuction = 4002L;
+        long completedAuction = 4003L;
+        PlayerValidator.ValidPlayer virat = new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, "9876540011", null);
+        long p1 = repo.insert(auction, virat, 501L, NOW);
+        repo.insert(otherAuction, virat, 501L, NOW);
+        repo.insert(completedAuction, new PlayerValidator.ValidPlayer(
+                "Rahul", null, PlayerRole.BOWLER, "9876540022", null), null, NOW);
+
+        assertThat(userIdOf(p1)).isEqualTo(501L);
+        assertThat(repo.findAuctionIdsByUserId(501L)).containsExactly(auction, otherAuction);
+        assertThat(repo.findAuctionIdsByUserId(502L)).isEmpty();
+
+        // Edit keeps, then clears the link as the service decides
+        assertThat(repo.updateAvailable(auction, p1, 0L, virat, 501L, NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(userIdOf(p1)).isEqualTo(501L);
+        assertThat(repo.updateAvailable(auction, p1, 1L, new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, null, null), null, NOW.plusSeconds(2))).isEqualTo(1);
+        assertThat(userIdOf(p1)).isNull();
+        assertThat(repo.findAuctionIdsByUserId(501L)).containsExactly(otherAuction);
+
+        // Deleting the row removes the link
+        repo.deleteAllByAuction(otherAuction);
+        assertThat(repo.findAuctionIdsByUserId(501L)).isEmpty();
+    }
+
+    @Test
+    void enforcesOneLinkedPlayerPerUserAndAuction() {
+        long auction = 4101L;
+        repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "A", null, PlayerRole.BATSMAN, "9876541001", null), 601L, NOW);
+
+        assertThatThrownBy(() -> repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "B", null, PlayerRole.BATSMAN, "9876541002", null), 601L, NOW))
+                .isInstanceOf(DuplicateKeyException.class);
+    }
+
+    @Test
+    void linksOnlyUnlinkedRowsInTheGivenAuctionsAndTwiceChangesNothing() {
+        String phone = "9876542001";
+        long draft = 4201L;
+        long completed = 4202L;
+        long alreadyLinked = 4203L;
+        long d = repo.insert(draft, new PlayerValidator.ValidPlayer(
+                "D", null, PlayerRole.BATSMAN, phone, null), null, NOW);
+        long c = repo.insert(completed, new PlayerValidator.ValidPlayer(
+                "C", null, PlayerRole.BATSMAN, phone, null), null, NOW);
+        long l = repo.insert(alreadyLinked, new PlayerValidator.ValidPlayer(
+                "L", null, PlayerRole.BATSMAN, phone, null), 700L, NOW);
+
+        assertThat(repo.findUnlinkedAuctionIdsByPhone(phone)).containsExactlyInAnyOrder(draft, completed);
+
+        assertThat(repo.linkUnlinked(List.of(draft, alreadyLinked), phone, 701L)).isEqualTo(1);
+        assertThat(userIdOf(d)).isEqualTo(701L);
+        assertThat(userIdOf(c)).isNull();
+        assertThat(userIdOf(l)).isEqualTo(700L);
+
+        // Linking is invisible in responses: version and updated_at stay
+        PlayerRow linked = repo.findByAuctionAndId(draft, d).orElseThrow();
+        assertThat(linked.version()).isZero();
+        assertThat(linked.updatedAt()).isEqualTo(NOW);
+
+        assertThat(repo.linkUnlinked(List.of(draft), phone, 701L)).isZero();
+        assertThat(repo.linkUnlinked(List.of(), phone, 701L)).isZero();
+        assertThat(repo.findUnlinkedAuctionIdsByPhone(phone)).containsExactly(completed);
+    }
+
+    private Long userIdOf(long playerId) {
+        return jdbc.sql("SELECT user_id FROM player_player WHERE id = :id")
+                .param("id", playerId)
+                .query((rs, n) -> rs.getObject("user_id", Long.class))
+                .list()
+                .getFirst();
     }
 }

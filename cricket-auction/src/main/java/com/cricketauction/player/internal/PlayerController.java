@@ -39,7 +39,10 @@ class PlayerController {
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
-    @Operation(summary = "Add a player to an auction")
+    @Operation(summary = "Add a player to an auction",
+            description = "When phone is an Indian mobile number (10 digits starting 6-9) that a registered "
+                    + "user has, the player is linked to that user and the auction appears in the user's "
+                    + "auction list with myRoles PLAYER (FEAT-021). The response does not show the link.")
     ResponseEntity<PlayerResponse> create(
             @PathVariable String id,
             @RequestBody CreatePlayerRequest request,
@@ -75,7 +78,10 @@ class PlayerController {
 
     @PutMapping(value = "/{playerId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
-    @Operation(summary = "Replace an AVAILABLE player")
+    @Operation(summary = "Replace an AVAILABLE player",
+            description = "The link to a registered user follows the phone: a new number links to its user, "
+                    + "or unlinks when it is not registered, is not an Indian mobile number or is removed "
+                    + "(FEAT-021). The response does not show the link.")
     PlayerResponse update(
             @PathVariable String id,
             @PathVariable String playerId,

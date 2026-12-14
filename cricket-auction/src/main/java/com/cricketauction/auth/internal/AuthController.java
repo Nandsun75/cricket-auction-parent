@@ -1,6 +1,7 @@
 package com.cricketauction.auth.internal;
 
 import com.cricketauction.auth.internal.OtpService.Verified;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +35,11 @@ class AuthController {
     }
 
     @PostMapping("/register/verify")
+    @Operation(summary = "Confirm a registration with the OTP and get tokens",
+            description = "201 when a new user is created, 200 when the number was already registered. "
+                    + "A new user is linked, after the registration commits, to every unlinked player with "
+                    + "the same number in a DRAFT or LIVE auction, so those auctions are already in the "
+                    + "user's auction list (FEAT-021). A linking failure never fails the registration.")
     ResponseEntity<SessionResponse> verify(@RequestBody VerifyRequest request) {
         Verified verified = otp.verifyRegistration(InputValidator.verification(request));
         return ResponseEntity.status(verified.created() ? HttpStatus.CREATED : HttpStatus.OK)

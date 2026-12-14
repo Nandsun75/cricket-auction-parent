@@ -58,8 +58,11 @@ class AuctionController {
     @PreAuthorize("hasRole('AUCTIONEER')")
     @Operation(summary = "List auctions the caller takes part in",
             description = "Items carry myRoles (AUCTIONEER, TEAM_OWNER, PLAYER) and myTeam { id, name, ownerStatus } "
-                    + "for a team owner, declined invitations included (filter with ?role=TEAM_OWNER). The caller's "
-                    + "own DRAFT items also carry actionItems, as on the auction GET (FEAT-017).")
+                    + "for a team owner, declined invitations included (filter with ?role=TEAM_OWNER). Auctions "
+                    + "where a player is linked to the caller's number carry PLAYER, in every status (filter "
+                    + "with ?role=PLAYER, FEAT-021); an auction appears once with all the caller's roles, in the "
+                    + "order AUCTIONEER, TEAM_OWNER, PLAYER. The caller's own DRAFT items also carry "
+                    + "actionItems, as on the auction GET (FEAT-017).")
     AuctionPageResponse list(
             @Parameter(description = "Repeatable status filter: DRAFT, LIVE, COMPLETED")
             HttpServletRequest http,
