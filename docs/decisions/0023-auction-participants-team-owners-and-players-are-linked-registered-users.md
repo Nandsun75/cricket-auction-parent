@@ -1,6 +1,6 @@
 # ADR-0023: Auction participants: team owners and players are linked registered users
 
-- Status: Proposed (EPIC-001 rev6, awaiting the user's approval)
+- Status: Accepted (EPIC-001 rev6 design approved; ADR accepted by the user on 2026-12-14)
 - Date: 2026-12-13
 - Deciders: user (product owner), architect
 
