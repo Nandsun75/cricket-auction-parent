@@ -85,3 +85,6 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
 - **Public reads** add the live stream `GET /auctions/{id}/live` (SSE) and `GET /auctions/{id}/live/state` (ADR-0022), team purses (remaining budget, squad size, max bid) and the player card of a completed auction.
 - **Phone numbers:** a team owner's phone is returned masked (e.g. `98******10`) only to the auctioneer and to that owner; public viewers see the owner's name only. Player phones stay auctioneer-only.
 - **New non-auctioneer writes:** accept/reject by the team owner and bids by the team owner; everything else stays auctioneer-only.
+
+## Amendment 2026-12-14 (user, EPIC-001 Q41)
+- **Declined invitations stay in the list.** A team owner who rejected an invitation still sees the auction in their list, marked "Declined" (`myTeam.ownerStatus = REJECTED`), so they can switch to accept while the auction is DRAFT (E1-Q69). This replaces "REJECTED is hidden" in the rev6 amendment above. Only an owner change by the auctioneer or a team removal takes the auction out of the old owner's list.
