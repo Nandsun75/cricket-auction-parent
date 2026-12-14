@@ -88,3 +88,11 @@ FEAT-001 FQ-10 points out a problem. If the link carries the numeric auction id 
 
 ## Amendment 2026-12-14 (user, EPIC-001 Q41)
 - **Declined invitations stay in the list.** A team owner who rejected an invitation still sees the auction in their list, marked "Declined" (`myTeam.ownerStatus = REJECTED`), so they can switch to accept while the auction is DRAFT (E1-Q69). This replaces "REJECTED is hidden" in the rev6 amendment above. Only an owner change by the auctioneer or a team removal takes the auction out of the old owner's list.
+
+## Clarification 2026-12-14 (EPIC-001 story sign-off SPI sync)
+- **`AuctionDirectory`** (auction public API) exposes:
+  - `find(publicId)` → `AuctionRef` (public id lookup for HTTP controllers)
+  - `findById(auctionId)` → `AuctionRef` (internal id lookup, used by `team` for purse/budget reads in FEAT-006)
+  - `findStatusesByIds(auctionIds)` → `Map<Long, AuctionStatus>` (used by `player`'s `UserRegistered` listener in FEAT-021 to link players only in `DRAFT` and `LIVE` auctions without touching `auction_auction`)
+  - `bidRules(auctionId)` → `BidRules` (ADR-0021)
+- **`AuctionRef`** includes `minBid`, `budgetPerTeam`, and `maxPlayersPerTeam` alongside `id`, `publicId`, `ownerUserId`, and `status` (ADR-0015).

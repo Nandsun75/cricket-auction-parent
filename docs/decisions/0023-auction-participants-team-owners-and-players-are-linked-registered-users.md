@@ -35,3 +35,10 @@ Until now every account had the role `AUCTIONEER` and ownership was per auction 
 
 ## Amendment 2026-12-14 (user, EPIC-001 Q41)
 - Point 6: the team module's `ParticipationProvider` returns teams with owner status `PENDING`, `ACCEPTED` **or `REJECTED`**. A declined auction stays in the owner's list marked "Declined" (`myTeam.ownerStatus = REJECTED`), so the owner can still accept while DRAFT. See the ADR-0017 amendment of the same date.
+
+## Clarification 2026-12-14 (EPIC-001 story sign-off SPI sync)
+Finalized cross-module SPI details confirmed across the approved EPIC-001 stories (FEAT-002, FEAT-003, FEAT-004, FEAT-006, FEAT-017, FEAT-021, FEAT-022, FEAT-023):
+- **`UserDirectory` / `UserSummary` (`auth` public API):** `UserSummary(id, firstName, lastName, phoneMasked)` carries `phoneMasked` derived inside `auth`, and `UserDirectory` exposes `findByPhone`, `findById`, and batch `findByIds`. Because `team_team` stores only `owner_user_id`, `team` reads `owner.phoneMasked` from `UserSummary` without ever receiving raw E.164 phone numbers.
+- **`TeamDirectory` (`team` public API):** exposes `ownerStatus` per team (alongside `id`, `name`, `logoUrl`, `ownerUserId`) so `bidding` enforces `403 NOT_TEAM_OWNER` for `PENDING`/`REJECTED` owners on DRAFT/COMPLETED auctions (ADR-0022).
+- **`UserRegistered` listener (`player`):** calls `AuctionDirectory.findStatusesByIds(auctionIds)` (ADR-0017) to link unlinked rows only in `DRAFT` and `LIVE` auctions (excluding `COMPLETED`) without querying `auction_auction`.
+- **Related SPI clarifications:** `AuctionRef.maxPlayersPerTeam` and batch count providers (ADR-0015), `AuctionDirectory.findById`/`findStatusesByIds` (ADR-0017), and `PlayerLots` (`availableBasePrices`, `statusCounts`, `findById`) + `bidding_lot.lot_id` (ADR-0022).
