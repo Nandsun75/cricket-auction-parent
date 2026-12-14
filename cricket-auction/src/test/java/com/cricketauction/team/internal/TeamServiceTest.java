@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -250,6 +252,85 @@ class TeamServiceTest {
         when(repository.deleteByIdAndAuctionId(99L, AUCTION_ID)).thenReturn(0);
 
         assertApiError(() -> service.delete(PUBLIC_ID, "99", AUCTIONEER_ID), 404, "TEAM_NOT_FOUND");
+    }
+
+    @Test
+    void acceptByTeamOwnerUpdatesStatusAndRespondedAtAndShowsMaskedPhone() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, OWNER1_ID, ChangeScope.TEAM_OWNER_RESPONSE))
+                .thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 0L)))
+                .thenReturn(Optional.of(team(OwnerStatus.ACCEPTED, NOW, 1L)));
+        when(repository.updateOwnerResponse(7L, AUCTION_ID, OWNER1_ID, OwnerStatus.ACCEPTED, NOW)).thenReturn(1);
+        when(userDirectory.findById(OWNER1_ID))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+
+        TeamResponse response = service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.ACCEPTED);
+
+        assertThat(response.owner().status()).isEqualTo(OwnerStatus.ACCEPTED);
+        assertThat(response.owner().phoneMasked()).isEqualTo("98******10");
+        assertThat(response.version()).isEqualTo(1L);
+        verify(repository).updateOwnerResponse(7L, AUCTION_ID, OWNER1_ID, OwnerStatus.ACCEPTED, NOW);
+    }
+
+    @Test
+    void sameAnswerAgainIsIdempotentWithVersionUnchanged() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, OWNER1_ID, ChangeScope.TEAM_OWNER_RESPONSE))
+                .thenReturn(draftAuction());
+        TeamRow rejected = team(OwnerStatus.REJECTED, NOW.minusSeconds(60), 3L);
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(rejected));
+        when(repository.updateOwnerResponse(7L, AUCTION_ID, OWNER1_ID, OwnerStatus.REJECTED, NOW)).thenReturn(0);
+        when(userDirectory.findById(OWNER1_ID))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+
+        TeamResponse response = service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.REJECTED);
+
+        assertThat(response.owner().status()).isEqualTo(OwnerStatus.REJECTED);
+        assertThat(response.version()).isEqualTo(3L);
+    }
+
+    @Test
+    void respondChecksTeamNotFoundBeforeNotTeamOwnerBeforeAuctionLocked() {
+        AuctionRef live = new AuctionRef(AUCTION_ID, PUBLIC_ID, AUCTIONEER_ID, AuctionStatus.LIVE, 1_000L, 100_000L, 15);
+        when(auctionGuard.lockForChange(eq(PUBLIC_ID), anyLong(), eq(ChangeScope.TEAM_OWNER_RESPONSE)))
+                .thenReturn(live);
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(team(OwnerStatus.ACCEPTED, NOW, 1L)));
+
+        // non-numeric and unknown team ids → 404 even for a non-owner and a LIVE auction
+        assertApiError(() -> service.respond(PUBLIC_ID, "abc", OWNER2_ID, OwnerStatus.ACCEPTED), 404, "TEAM_NOT_FOUND");
+        assertApiError(() -> service.respond(PUBLIC_ID, "0", OWNER2_ID, OwnerStatus.ACCEPTED), 404, "TEAM_NOT_FOUND");
+        when(repository.findByIdAndAuctionId(99L, AUCTION_ID)).thenReturn(Optional.empty());
+        assertApiError(() -> service.respond(PUBLIC_ID, "99", OWNER2_ID, OwnerStatus.ACCEPTED), 404, "TEAM_NOT_FOUND");
+        // another user (auctioneer included) → 403 before the LIVE check
+        assertApiError(() -> service.respond(PUBLIC_ID, "7", OWNER2_ID, OwnerStatus.REJECTED), 403, "NOT_TEAM_OWNER");
+        assertApiError(() -> service.respond(PUBLIC_ID, "7", AUCTIONEER_ID, OwnerStatus.REJECTED), 403,
+                "NOT_TEAM_OWNER");
+        // the owner on a LIVE auction → 409
+        assertApiError(() -> service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.REJECTED), 409, "AUCTION_LOCKED");
+
+        verify(repository, never()).updateOwnerResponse(anyLong(), anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void concurrentOwnerChangeOrDeleteDetectedOnReRead() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, OWNER1_ID, ChangeScope.TEAM_OWNER_RESPONSE))
+                .thenReturn(draftAuction());
+        TeamRow ownedByOwner2 = new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER2_ID, OwnerStatus.PENDING,
+                null, 2L, NOW, NOW);
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 1L)))
+                .thenReturn(Optional.of(ownedByOwner2))
+                .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 1L)))
+                .thenReturn(Optional.empty());
+        when(repository.updateOwnerResponse(7L, AUCTION_ID, OWNER1_ID, OwnerStatus.ACCEPTED, NOW)).thenReturn(0);
+
+        assertApiError(() -> service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.ACCEPTED), 403, "NOT_TEAM_OWNER");
+        assertApiError(() -> service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.ACCEPTED), 404, "TEAM_NOT_FOUND");
+    }
+
+    private static TeamRow team(OwnerStatus status, Instant respondedAt, long version) {
+        return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, status, respondedAt, version, NOW, NOW);
     }
 
     private static AuctionRef draftAuction() {

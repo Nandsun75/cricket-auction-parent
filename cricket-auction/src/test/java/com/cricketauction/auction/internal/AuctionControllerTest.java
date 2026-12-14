@@ -108,7 +108,7 @@ class AuctionControllerTest {
         when(auctions.create(eq(42L), any())).thenReturn(new AuctionResponse(
                 PUBLIC_ID, "City Premier League 2027", AuctionStatus.DRAFT,
                 100_000L, 11, 15, 1_000L, 500L, List.of(), 0L, now, now, true,
-                new AuctionTiming.Draft(start, now, false, 0L)));
+                new AuctionTiming.Draft(start, now, false, 0L), null, null));
 
         mvc.perform(post("/api/v1/auctions")
                         .contentType(APPLICATION_JSON)
@@ -120,7 +120,9 @@ class AuctionControllerTest {
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.canManage").value(true))
                 .andExpect(jsonPath("$.timing.scheduledStartAt").value("2027-01-20T13:30:00Z"))
-                .andExpect(jsonPath("$.city").doesNotExist());
+                .andExpect(jsonPath("$.city").doesNotExist())
+                .andExpect(jsonPath("$.startReadiness").doesNotExist())
+                .andExpect(jsonPath("$.actionItems").doesNotExist());
     }
 
     @Test
@@ -150,13 +152,56 @@ class AuctionControllerTest {
         when(auctions.get(eq(PUBLIC_ID), isNull())).thenReturn(new AuctionResponse(
                 PUBLIC_ID, "CPL", AuctionStatus.DRAFT,
                 100_000L, 11, 15, 1_000L, 500L, List.of(), 0L, now, now, false,
-                new AuctionTiming.Draft(start, now, false, 0L)));
+                new AuctionTiming.Draft(start, now, false, 0L),
+                new StartReadiness(3, 12, 14, 3, 0, 0, false), null));
 
         mvc.perform(get("/api/v1/auctions/" + PUBLIC_ID))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.canManage").value(false));
+                .andExpect(jsonPath("$.canManage").value(false))
+                .andExpect(jsonPath("$.startReadiness.teams").value(3))
+                .andExpect(jsonPath("$.startReadiness.players").value(12))
+                .andExpect(jsonPath("$.startReadiness.minPlayersToStart").value(14))
+                .andExpect(jsonPath("$.startReadiness.ownersAccepted").value(3))
+                .andExpect(jsonPath("$.startReadiness.ownersPending").value(0))
+                .andExpect(jsonPath("$.startReadiness.ownersRejected").value(0))
+                .andExpect(jsonPath("$.startReadiness.eligible").value(false))
+                .andExpect(jsonPath("$.actionItems").doesNotExist());
 
         verify(auctions).get(PUBLIC_ID, null);
+    }
+
+    @Test
+    void auctioneerGetRendersActionItemsAndAnEmptyListWhenReady() throws Exception {
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        Instant start = Instant.parse("2027-01-20T13:30:00Z");
+        when(auctions.get(eq(PUBLIC_ID), eq(42L))).thenReturn(new AuctionResponse(
+                PUBLIC_ID, "CPL", AuctionStatus.DRAFT,
+                100_000L, 4, 5, 1_000L, 500L, List.of(), 0L, now, now, true,
+                new AuctionTiming.Draft(start, now, false, 0L),
+                new StartReadiness(3, 12, 14, 1, 1, 1, false),
+                List.of(new ActionItem(ActionItem.Code.OWNERS_PENDING, 1, "1 team owner(s) haven't accepted yet"),
+                        new ActionItem(ActionItem.Code.ADD_PLAYERS, 2,
+                                "Add 2 more players or reduce min players per team to 2"))));
+        when(auctions.get(eq("rEaDy5fG7hJ9"), eq(42L))).thenReturn(new AuctionResponse(
+                "rEaDy5fG7hJ9", "CPL", AuctionStatus.DRAFT,
+                100_000L, 4, 5, 1_000L, 500L, List.of(), 0L, now, now, true,
+                new AuctionTiming.Draft(start, now, false, 0L),
+                new StartReadiness(3, 14, 14, 3, 0, 0, true), List.of()));
+
+        mvc.perform(get("/api/v1/auctions/" + PUBLIC_ID).with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.actionItems.length()").value(2))
+                .andExpect(jsonPath("$.actionItems[0].code").value("OWNERS_PENDING"))
+                .andExpect(jsonPath("$.actionItems[0].count").value(1))
+                .andExpect(jsonPath("$.actionItems[1].code").value("ADD_PLAYERS"))
+                .andExpect(jsonPath("$.actionItems[1].message")
+                        .value("Add 2 more players or reduce min players per team to 2"));
+
+        mvc.perform(get("/api/v1/auctions/rEaDy5fG7hJ9").with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startReadiness.eligible").value(true))
+                .andExpect(jsonPath("$.actionItems").isArray())
+                .andExpect(jsonPath("$.actionItems").isEmpty());
     }
 
     @Test

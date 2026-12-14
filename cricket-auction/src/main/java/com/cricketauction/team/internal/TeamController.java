@@ -1,5 +1,6 @@
 package com.cricketauction.team.internal;
 
+import com.cricketauction.team.OwnerStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import java.net.URI;
 import java.util.List;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Team CRUD endpoints under an auction (FEAT-003).
+ * Team CRUD endpoints under an auction (FEAT-003) and the owner's accept / reject (FEAT-017).
  * Reads are public (optional bearer token computes {@code owner.phoneMasked});
  * writes require an {@code AUCTIONEER} bearer token.
  */
@@ -83,6 +84,33 @@ class TeamController {
             @AuthenticationPrincipal Jwt jwt) {
         teams.delete(auctionId, teamId, userId(jwt));
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{teamId}/accept")
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Accept the invitation to own a team of a DRAFT auction (that team's owner only)",
+            description = "No request body; a body, if sent, is ignored. The same answer again is idempotent "
+                    + "(200, version unchanged); an owner who declined may still accept while DRAFT. "
+                    + "Errors: 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 AUCTION_NOT_FOUND, 404 TEAM_NOT_FOUND, "
+                    + "403 NOT_TEAM_OWNER, 409 AUCTION_LOCKED (checked in this order).")
+    TeamResponse accept(
+            @PathVariable("id") String auctionId,
+            @PathVariable String teamId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return teams.respond(auctionId, teamId, userId(jwt), OwnerStatus.ACCEPTED);
+    }
+
+    @PostMapping("/{teamId}/reject")
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Decline the invitation to own a team of a DRAFT auction (that team's owner only)",
+            description = "No request body; a body, if sent, is ignored. The team stays in the auction with "
+                    + "owner.status REJECTED until the auctioneer changes the owner or removes the team; the owner may "
+                    + "still accept while DRAFT. Same errors and check order as accept.")
+    TeamResponse reject(
+            @PathVariable("id") String auctionId,
+            @PathVariable String teamId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return teams.respond(auctionId, teamId, userId(jwt), OwnerStatus.REJECTED);
     }
 
     private static long userId(Jwt jwt) {

@@ -44,7 +44,11 @@ class AuctionController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "View an auction (public; bearer token optional)")
+    @Operation(summary = "View an auction (public; bearer token optional)",
+            description = "In DRAFT the auction carries startReadiness { teams, players (not SOLD), minPlayersToStart, "
+                    + "ownersAccepted, ownersPending, ownersRejected, eligible }; for the auctioneer it also carries "
+                    + "actionItems [ { code: ADD_TEAMS | OWNERS_PENDING | OWNERS_REJECTED | ADD_PLAYERS, count, message } ] "
+                    + "([] when ready to start). Neither key is present in LIVE or COMPLETED (FEAT-017).")
     AuctionResponse get(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
         Long actingUserId = jwt == null ? null : userId(jwt);
         return auctions.get(id, actingUserId);
@@ -52,7 +56,10 @@ class AuctionController {
 
     @GetMapping
     @PreAuthorize("hasRole('AUCTIONEER')")
-    @Operation(summary = "List auctions the caller takes part in")
+    @Operation(summary = "List auctions the caller takes part in",
+            description = "Items carry myRoles (AUCTIONEER, TEAM_OWNER, PLAYER) and myTeam { id, name, ownerStatus } "
+                    + "for a team owner, declined invitations included (filter with ?role=TEAM_OWNER). The caller's "
+                    + "own DRAFT items also carry actionItems, as on the auction GET (FEAT-017).")
     AuctionPageResponse list(
             @Parameter(description = "Repeatable status filter: DRAFT, LIVE, COMPLETED")
             HttpServletRequest http,

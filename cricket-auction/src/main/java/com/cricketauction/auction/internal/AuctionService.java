@@ -7,6 +7,8 @@ import com.cricketauction.auction.BidSlab;
 import com.cricketauction.auction.ParticipationProvider;
 import com.cricketauction.auction.ParticipationRole;
 import com.cricketauction.auction.PlayerCountProvider;
+import com.cricketauction.auction.TeamCountProvider;
+import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
 import com.cricketauction.auction.TeamParticipation;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.web.ApiException;
@@ -18,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,7 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Auction CRUD and participation list (FEAT-002). */
+/** Auction CRUD and participation list (FEAT-002), start readiness and action items (FEAT-017). */
 @Service
 class AuctionService {
 
@@ -34,6 +37,7 @@ class AuctionService {
 
     private final AuctionRepository repository;
     private final PlayerCountProvider playerCounts;
+    private final TeamCountProvider teamCounts;
     private final List<ParticipationProvider> participationProviders;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -41,11 +45,13 @@ class AuctionService {
     AuctionService(
             AuctionRepository repository,
             PlayerCountProvider playerCounts,
+            TeamCountProvider teamCounts,
             List<ParticipationProvider> participationProviders,
             ApplicationEventPublisher events,
             Clock clock) {
         this.repository = repository;
         this.playerCounts = playerCounts;
+        this.teamCounts = teamCounts;
         this.participationProviders = List.copyOf(participationProviders);
         this.events = events;
         this.clock = clock;
@@ -70,7 +76,20 @@ class AuctionService {
                 .orElseThrow(AuctionService::notFound);
         List<BidSlab> slabs = repository.findSlabs(row.id());
         boolean canManage = actingUserId != null && row.ownerUserId() == actingUserId;
-        return AuctionResponse.from(row, slabs, canManage, nowMicros());
+        AuctionResponse response = AuctionResponse.from(row, slabs, canManage, nowMicros());
+        if (row.status() != AuctionStatus.DRAFT) {
+            return response;
+        }
+        // FEAT-017 BR-10, BR-11: DRAFT only, GET only; counted without a lock (Start re-checks, FEAT-008).
+        OwnerStatusCounts owners = Objects.requireNonNullElse(
+                teamCounts.ownerStatusCounts(row.id()), OwnerStatusCounts.ZERO);
+        int players = playerCounts.countAvailablePlayers(row.id());
+        StartReadiness readiness = StartEligibility.readiness(
+                players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+        List<ActionItem> items = canManage
+                ? StartEligibility.actionItems(readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam())
+                : null;
+        return response.withStart(readiness, items);
     }
 
     @Transactional(readOnly = true)
@@ -112,8 +131,9 @@ class AuctionService {
                 : repository.findPage(userId, includeOwned, matchingParticipantIds, query.statuses(),
                         query.size(), offset);
 
+        Map<Long, List<ActionItem>> actionItemsByAuction = actionItemsForOwnedDrafts(rows, userId);
         List<AuctionListItem> items = rows.stream()
-                .map(row -> toListItem(row, userId, rolesByAuction, teamByAuction))
+                .map(row -> toListItem(row, userId, rolesByAuction, teamByAuction, actionItemsByAuction))
                 .toList();
         return new AuctionPageResponse(items, query.page(), query.size(), total);
     }
@@ -201,11 +221,40 @@ class AuctionService {
         throw last;
     }
 
+    /**
+     * Action items of the caller's own DRAFT auctions on one page (FEAT-017 BR-11), with one batch call per
+     * provider for the whole page and none when the page has no such item (BR-12, FEAT-002 BR-20).
+     */
+    private Map<Long, List<ActionItem>> actionItemsForOwnedDrafts(List<AuctionRow> rows, long userId) {
+        List<AuctionRow> ownedDrafts = rows.stream()
+                .filter(row -> row.ownerUserId() == userId && row.status() == AuctionStatus.DRAFT)
+                .toList();
+        if (ownedDrafts.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = ownedDrafts.stream().map(AuctionRow::id).toList();
+        Map<Long, OwnerStatusCounts> ownersById = Objects.requireNonNullElse(
+                teamCounts.ownerStatusCountsByAuction(ids), Map.of());
+        Map<Long, Integer> playersById = Objects.requireNonNullElse(
+                playerCounts.countAvailablePlayersByAuction(ids), Map.of());
+        Map<Long, List<ActionItem>> result = new HashMap<>();
+        for (AuctionRow row : ownedDrafts) {
+            OwnerStatusCounts owners = ownersById.getOrDefault(row.id(), OwnerStatusCounts.ZERO);
+            int players = playersById.getOrDefault(row.id(), 0);
+            StartReadiness readiness = StartEligibility.readiness(
+                    players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+            result.put(row.id(), StartEligibility.actionItems(
+                    readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam()));
+        }
+        return result;
+    }
+
     private static AuctionListItem toListItem(
             AuctionRow row,
             long userId,
             Map<Long, EnumSet<ParticipationRole>> rolesByAuction,
-            Map<Long, TeamParticipation> teamByAuction) {
+            Map<Long, TeamParticipation> teamByAuction,
+            Map<Long, List<ActionItem>> actionItemsByAuction) {
         boolean isOwner = row.ownerUserId() == userId;
         EnumSet<ParticipationRole> roles = EnumSet.noneOf(ParticipationRole.class);
         if (isOwner) {
@@ -224,7 +273,8 @@ class AuctionService {
                 row.completedAt(),
                 isOwner,
                 List.copyOf(roles),
-                teamByAuction.get(row.id()));
+                teamByAuction.get(row.id()),
+                actionItemsByAuction.get(row.id()));
     }
 
     private static boolean intersects(Set<ParticipationRole> left, Set<ParticipationRole> right) {
