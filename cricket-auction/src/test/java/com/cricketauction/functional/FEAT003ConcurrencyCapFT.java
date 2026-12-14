@@ -42,9 +42,10 @@ class FEAT003ConcurrencyCapFT extends FunctionalTestBase {
     void concurrentAddsRespectPerAuctionCapAcrossTenFreshAuctions() throws Exception {
         TestUser a = registerUserAccount("Asha", "Rao");
         // Owners can own teams in different auctions (BR-5), so register 8 owners once and reuse across fresh auctions
+        String[] ownerNames = {"Arjun", "Bhavna", "Chandra", "Deepak", "Esha", "Farhan", "Gauri", "Harish"};
         List<TestUser> owners = new ArrayList<>(8);
-        for (int i = 1; i <= 8; i++) {
-            owners.add(registerUserAccount("CapOwner" + i, "Test"));
+        for (String name : ownerNames) {
+            owners.add(registerUserAccount(name, "Owner"));
         }
 
         ExecutorService pool = Executors.newFixedThreadPool(5);

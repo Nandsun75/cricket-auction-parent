@@ -283,8 +283,10 @@ class FEAT003TeamCreateFT extends FunctionalTestBase {
         String auctionId = createDraftAuction(auctioneer);
 
         char[] digits = {'6', '7', '8', '9'};
-        for (char d : digits) {
-            TestUser owner = registerUserWithLeadingDigit("Owner" + d, "Test", d);
+        String[] names = {"Sixer", "Sevener", "Eighter", "Niner"};
+        for (int i = 0; i < digits.length; i++) {
+            char d = digits[i];
+            TestUser owner = registerUserWithLeadingDigit(names[i], "Owner", d);
             createTeam(auctioneer.accessToken(), auctionId, "Team " + d, owner.phone())
                     .then()
                     .body("owner.phoneMasked", equalTo(owner.phoneMasked()));
@@ -438,9 +440,10 @@ class FEAT003TeamCreateFT extends FunctionalTestBase {
         TestUser a = registerUserAccount("Asha", "Rao");
         String auctionId = createDraftAuction(a);
 
-        for (int i = 1; i <= 4; i++) {
-            TestUser owner = registerUserAccount("Owner" + i, "Default");
-            postTeam(a.accessToken(), auctionId, teamBody("Default Team " + i, owner.phone()))
+        String[] ownerNames = {"Alpha", "Beta", "Gamma", "Delta"};
+        for (int i = 0; i < ownerNames.length; i++) {
+            TestUser owner = registerUserAccount(ownerNames[i], "Default");
+            postTeam(a.accessToken(), auctionId, teamBody("Default Team " + (i + 1), owner.phone()))
                     .then()
                     .statusCode(201);
         }
