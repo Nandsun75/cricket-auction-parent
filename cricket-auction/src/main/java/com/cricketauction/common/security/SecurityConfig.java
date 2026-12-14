@@ -69,9 +69,11 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/verify",
                         "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/refresh").permitAll()
-                // Bulk upload job reads are owner-only; must precede the public player GET matcher (ADR-0017).
+                // Bulk upload and job reads are owner-only and need AUCTIONEER; must precede the public player
+                // GET matcher (ADR-0017, FEAT-005 BR-1).
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions/*/players/bulk",
-                        "/api/v1/auctions/*/players/bulk/**").authenticated()
+                        "/api/v1/auctions/*/players/bulk/**").hasRole("AUCTIONEER")
+                .requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/players/bulk").hasRole("AUCTIONEER")
                 // Public read-only auction views (ADR-0017, ADR-0022). A bad token still yields 401.
                 .requestMatchers(HttpMethod.GET,
                         "/api/v1/auctions/*",
