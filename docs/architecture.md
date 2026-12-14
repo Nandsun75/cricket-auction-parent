@@ -11,7 +11,7 @@ flowchart LR
     V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs + SSE /live| I
     I --> APP[cricket-auction<br/>one pod in v1: live lot in memory, ADR-0022]
     APP --> PG[(PostgreSQL)]
-    APP --> S3[(MinIO / S3<br/>player photos)]
+    APP --> S3[(MinIO / S3<br/>player photos, team logos)]
     APP -->|OTP via OtpSender port| SMS[SMS provider<br/>fake in local/test]
     APP -->|stdout JSON| L[Alloy -> Loki]
     P[Prometheus] -->|/actuator/prometheus| APP
@@ -26,6 +26,7 @@ flowchart TB
     auction --> common
     team --> auction
     team --> auth
+    team --> media
     player --> auction
     player --> auth
     player --> team
@@ -46,7 +47,7 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 | team | teams, owner (registered user) and invitation status, purse (spent, squad size) |
 | player | players (optionally linked to a registered user), bulk upload jobs, status AVAILABLE / IN_BIDDING / SOLD / UNSOLD, sale columns |
 | bidding | the current lot in memory (ADR-0022), bids, the SSE live hub, the sale transaction (player + team purse + `bidding_lot` + `bidding_bid`), the player card |
-| media | `BlobStorage` interface, photo storage |
+| media | `BlobStorage` interface, player photos and team logos |
 | common | final_log, errors (RFC 7807), security config, executors |
 
 ## Cross-cutting

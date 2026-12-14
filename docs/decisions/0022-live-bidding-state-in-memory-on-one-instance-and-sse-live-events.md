@@ -35,3 +35,13 @@ The current deployment description says "stateless pods, HPA" (architecture.md),
 - SSE connections are limited per auction and per instance (configuration, defaults 1,000 and 5,000) → 503 `LIVE_CONNECTIONS_FULL`; the app then polls `/live/state`.
 - Metrics: live connections, bids accepted/refused, sale latency.
 - **v2, multi-instance:** move the lot to Redis (or keep it in one pod and route by auction id) and fan out events with Redis pub/sub or PostgreSQL LISTEN/NOTIFY. The REST and SSE contracts stay the same.
+
+## Clarification 2026-12-14 (EPIC-001 story sign-off SPI sync)
+Finalized cross-module SPI and schema details confirmed across the approved EPIC-001 stories (FEAT-004, FEAT-007, FEAT-018, FEAT-020, FEAT-023):
+- **`PlayerLots` (player public API):** alongside `putUpRandom`, `recordSale`, `markUnsold`, and `findInBidding`, exposes:
+  - `availableBasePrices(auctionId)` — returns raw nullable `base_price` values so `bidding` maps them through `BidRules.openingBid` (keeping `BidRules` the sole source of opening amounts per ADR-0021);
+  - `statusCounts(auctionId)` — returns `{ available, inBidding, sold, unsold }` so live-state `counts` stay exact after LIVE player adds, deletes, and make-available;
+  - `findById(auctionId, playerId)` — used by the `COMPLETED` player card endpoint (`bidding`, FEAT-020) without reading `player_player`.
+- **`Sold` safe retry (`lot_id` tracking):** `bidding_lot` stores `lot_id uuid NOT NULL UNIQUE` alongside `(auction_id, player_id)` (and the in-memory auction state keeps a `soldByLotId` map), so a retried `POST …/lots/current/sold` with an already-sold `lotId` deterministically returns `200` with the recorded sale instead of `409 NO_OPEN_LOT`.
+- **`TeamDirectory` (`ownerStatus`):** `TeamDirectory` exposes `ownerStatus` per team (ADR-0023) so `bidding` can enforce `403 NOT_TEAM_OWNER` before `409 AUCTION_NOT_LIVE` on DRAFT/COMPLETED auctions when the caller is not an `ACCEPTED` team owner.
+- **`FinalLogFilter` SSE note:** `FinalLogFilter` must bypass `ContentCachingResponseWrapper` for `GET …/live` SSE responses (buffering breaks streaming) and emit the single `final_log` event via `AsyncListener` when the stream ends (FEAT-018).
