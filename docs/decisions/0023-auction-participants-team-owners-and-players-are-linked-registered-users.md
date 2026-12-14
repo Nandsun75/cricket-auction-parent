@@ -32,3 +32,6 @@ Until now every account had the role `AUCTIONEER` and ownership was per auction 
 - The owner's and player's view of an auction is the public read view (ADR-0017); owners get no write rights beyond accept/reject and bids.
 - Owner phone numbers are shown masked to the auctioneer and the owner, and never to public viewers.
 - v2: SMS invite links for unregistered numbers (DLT), which add an `INVITED` state with a token; nothing in v1 blocks that.
+
+## Amendment 2026-12-14 (user, EPIC-001 Q41)
+- Point 6: the team module's `ParticipationProvider` returns teams with owner status `PENDING`, `ACCEPTED` **or `REJECTED`**. A declined auction stays in the owner's list marked "Declined" (`myTeam.ownerStatus = REJECTED`), so the owner can still accept while DRAFT. See the ADR-0017 amendment of the same date.
