@@ -3,10 +3,14 @@ package com.cricketauction.auction.internal;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.AuctionTiming;
 import com.cricketauction.auction.BidSlab;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 
-/** Single-auction response for create, view and edit (FEAT-002 API Contract). */
+/**
+ * Single-auction response for create, view and edit (FEAT-002 API Contract). {@code startReadiness} and
+ * {@code actionItems} are set on {@code GET} only (FEAT-017).
+ */
 record AuctionResponse(
         String id,
         String name,
@@ -21,7 +25,9 @@ record AuctionResponse(
         Instant createdAt,
         Instant updatedAt,
         boolean canManage,
-        AuctionTiming timing) {
+        AuctionTiming timing,
+        @JsonInclude(JsonInclude.Include.NON_NULL) StartReadiness startReadiness,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<ActionItem> actionItems) {
 
     static AuctionResponse from(AuctionRow row, List<BidSlab> slabs, boolean canManage, Instant now) {
         return new AuctionResponse(
@@ -38,6 +44,18 @@ record AuctionResponse(
                 row.createdAt(),
                 row.updatedAt(),
                 canManage,
-                AuctionTiming.of(row.status(), row.scheduledStartAt(), row.startedAt(), row.completedAt(), now));
+                AuctionTiming.of(row.status(), row.scheduledStartAt(), row.startedAt(), row.completedAt(), now),
+                null,
+                null);
+    }
+
+    /**
+     * Adds the DRAFT-only {@code startReadiness} and the auctioneer-only {@code actionItems} of the auction GET
+     * (FEAT-017 BR-10, BR-11); {@code null} leaves the key out.
+     */
+    AuctionResponse withStart(StartReadiness readiness, List<ActionItem> items) {
+        return new AuctionResponse(id, name, status, budgetPerTeam, minPlayersPerTeam, maxPlayersPerTeam, minBid,
+                bidIncrement, bidSlabs, version, createdAt, updatedAt, canManage, timing, readiness,
+                items == null ? null : List.copyOf(items));
     }
 }

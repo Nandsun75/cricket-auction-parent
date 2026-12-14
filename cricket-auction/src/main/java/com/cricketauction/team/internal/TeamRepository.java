@@ -157,6 +157,34 @@ class TeamRepository {
                 .update());
     }
 
+    /**
+     * Guarded owner response (FEAT-017 design note): changes the row only while the caller still owns the team
+     * and the answer differs, so an old owner can never overwrite a newly assigned owner's {@code PENDING}.
+     */
+    int updateOwnerResponse(long id, long auctionId, long ownerUserId, OwnerStatus newStatus, Instant now) {
+        return FinalLog.timed("db", "team.updateOwnerResponse", () -> jdbc
+                .sql("UPDATE team_team "
+                        + "SET owner_status = :newStatus, owner_responded_at = :now, version = version + 1, "
+                        + "updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND owner_user_id = :ownerUserId "
+                        + "AND owner_status <> :newStatus")
+                .param("newStatus", newStatus.name())
+                .param("now", Timestamp.from(now))
+                .param("id", id)
+                .param("auctionId", auctionId)
+                .param("ownerUserId", ownerUserId)
+                .update());
+    }
+
+    /** Teams owned by a user across all auctions (FEAT-017 BR-8), in id order. */
+    List<TeamRow> findByOwnerUserId(long ownerUserId) {
+        return FinalLog.timed("db", "team.findByOwnerUser", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM team_team WHERE owner_user_id = :ownerUserId ORDER BY id ASC")
+                .param("ownerUserId", ownerUserId)
+                .query(TeamRepository::mapRow)
+                .list());
+    }
+
     int deleteByIdAndAuctionId(long id, long auctionId) {
         return FinalLog.timed("db", "team.delete", () -> jdbc
                 .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId")

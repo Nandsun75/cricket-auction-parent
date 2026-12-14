@@ -3,6 +3,7 @@ package com.cricketauction.team.internal;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.common.security.SecurityConfig;
+import com.cricketauction.common.web.ApiException;
 import com.cricketauction.common.web.GlobalExceptionHandler;
 import com.cricketauction.team.OwnerStatus;
 import java.time.Instant;
@@ -28,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -166,6 +169,54 @@ class TeamControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(teams).delete(PUBLIC_ID, "7", 42L);
+    }
+
+    @Test
+    void acceptAndRejectRequireTokenAndRoleAuctioneer() throws Exception {
+        RequestPostProcessor viewer = jwt().jwt(j -> j.subject("201"))
+                .authorities(new SimpleGrantedAuthority("ROLE_VIEWER"));
+
+        for (String action : List.of("/7/accept", "/7/reject")) {
+            mvc.perform(post(BASE + action))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+            mvc.perform(post(BASE + action).with(viewer))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        }
+        verifyNoInteractions(teams);
+    }
+
+    @Test
+    void acceptIgnoresAnyBodyAndPassesCallerAndAnswer() throws Exception {
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        when(teams.respond(PUBLIC_ID, "7", 201L, OwnerStatus.ACCEPTED)).thenReturn(new TeamResponse(
+                7L, PUBLIC_ID, "Hyderabad Hawks",
+                new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.ACCEPTED, "98******10"),
+                null, 1L, now, now));
+
+        mvc.perform(post(BASE + "/7/accept").contentType(APPLICATION_JSON)
+                        .content("{\"status\":\"REJECTED\"}")
+                        .with(auctioneer("201")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.owner.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.owner.phoneMasked").value("98******10"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mvc.perform(post(BASE + "/7/accept").with(auctioneer("201")))
+                .andExpect(status().isOk());
+
+        verify(teams, times(2)).respond(PUBLIC_ID, "7", 201L, OwnerStatus.ACCEPTED);
+    }
+
+    @Test
+    void rejectPassesRejectedAndRendersServiceErrors() throws Exception {
+        when(teams.respond(PUBLIC_ID, "7", 202L, OwnerStatus.REJECTED)).thenThrow(
+                new ApiException(HttpStatus.FORBIDDEN, "NOT_TEAM_OWNER", "Not your team."));
+
+        mvc.perform(post(BASE + "/7/reject").with(auctioneer("202")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("NOT_TEAM_OWNER"));
     }
 
     private static RequestPostProcessor auctioneer(String sub) {

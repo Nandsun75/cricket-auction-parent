@@ -45,7 +45,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Developer component test for FEAT-003 on real PostgreSQL: full CRUD HTTP flow, phoneMasked visibility,
  * invalid JWT on public GET, ownerPhone masking in final_log, AuctionDeleting cleanup, TeamCountProvider /
- * TeamDirectory wiring, and concurrent PUT / POST races.
+ * TeamDirectory wiring, concurrent PUT / POST races, and the FEAT-017 owner accept / reject flow into the owner's
+ * auction list, startReadiness and the auctioneer's actionItems.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
@@ -221,6 +222,89 @@ class TeamComponentTest {
         assertThat(putRace).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 409);
         assertThat(putRace.stream().filter(r -> r.statusCode() == 409).findFirst().orElseThrow().body())
                 .contains("\"errorCode\":\"CONCURRENT_UPDATE\"");
+    }
+
+    @Test
+    void ownerAcceptRejectFlowsIntoOwnerListStartReadinessAndActionItems(CapturedOutput output) throws Exception {
+        UserFixture a = createUser("Anil", "Rao");
+        UserFixture o1 = createUser("Kiran", "Das");
+        UserFixture o2 = createUser("Manoj", null);
+        String tokenA = token(a.id(), List.of("AUCTIONEER"));
+        String tokenO1 = token(o1.id(), List.of("AUCTIONEER"));
+        String tokenO2 = token(o2.id(), List.of("AUCTIONEER"));
+        String auctionId = createAuction(tokenA, "Invitation Cup");
+        String teams = "/api/v1/auctions/" + auctionId + "/teams";
+
+        long t1 = jsonMapper.readTree(send("POST", teams, tokenA, "req-inv-t1",
+                "{\"name\":\"Kochi Kites\",\"ownerPhone\":\"" + o1.localPhone() + "\"}").body()).get("id").asLong();
+        long t2 = jsonMapper.readTree(send("POST", teams, tokenA, "req-inv-t2",
+                "{\"name\":\"Surat Suns\",\"ownerPhone\":\"" + o2.localPhone() + "\"}").body()).get("id").asLong();
+
+        // O1 accepts (a body is ignored), then accepts again: idempotent
+        HttpResponse<String> accept = send("POST", teams + "/" + t1 + "/accept", tokenO1, "req-inv-acc",
+                "{\"status\":\"REJECTED\"}");
+        assertThat(accept.statusCode()).isEqualTo(200);
+        JsonNode accepted = jsonMapper.readTree(accept.body());
+        assertThat(accepted.get("owner").get("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(accepted.get("owner").get("phoneMasked").asText()).isEqualTo(masked(o1.localPhone()));
+        assertThat(accepted.get("version").asLong()).isEqualTo(1L);
+        Timestamp respondedAt = jdbc.sql("SELECT owner_responded_at FROM team_team WHERE id = :id")
+                .param("id", t1).query(Timestamp.class).single();
+        assertThat(respondedAt).isNotNull();
+        HttpResponse<String> again = send("POST", teams + "/" + t1 + "/accept", tokenO1, "req-inv-acc2", null);
+        assertThat(jsonMapper.readTree(again.body()).get("version").asLong()).isEqualTo(1L);
+
+        // Not the team's owner: the auctioneer and the other owner
+        for (String token : List.of(tokenA, tokenO2)) {
+            HttpResponse<String> notOwner = send("POST", teams + "/" + t1 + "/reject", token, "req-inv-no", null);
+            assertThat(notOwner.statusCode()).isEqualTo(403);
+            assertThat(notOwner.body()).contains("\"errorCode\":\"NOT_TEAM_OWNER\"");
+        }
+        assertThat(send("POST", teams + "/abc/accept", tokenO1, "req-inv-abc", null).statusCode()).isEqualTo(404);
+        assertThat(send("POST", "/api/v1/auctions/zZzZzZzZzZzZ/teams/" + t1 + "/accept", tokenO1, "req-inv-404",
+                null).body()).contains("\"errorCode\":\"AUCTION_NOT_FOUND\"");
+
+        // O2 declines: the auction stays in O2's list, marked REJECTED, also with ?role=TEAM_OWNER
+        assertThat(send("POST", teams + "/" + t2 + "/reject", tokenO2, "req-inv-rej", null).statusCode())
+                .isEqualTo(200);
+        HttpResponse<String> o2List = send("GET", "/api/v1/auctions?role=TEAM_OWNER", tokenO2, "req-inv-l2", null);
+        assertThat(o2List.statusCode()).isEqualTo(200);
+        JsonNode o2Item = jsonMapper.readTree(o2List.body()).get("items").get(0);
+        assertThat(o2Item.get("id").asText()).isEqualTo(auctionId);
+        assertThat(o2Item.get("myRoles").toString()).isEqualTo("[\"TEAM_OWNER\"]");
+        assertThat(o2Item.get("myTeam").get("ownerStatus").asText()).isEqualTo("REJECTED");
+        assertThat(o2Item.get("canManage").asBoolean()).isFalse();
+        assertThat(o2Item.has("actionItems")).isFalse();
+
+        // Readiness for everyone; action items only for the auctioneer (m = 11, M = 15, R = 26, no players)
+        JsonNode forA = jsonMapper.readTree(send("GET", "/api/v1/auctions/" + auctionId, tokenA, "req-inv-ga", null)
+                .body());
+        JsonNode readiness = forA.get("startReadiness");
+        assertThat(readiness.get("teams").asInt()).isEqualTo(2);
+        assertThat(readiness.get("players").asInt()).isZero();
+        assertThat(readiness.get("minPlayersToStart").asInt()).isEqualTo(26);
+        assertThat(readiness.get("ownersAccepted").asInt()).isEqualTo(1);
+        assertThat(readiness.get("ownersPending").asInt()).isZero();
+        assertThat(readiness.get("ownersRejected").asInt()).isEqualTo(1);
+        assertThat(readiness.get("eligible").asBoolean()).isFalse();
+        JsonNode items = forA.get("actionItems");
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).get("code").asText()).isEqualTo("OWNERS_REJECTED");
+        assertThat(items.get(0).get("count").asInt()).isEqualTo(1);
+        assertThat(items.get(0).get("message").asText())
+                .isEqualTo("1 team owner(s) declined: change the owner or remove the team");
+        assertThat(items.get(1).get("code").asText()).isEqualTo("ADD_PLAYERS");
+        assertThat(items.get(1).get("count").asInt()).isEqualTo(26);
+        assertThat(items.get(1).get("message").asText()).isEqualTo("Add 26 more players");
+        JsonNode forO1 = jsonMapper.readTree(send("GET", "/api/v1/auctions/" + auctionId, tokenO1, "req-inv-go",
+                null).body());
+        assertThat(forO1.get("startReadiness").get("ownersRejected").asInt()).isEqualTo(1);
+        assertThat(forO1.has("actionItems")).isFalse();
+
+        JsonNode aList = jsonMapper.readTree(send("GET", "/api/v1/auctions", tokenA, "req-inv-la", null).body());
+        assertThat(aList.get("items").get(0).get("actionItems")).isEqualTo(forA.get("actionItems"));
+
+        assertThat(output.getAll()).contains("team.owner.accepted").contains("team.owner.rejected");
     }
 
     private List<HttpResponse<String>> runConcurrently(

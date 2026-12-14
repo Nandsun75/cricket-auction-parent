@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cricketauction.TestcontainersConfiguration;
+import com.cricketauction.auction.AuctionParticipation;
+import com.cricketauction.auction.ParticipationRole;
 import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
+import com.cricketauction.auction.TeamParticipation;
 import com.cricketauction.team.OwnerStatus;
 import com.cricketauction.team.TeamSummary;
 import java.time.Instant;
@@ -26,6 +29,7 @@ import org.springframework.test.context.ActiveProfiles;
     TestcontainersConfiguration.class,
     TeamRepository.class,
     DefaultTeamCountProvider.class,
+    TeamParticipationProvider.class,
     DefaultTeamDirectory.class
 })
 @ActiveProfiles("test")
@@ -41,6 +45,9 @@ class TeamRepositoryTest {
 
     @Autowired
     DefaultTeamDirectory directory;
+
+    @Autowired
+    TeamParticipationProvider participationProvider;
 
     @Autowired
     JdbcClient jdbc;
@@ -129,5 +136,51 @@ class TeamRepositoryTest {
         assertThat(directory.findById(31L, t2)).isEmpty();
         assertThat(directory.findByAuctionAndOwner(30L, 202L)).isPresent();
         assertThat(directory.findByIds(List.of(t1, t3))).containsKeys(t1, t3);
+    }
+    @Test
+    void guardedOwnerResponseSetsStatusRespondedAtAndVersionOnlyForTheCurrentOwnerAndANewAnswer() {
+        long teamId = repo.insert(35L, "Chennai Chargers", 301L, NOW);
+        Instant answeredAt = NOW.plusSeconds(60);
+
+        assertThat(repo.updateOwnerResponse(teamId, 35L, 301L, OwnerStatus.ACCEPTED, answeredAt)).isEqualTo(1);
+        TeamRow accepted = repo.findByIdAndAuctionId(teamId, 35L).orElseThrow();
+        assertThat(accepted.ownerStatus()).isEqualTo(OwnerStatus.ACCEPTED);
+        assertThat(accepted.ownerRespondedAt()).isEqualTo(answeredAt);
+        assertThat(accepted.updatedAt()).isEqualTo(answeredAt);
+        assertThat(accepted.version()).isEqualTo(1L);
+
+        // same answer again: no row changes, version stays
+        assertThat(repo.updateOwnerResponse(teamId, 35L, 301L, OwnerStatus.ACCEPTED, NOW.plusSeconds(120)))
+                .isZero();
+        assertThat(repo.findByIdAndAuctionId(teamId, 35L).orElseThrow().version()).isEqualTo(1L);
+
+        // another user, or the right owner on another auction id: nothing changes
+        assertThat(repo.updateOwnerResponse(teamId, 35L, 302L, OwnerStatus.REJECTED, NOW)).isZero();
+        assertThat(repo.updateOwnerResponse(teamId, 36L, 301L, OwnerStatus.REJECTED, NOW)).isZero();
+
+        // switching the answer
+        assertThat(repo.updateOwnerResponse(teamId, 35L, 301L, OwnerStatus.REJECTED, NOW.plusSeconds(180)))
+                .isEqualTo(1);
+        TeamRow rejected = repo.findByIdAndAuctionId(teamId, 35L).orElseThrow();
+        assertThat(rejected.ownerStatus()).isEqualTo(OwnerStatus.REJECTED);
+        assertThat(rejected.ownerRespondedAt()).isEqualTo(NOW.plusSeconds(180));
+        assertThat(rejected.version()).isEqualTo(2L);
+    }
+
+    @Test
+    void participationProviderListsEveryTeamTheUserOwnsWithItsStatusDeclinedIncluded() {
+        long pending = repo.insert(40L, "Mumbai Mavericks", 401L, NOW);
+        long declined = repo.insert(41L, "Pune Panthers", 401L, NOW);
+        repo.insert(41L, "Goa Gladiators", 402L, NOW);
+        repo.updateOwnerResponse(declined, 41L, 401L, OwnerStatus.REJECTED, NOW);
+
+        List<AuctionParticipation> entries = participationProvider.participations(401L);
+
+        assertThat(entries).containsExactly(
+                new AuctionParticipation(40L, ParticipationRole.TEAM_OWNER,
+                        new TeamParticipation(pending, "Mumbai Mavericks", "PENDING")),
+                new AuctionParticipation(41L, ParticipationRole.TEAM_OWNER,
+                        new TeamParticipation(declined, "Pune Panthers", "REJECTED")));
+        assertThat(participationProvider.participations(499L)).isEmpty();
     }
 }

@@ -4,6 +4,7 @@ import com.cricketauction.auction.AuctionDeleting;
 import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionGuard;
 import com.cricketauction.auction.AuctionRef;
+import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserSummary;
@@ -24,7 +25,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Team CRUD and auction-deletion cleanup (FEAT-003). */
+/** Team CRUD and auction-deletion cleanup (FEAT-003), owner accept / reject (FEAT-017). */
 @Service
 class TeamService {
 
@@ -181,6 +182,50 @@ class TeamService {
         FinalLog.event("domain", "team.deleted", "auctionId=" + auctionPublicId + " teamId=" + teamId);
     }
 
+    /**
+     * The team's owner accepts or declines the invitation (FEAT-017 BR-1..BR-7). Check order inside one
+     * transaction: guard (404 AUCTION_NOT_FOUND, auction row FOR SHARE) → 404 TEAM_NOT_FOUND → 403 NOT_TEAM_OWNER
+     * → 409 AUCTION_LOCKED. The same answer again is idempotent (version unchanged).
+     */
+    @Transactional
+    TeamResponse respond(String auctionPublicId, String rawTeamId, long actingUserId, OwnerStatus answer) {
+        if (answer == OwnerStatus.PENDING) {
+            throw new IllegalArgumentException("An owner answer is ACCEPTED or REJECTED");
+        }
+        AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAM_OWNER_RESPONSE);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        TeamRow existing = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+        if (existing.ownerUserId() != actingUserId) {
+            throw notTeamOwner();
+        }
+        if (auction.status() != AuctionStatus.DRAFT) {
+            FinalLog.event("lifecycle", "edit.rejected", "scope=" + ChangeScope.TEAM_OWNER_RESPONSE
+                    + " status=" + auction.status());
+            throw new ApiException(HttpStatus.CONFLICT, "AUCTION_LOCKED",
+                    "Auction can no longer be edited in status " + auction.status() + ".");
+        }
+
+        int updated = repository.updateOwnerResponse(teamId, auction.id(), actingUserId, answer, nowMicros());
+        TeamRow saved = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+        if (updated == 0) {
+            // Re-read tells apart an idempotent repeat from a concurrent owner change or delete.
+            if (saved.ownerUserId() != actingUserId) {
+                throw notTeamOwner();
+            }
+            if (saved.ownerStatus() != answer) {
+                throw new IllegalStateException("Owner response for team " + teamId + " was not applied");
+            }
+        }
+        UserSummary owner = userDirectory.findById(saved.ownerUserId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Missing owner user " + saved.ownerUserId() + " for team " + saved.id()));
+        FinalLog.event("domain", answer == OwnerStatus.ACCEPTED ? "team.owner.accepted" : "team.owner.rejected",
+                "auctionId=" + auctionPublicId + " teamId=" + teamId + " changed=" + (updated > 0));
+        return TeamResponse.from(auctionPublicId, saved, owner, true);
+    }
+
     @EventListener
     void onAuctionDeleting(AuctionDeleting event) {
         repository.deleteByAuctionId(event.auctionId());
@@ -222,6 +267,11 @@ class TeamService {
 
     private static ApiException teamNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "TEAM_NOT_FOUND", "Team not found.");
+    }
+
+    private static ApiException notTeamOwner() {
+        return new ApiException(HttpStatus.FORBIDDEN, "NOT_TEAM_OWNER",
+                "Only the owner of this team can answer the invitation.");
     }
 
     private static ApiException ownerNotRegistered() {
