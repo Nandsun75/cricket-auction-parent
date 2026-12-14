@@ -132,7 +132,7 @@ WRITE_HINTS = re.compile(
     r"Move-Item|Copy-Item|New-Item|\bpython\b|\bnode\b|\bawk\b)")
 
 KNOWN_ROOTS = ("cricket-auction/", "docker/", "k8s/", "docs/", ".claude/", ".github/", "scripts/", ".mvn/",
-               "src/", "CLAUDE.md", "pom.xml", "mvnw", ".worktrees/")
+               "src/", "CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", ".worktrees/", ".agents/")
 
 
 def path_tokens(cmd, cwd):
@@ -151,7 +151,7 @@ def path_tokens(cmd, cwd):
                 piece = piece[2:]
             if not piece or piece.startswith("-") or "://" in piece:
                 continue
-            if "/" in piece or piece in ("CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd"):
+            if "/" in piece or piece in ("CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", "mvnw.cmd"):
                 if os.path.isabs(piece) or re.match(r"^[A-Za-z]:/", piece):
                     rel, inside = rel_to_repo(piece, cwd)
                     if inside:
@@ -185,7 +185,7 @@ def check_bash(cmd, cwd, policy, agent):
         if "/" in p and not can_read(p, policy, agent):
             deny(f"{agent} may not access '{p}'.")
         if writes and p.startswith(KNOWN_ROOTS) and not can_write(p, me):
-            if "/" in p or p in ("CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd"):
+            if "/" in p or p in ("CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", "mvnw.cmd"):
                 deny(f"{agent} may not modify '{p}' (the command looks like it writes there).")
 
     if agent == "functional-tester":
