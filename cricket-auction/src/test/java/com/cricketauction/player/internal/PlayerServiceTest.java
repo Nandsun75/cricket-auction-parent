@@ -1,9 +1,11 @@
 package com.cricketauction.player.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,11 +43,13 @@ class PlayerServiceTest {
     AuctionDirectory auctionDirectory;
     @Mock
     BlobStorage blobStorage;
+    @Mock
+    PlayerUserLinker userLinker;
 
     @Test
     void failedBlobUploadDoesNotUpdatePlayerRow() {
         PlayerService service = new PlayerService(
-                repository, auctionGuard, auctionDirectory, blobStorage,
+                repository, auctionGuard, auctionDirectory, blobStorage, userLinker,
                 new PlayerProperties(1000), Clock.fixed(NOW, ZoneOffset.UTC));
         AuctionRef ref = new AuctionRef(1L, "aB3dE5fG7hJ9", 42L, AuctionStatus.DRAFT, 1_000L, 100_000L, 15);
         PlayerRow row = new PlayerRow(11L, 1L, "Rohit", "Sharma", PlayerRole.BATSMAN, null, 2_000L,
@@ -62,5 +66,80 @@ class PlayerServiceTest {
                 .extracting("errorCode").isEqualTo("BLOB_STORAGE_UNAVAILABLE");
 
         verify(repository, never()).updatePhotoAvailable(anyLong(), anyLong(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void addStoresTheUserLinkedToThePhone() {
+        PlayerService service = service();
+        PlayerValidator.ValidPlayer valid = new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, "9876500011", null);
+        when(auctionGuard.lockForAdd("aB3dE5fG7hJ9", 42L, ChangeScope.PLAYERS)).thenReturn(ref());
+        when(userLinker.userIdFor("9876500011")).thenReturn(77L);
+        when(repository.insert(1L, valid, 77L, NOW)).thenReturn(11L);
+        when(repository.findByAuctionAndId(1L, 11L)).thenReturn(Optional.of(row("9876500011")));
+
+        PlayerResponse response = service.create("aB3dE5fG7hJ9", 42L, valid);
+
+        assertThat(response).isInstanceOf(PlayerResponse.Owner.class);
+        verify(repository).insert(1L, valid, 77L, NOW);
+    }
+
+    @Test
+    void addWithoutARegisteredUserStoresNoLinkAndStillSaves() {
+        PlayerService service = service();
+        PlayerValidator.ValidPlayer valid = new PlayerValidator.ValidPlayer(
+                "Rahul", null, PlayerRole.BOWLER, "9876500022", null);
+        when(auctionGuard.lockForAdd("aB3dE5fG7hJ9", 42L, ChangeScope.PLAYERS)).thenReturn(ref());
+        when(userLinker.userIdFor("9876500022")).thenReturn(null);
+        when(repository.insert(1L, valid, null, NOW)).thenReturn(12L);
+        when(repository.findByAuctionAndId(1L, 12L)).thenReturn(Optional.of(row("9876500022")));
+
+        service.create("aB3dE5fG7hJ9", 42L, valid);
+
+        verify(repository).insert(1L, valid, null, NOW);
+    }
+
+    @Test
+    void editRechecksTheLinkForTheSavedPhone() {
+        PlayerService service = service();
+        PlayerValidator.ValidPlayer valid = new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, null, null);
+        when(auctionGuard.lockForChange("aB3dE5fG7hJ9", 42L, ChangeScope.PLAYERS)).thenReturn(ref());
+        when(userLinker.userIdFor(null)).thenReturn(null);
+        when(repository.updateAvailable(1L, 11L, 3L, valid, null, NOW)).thenReturn(1);
+        when(repository.findByAuctionAndId(1L, 11L)).thenReturn(Optional.of(row(null)));
+
+        service.update("aB3dE5fG7hJ9", "11", 42L, new PlayerValidator.ValidUpdate(valid, 3L));
+
+        verify(repository).updateAvailable(eq(1L), eq(11L), eq(3L), eq(valid), eq(null), eq(NOW));
+    }
+
+    @Test
+    void editToARegisteredPhoneLinksThatUser() {
+        PlayerService service = service();
+        PlayerValidator.ValidPlayer valid = new PlayerValidator.ValidPlayer(
+                "Virat", null, PlayerRole.BATSMAN, "9876500011", null);
+        when(auctionGuard.lockForChange("aB3dE5fG7hJ9", 42L, ChangeScope.PLAYERS)).thenReturn(ref());
+        when(userLinker.userIdFor("9876500011")).thenReturn(77L);
+        when(repository.updateAvailable(1L, 11L, 0L, valid, 77L, NOW)).thenReturn(1);
+        when(repository.findByAuctionAndId(1L, 11L)).thenReturn(Optional.of(row("9876500011")));
+
+        service.update("aB3dE5fG7hJ9", "11", 42L, new PlayerValidator.ValidUpdate(valid, 0L));
+
+        verify(repository).updateAvailable(1L, 11L, 0L, valid, 77L, NOW);
+    }
+
+    private PlayerService service() {
+        return new PlayerService(repository, auctionGuard, auctionDirectory, blobStorage, userLinker,
+                new PlayerProperties(1000), Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private static AuctionRef ref() {
+        return new AuctionRef(1L, "aB3dE5fG7hJ9", 42L, AuctionStatus.DRAFT, 1_000L, 100_000L, 15);
+    }
+
+    private static PlayerRow row(String phone) {
+        return new PlayerRow(11L, 1L, "Virat", null, PlayerRole.BATSMAN, phone, null,
+                PlayerStatus.AVAILABLE, null, null, null, null, null, 1L, NOW, NOW);
     }
 }

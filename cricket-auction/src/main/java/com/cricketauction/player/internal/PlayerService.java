@@ -26,7 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Player CRUD, photo upload/download and auction deletion cleanup (FEAT-004). */
+/**
+ * Player CRUD, photo upload/download and auction deletion cleanup (FEAT-004). Every add and edit also links the
+ * row to the registered user with its phone, or unlinks it (FEAT-021 BR-1, BR-2).
+ */
 @Service
 class PlayerService {
 
@@ -36,6 +39,7 @@ class PlayerService {
     private final AuctionGuard auctionGuard;
     private final AuctionDirectory auctionDirectory;
     private final BlobStorage blobStorage;
+    private final PlayerUserLinker userLinker;
     private final PlayerProperties properties;
     private final Clock clock;
 
@@ -44,12 +48,14 @@ class PlayerService {
             AuctionGuard auctionGuard,
             AuctionDirectory auctionDirectory,
             BlobStorage blobStorage,
+            PlayerUserLinker userLinker,
             PlayerProperties properties,
             Clock clock) {
         this.repository = repository;
         this.auctionGuard = auctionGuard;
         this.auctionDirectory = auctionDirectory;
         this.blobStorage = blobStorage;
+        this.userLinker = userLinker;
         this.properties = properties;
         this.clock = clock;
     }
@@ -72,7 +78,7 @@ class PlayerService {
         Instant now = nowMicros();
         long id;
         try {
-            id = repository.insert(auction.id(), valid, now);
+            id = repository.insert(auction.id(), valid, userLinker.userIdFor(valid.phone()), now);
         } catch (DuplicateKeyException e) {
             throw duplicatePhone();
         }
@@ -112,7 +118,8 @@ class PlayerService {
         Instant now = nowMicros();
         int updated;
         try {
-            updated = repository.updateAvailable(auction.id(), playerId, update.version(), update.player(), now);
+            updated = repository.updateAvailable(auction.id(), playerId, update.version(), update.player(),
+                    userLinker.userIdFor(update.player().phone()), now);
         } catch (DuplicateKeyException e) {
             throw duplicatePhone();
         }
