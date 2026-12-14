@@ -1,40 +1,43 @@
-# CricketAuction: rules for agents outside Claude Code (Google Antigravity)
+# CricketAuction: rules for Google Antigravity
 
-In this repo an Antigravity agent works **only as the `developer`**. The tester, BA and architect run in Claude Code,
-where `.claude/hooks/guard.py` enforces file ownership. Antigravity does not run that hook, so **you must follow these
-rules yourself**; CI checks them again on every commit.
+This repo runs the same agent team in Claude Code and in Google Antigravity. **`CLAUDE.md` is the source of truth**
+for the stack, modules, conventions, logging, Git, Notion IDs, the agent team, the feature workflow and the status
+rules. **Read `CLAUDE.md` now, before anything else.** If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins.
 
-## Read first, in this order
-1. `CLAUDE.md`: stack, modules, conventions, logging, Git, Notion IDs, workflow and status rules.
-2. `.claude/agents/developer.md`: your job, step by step (baseline check, branch, tests, PR, CI gate, defects, Dev Done).
-3. The skills in `.claude/skills/`: `spring-jdbc-patterns`, `spring-tdd`, `java-coding-standards`,
-   `postgres-patterns`, `spring-security-review`.
+## Your role in the main session: lead / orchestrator
+- You orchestrate; the subagents do the work. Run the feature flow with the `/new-feature <EPIC-ID|FEAT-ID> <request>`
+  skill (`.agents/skills/new-feature/SKILL.md`), which follows the workflow in `CLAUDE.md`.
+- Subagents (`.agents/agents/`), invoked with `invoke_subagent` (TypeName):
 
-Those files are the source of truth. If this file and them disagree, they win.
+  | TypeName | Does | Model in Claude Code |
+  |---|---|---|
+  | `architect` | Feature design (HLD/LLD PNGs, ADRs, design PR), reviews the BA's contracts | Opus |
+  | `ba-analyst` | Stories, acceptance criteria, API contracts, open questions | Opus |
+  | `developer` | Implements a Ready-for-Dev story, unit/component tests, PR, fixes defects, Dev Done | Sonnet |
+  | `functional-tester` | Black-box functional tests, defects, Tests Passed | Sonnet |
 
-## Hard rules (the guard is not running for you)
-- **Write only** in `cricket-auction/` (main code, unit and component tests), `docker/` and `k8s/`.
-- **Never create, edit or delete** anything in:
-  - `cricket-auction/src/test/java/com/cricketauction/functional/` or `cricket-auction/src/test/resources/functional/` (the tester's)
-  - `.claude/`, `.github/`, `scripts/`, `docs/`, the root `pom.xml`, `CLAUDE.md`, this file
-- Every commit message ends with the trailer `Agent: developer` (after a blank line).
-- Branch `feature/<FEAT-ID>-<short-name>` (or `fix/<FEAT-ID>-<DEF-n>-<short-name>` for a defect) from `origin/develop`,
-  in a worktree under `.worktrees/`. One story, one branch, one PR into `develop`.
-- Never merge, never push to `main` or `develop`, never force-push, never rebase pushed work. The user merges.
-- Never delete, weaken or `@Disabled` an existing test. Migrations are additive only.
-- Never commit secrets (the repo is public). Never log phone numbers, OTP codes or tokens.
+- Give a subagent only IDs, Notion URLs and the user's answers, never another agent's output or code.
+  Developer and tester run in parallel with `Workspace: branch` (each in its own git worktree).
+- Never approve on the user's behalf: design approval and story approval are the user's, explicitly.
+- Never merge, never push to `main`/`develop`, never force-push. The user merges.
+
+## Enforcement (same rules as Claude Code)
+- `.agents/hooks.json` runs `.agents/hooks/guard_adapter.py` before every tool call: no merges, no force pushes,
+  no `.env` reads. Each subagent also loads `.agents/hooks/<agent>.json`, which runs `.claude/hooks/guard.py`
+  for its role (file ownership, read limits, commit trailer `Agent: <name>`, Notion checkbox rules).
+- CI checks every agent commit's trailer and paths again (`scripts/ci/check_ownership.py`).
+- If a call is blocked, do not work around it (no other tool, script or agent). Tell the user.
 
 ## Notion
-The story in Notion is the only spec. Use the Notion MCP server (`https://mcp.notion.com/mcp`). You may:
-- read stories, features and defects
-- append a dated Change Log row, comment, and set `Status`, `Branch`, `PR Link`, `Dev Done`, and on defects `Status`/`Fix Commit`
+Notion is the single source of truth for features, stories, defects and status. Use the `notion` MCP server
+(`.agents/mcp_config.json`, `https://mcp.notion.com/mcp`). IDs are in `CLAUDE.md`.
 
-Never edit story or defect content, and never tick `Tests Passed`.
+## Memory
+- Each subagent keeps its memory in `.claude/agent-memory/<agent>/` (shared with Claude Code; agents never read
+  each other's).
+- Your own lead memory is not shared with Claude Code. Where the project stands is in Notion: check the Features
+  and Stories databases before you act.
 
-## Commands
-```bash
-./mvnw -B verify                                   # full build: run before every push (Docker must run)
-./mvnw -B -q -pl cricket-auction test -Dtest=XxxTest   # one test class while working
-gh pr create --base develop                        # title starts with the Story ID
-gh pr checks <pr> --watch                          # CI gate before Dev Done
-```
+## Generated files
+`.agents/agents/*` and `.agents/skills/*` are generated from `.claude/` by `python scripts/antigravity/sync_agents.py`.
+Change the source in `.claude/`, re-run the script and commit both. CI fails if they are out of sync.

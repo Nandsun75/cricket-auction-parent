@@ -26,6 +26,8 @@ jobs:
           python-version: "3.12"
       - name: Guard hook self-test
         run: python scripts/ci/test_guard.py
+      - name: Antigravity setup in sync with .claude
+        run: python scripts/antigravity/sync_agents.py --check
       - name: Commit ownership (Agent trailers)
         if: github.event_name == 'pull_request'
         run: python scripts/ci/check_ownership.py "origin/${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}"

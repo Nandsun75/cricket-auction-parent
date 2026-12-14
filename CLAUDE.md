@@ -14,6 +14,7 @@ stories, HLD/LLD diagrams (as PNGs), defects and status**; this repo holds code,
 | `docs/` | `architecture.md`, ADRs in `decisions/`, `templates/adr.md`, diagram sources in `design/<EPIC-ID>/` | `architect` (and lead) |
 | `.claude/` | agents, hooks, commands, project skills (`skills/`), settings, agent memory | lead |
 | `.github/`, `scripts/`, root `pom.xml` | CI and build | lead |
+| `.agents/`, `AGENTS.md` | Google Antigravity setup: same team and guard (`.agents/agents|skills` generated from `.claude/` by `scripts/antigravity/sync_agents.py`) | lead |
 
 Future microservices become new sibling Maven modules next to `cricket-auction/`, each with its own `functional` test package.
 
