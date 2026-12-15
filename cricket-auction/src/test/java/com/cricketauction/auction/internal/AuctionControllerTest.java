@@ -282,6 +282,65 @@ class AuctionControllerTest {
         verifyNoInteractions(auctions);
     }
 
+    @Test
+    void completeReturnsCompletedAuctionAndIgnoresAnyBodyOrContentType() throws Exception {
+        Instant scheduled = Instant.parse("2027-01-20T13:30:00Z");
+        Instant startedAt = Instant.parse("2027-01-20T12:00:00Z");
+        Instant completedAt = Instant.parse("2027-01-20T16:05:00Z");
+        when(auctions.complete(eq(PUBLIC_ID), eq(42L))).thenReturn(new AuctionResponse(
+                PUBLIC_ID, "CPL", AuctionStatus.COMPLETED,
+                100_000L, 4, 5, 1_000L, 500L, List.of(), 2L, startedAt, completedAt, true,
+                new AuctionTiming.Completed(scheduled, startedAt, completedAt), null, null, null));
+
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete").with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.canManage").value(true))
+                .andExpect(jsonPath("$.timing.scheduledStartAt").value("2027-01-20T13:30:00Z"))
+                .andExpect(jsonPath("$.timing.startedAt").value("2027-01-20T12:00:00Z"))
+                .andExpect(jsonPath("$.timing.completedAt").value("2027-01-20T16:05:00Z"))
+                .andExpect(jsonPath("$.timing.serverTime").doesNotExist())
+                .andExpect(jsonPath("$.timing.delayed").doesNotExist())
+                .andExpect(jsonPath("$.timing.delaySeconds").doesNotExist())
+                .andExpect(jsonPath("$.startReadiness").doesNotExist())
+                .andExpect(jsonPath("$.actionItems").doesNotExist())
+                .andExpect(jsonPath("$.startedEarly").doesNotExist());
+
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"status\":\"DRAFT\"}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete")
+                        .contentType(TEXT_PLAIN)
+                        .content("ignored")
+                        .with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+    }
+
+    @Test
+    void completeNeedsAValidTokenWithTheAuctioneerRoleAndRendersConflictErrors() throws Exception {
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete")
+                        .with(jwt().jwt(j -> j.subject("42")).authorities(new SimpleGrantedAuthority("ROLE_VIEWER"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        verifyNoInteractions(auctions);
+
+        when(auctions.complete(eq(PUBLIC_ID), eq(42L))).thenThrow(
+                new ApiException(HttpStatus.CONFLICT, "BIDDING_IN_PROGRESS",
+                        "Cannot complete auction while a player is in bidding."));
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/complete").with(auctioneer("42")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("BIDDING_IN_PROGRESS"));
+    }
+
     private static RequestPostProcessor auctioneer(String sub) {
         return jwt().jwt(j -> j.subject(sub)).authorities(new SimpleGrantedAuthority("ROLE_AUCTIONEER"));
     }

@@ -26,6 +26,12 @@ class DefaultPlayerCountProvider implements PlayerCountProvider {
 
     @Override
     @Transactional(readOnly = true)
+    public int countPlayersWithStatusAvailable(long auctionId) {
+        return repository.countStatusAvailable(auctionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<Long, Integer> countAvailablePlayersByAuction(Collection<Long> auctionIds) {
         return repository.countAvailableByAuction(auctionIds);
     }

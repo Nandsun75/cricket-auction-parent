@@ -239,6 +239,66 @@ class PlayerRepositoryTest {
         assertThat(repo.findUnlinkedAuctionIdsByPhone(phone)).containsExactly(completed);
     }
 
+    @Test
+    void countStatusAvailableAndMarkAvailableUnsoldTouchOnlyAvailableRowsInThatAuction() {
+        long auction = 5001L;
+        long otherAuction = 5002L;
+        Instant created = NOW;
+        Instant priorUpdate = NOW.plusSeconds(30);
+        Instant completedAt = NOW.plusSeconds(120);
+
+        long avail1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Avail1", null, PlayerRole.BATSMAN, null, 2_000L), null, created);
+        long avail2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Avail2", null, PlayerRole.BOWLER, null, null), null, created);
+        long prevUnsold = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "PrevUnsold", null, PlayerRole.ALL_ROUNDER, null, 3_000L), null, created);
+        long sold = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Sold", null, PlayerRole.WICKET_KEEPER, null, 4_000L), null, created);
+        long otherAvail = repo.insert(otherAuction, new PlayerValidator.ValidPlayer(
+                "OtherAvail", null, PlayerRole.BATSMAN, null, null), null, created);
+
+        jdbc.sql("UPDATE player_player SET status = 'UNSOLD', version = 3, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(priorUpdate)).param("id", prevUnsold).update();
+        jdbc.sql("UPDATE player_player SET status = 'SOLD', sold_price = 5000, sold_team_id = 88, "
+                        + "sold_at = :ts, version = 4, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(priorUpdate)).param("id", sold).update();
+
+        // countStatusAvailable counts only AVAILABLE (2), whereas FEAT-004's countAvailable counts <> SOLD (3)
+        assertThat(repo.countStatusAvailable(auction)).isEqualTo(2);
+        assertThat(repo.countAvailable(auction)).isEqualTo(3);
+
+        assertThat(repo.markAvailableUnsold(auction, completedAt)).isEqualTo(2);
+        assertThat(repo.countStatusAvailable(auction)).isZero();
+
+        PlayerRow r1 = repo.findByAuctionAndId(auction, avail1).orElseThrow();
+        PlayerRow r2 = repo.findByAuctionAndId(auction, avail2).orElseThrow();
+        assertThat(r1.status()).isEqualTo(PlayerStatus.UNSOLD);
+        assertThat(r1.version()).isEqualTo(1L);
+        assertThat(r1.updatedAt()).isEqualTo(completedAt);
+        assertThat(r1.basePrice()).isEqualTo(2_000L);
+        assertThat(r2.status()).isEqualTo(PlayerStatus.UNSOLD);
+        assertThat(r2.version()).isEqualTo(1L);
+        assertThat(r2.updatedAt()).isEqualTo(completedAt);
+
+        // Already-UNSOLD and SOLD rows keep exact status, version, and updated_at
+        PlayerRow rPrevUnsold = repo.findByAuctionAndId(auction, prevUnsold).orElseThrow();
+        assertThat(rPrevUnsold.status()).isEqualTo(PlayerStatus.UNSOLD);
+        assertThat(rPrevUnsold.version()).isEqualTo(3L);
+        assertThat(rPrevUnsold.updatedAt()).isEqualTo(priorUpdate);
+
+        PlayerRow rSold = repo.findByAuctionAndId(auction, sold).orElseThrow();
+        assertThat(rSold.status()).isEqualTo(PlayerStatus.SOLD);
+        assertThat(rSold.version()).isEqualTo(4L);
+        assertThat(rSold.updatedAt()).isEqualTo(priorUpdate);
+
+        // Other auction's AVAILABLE player is untouched
+        PlayerRow rOther = repo.findByAuctionAndId(otherAuction, otherAvail).orElseThrow();
+        assertThat(rOther.status()).isEqualTo(PlayerStatus.AVAILABLE);
+        assertThat(rOther.version()).isZero();
+        assertThat(rOther.updatedAt()).isEqualTo(created);
+    }
+
     private Long userIdOf(long playerId) {
         return jdbc.sql("SELECT user_id FROM player_player WHERE id = :id")
                 .param("id", playerId)

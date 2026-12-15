@@ -115,6 +115,17 @@ class AuctionController {
         return auctions.start(id, userId(jwt));
     }
 
+    @PostMapping("/{id}/complete")
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Complete a LIVE auction (LIVE -> COMPLETED, owner only)",
+            description = "No request body: a body or Content-Type, if sent, is ignored. Marks remaining "
+                    + "AVAILABLE players as UNSOLD and locks the auction, teams and players permanently. "
+                    + "Checks in this order: 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 AUCTION_NOT_FOUND, "
+                    + "403 NOT_AUCTION_OWNER, 409 AUCTION_NOT_COMPLETABLE, 409 BIDDING_IN_PROGRESS (FEAT-010).")
+    AuctionResponse complete(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
+        return auctions.complete(id, userId(jwt));
+    }
+
     private static long userId(Jwt jwt) {
         return Long.parseLong(jwt.getSubject());
     }
