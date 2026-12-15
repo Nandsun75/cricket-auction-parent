@@ -2,6 +2,7 @@ package com.cricketauction.auction.internal;
 
 import com.cricketauction.auction.AuctionDeleting;
 import com.cricketauction.auction.AuctionParticipation;
+import com.cricketauction.auction.AuctionStarted;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.BidSlab;
 import com.cricketauction.auction.ParticipationProvider;
@@ -28,8 +29,12 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Auction CRUD and participation list (FEAT-002), start readiness and action items (FEAT-017). */
+/**
+ * Auction CRUD and participation list (FEAT-002), start readiness and action items (FEAT-017), Start (FEAT-008).
+ */
 @Service
 class AuctionService {
 
@@ -207,6 +212,79 @@ class AuctionService {
         events.publishEvent(new AuctionDeleting(row.id()));
         repository.deleteById(row.id());
         FinalLog.event("domain", "auction.deleted", "publicId=" + row.publicId());
+    }
+
+    /**
+     * Starts a DRAFT auction (FEAT-008). Check order (BR-10, ADR-0018): 404 AUCTION_NOT_FOUND → 403
+     * NOT_AUCTION_OWNER → 409 AUCTION_NOT_STARTABLE → 409 OWNER_HAS_LIVE_AUCTION → 409 BULK_UPLOAD_IN_PROGRESS →
+     * 409 START_PRECONDITIONS_NOT_MET. The auction row is locked {@code FOR UPDATE}, so team and player writers
+     * ({@code FOR SHARE} / {@code FOR UPDATE}) land either before Start and are counted, or after it (BR-9).
+     */
+    @Transactional
+    AuctionResponse start(String publicId, long actingUserId) {
+        AuctionRow row = repository.lockForStart(publicId).orElseThrow(AuctionService::notFound);
+        if (row.ownerUserId() != actingUserId) {
+            throw notOwner();
+        }
+        if (row.status() != AuctionStatus.DRAFT) {
+            FinalLog.event("lifecycle", "start.rejected", "status=" + row.status());
+            throw new ApiException(HttpStatus.CONFLICT, "AUCTION_NOT_STARTABLE",
+                    "Auction can only be started from DRAFT; it is " + row.status() + ".");
+        }
+        repository.findLivePublicIdByOwner(row.ownerUserId()).ifPresent(live -> {
+            throw ownerHasLiveAuction(live);
+        });
+        if (playerCounts.isBulkUploadRunning(row.id())) {
+            throw new ApiException(HttpStatus.CONFLICT, "BULK_UPLOAD_IN_PROGRESS",
+                    "Auction cannot be started while a player bulk upload is running.");
+        }
+
+        OwnerStatusCounts owners = Objects.requireNonNullElse(
+                teamCounts.ownerStatusCounts(row.id()), OwnerStatusCounts.ZERO);
+        int players = playerCounts.countAvailablePlayers(row.id());
+        StartReadiness readiness = StartEligibility.readiness(
+                players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+        List<StartViolation> violations = StartEligibility.violations(
+                readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam());
+        if (!violations.isEmpty()) {
+            FinalLog.event("lifecycle", "start.rejected", "teams=" + readiness.teams() + " players="
+                    + readiness.players() + " required=" + readiness.minPlayersToStart());
+            throw new ApiException(HttpStatus.CONFLICT, "START_PRECONDITIONS_NOT_MET",
+                    violations.getFirst().detail())
+                    .withProperty("violations", violations);
+        }
+
+        Instant startedAt = nowMicros();
+        if (!repository.markLive(row.id(), startedAt)) {
+            // ADR-0018 step 4: a concurrent Start of another auction of this owner committed first.
+            throw ownerHasLiveAuction(repository.findLivePublicIdByOwner(row.ownerUserId()).orElse(null));
+        }
+        boolean startedEarly = startedAt.isBefore(row.scheduledStartAt());
+        FinalLog.event("lifecycle", "auction.started", "startedEarly=" + startedEarly);
+        publishAfterCommit(new AuctionStarted(row.id(), row.scheduledStartAt(), startedAt, startedEarly));
+
+        AuctionRow saved = repository.findById(row.id()).orElseThrow();
+        return AuctionResponse.from(saved, repository.findSlabs(row.id()), true, startedAt)
+                .withStartedEarly(startedEarly);
+    }
+
+    private void publishAfterCommit(Object event) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            events.publishEvent(event);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                events.publishEvent(event);
+            }
+        });
+    }
+
+    private static ApiException ownerHasLiveAuction(String liveAuctionId) {
+        return new ApiException(HttpStatus.CONFLICT, "OWNER_HAS_LIVE_AUCTION",
+                "You already have a LIVE auction; complete it before starting another.")
+                .withProperty("liveAuctionId", liveAuctionId);
     }
 
     private long insertWithUniquePublicId(long ownerUserId, AuctionValidator.ValidAuction valid, Instant now) {
