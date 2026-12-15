@@ -85,13 +85,25 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return super.handleHttpMessageNotReadable(e, headers, status, request);
     }
 
-    /** Payloads exceeding Spring's multipart limit still render with FEAT-004's {@code PHOTO_TOO_LARGE} code. */
+    /**
+     * Payloads exceeding Spring's multipart limit render with FEAT-004's {@code PHOTO_TOO_LARGE} code, or with
+     * FEAT-005's {@code BULK_FILE_TOO_LARGE} on the player bulk upload endpoint.
+     */
     @Override
     protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (request instanceof ServletWebRequest web && isBulkUpload(web.getRequest().getRequestURI())) {
+            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                    .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "BULK_FILE_TOO_LARGE",
+                            "File must be at most 5 MB."));
+        }
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                 .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
                         "Photo must be at most 5 MB."));
+    }
+
+    private static boolean isBulkUpload(String uri) {
+        return uri != null && uri.matches("^/api/v1/auctions/[^/]+/players/bulk/?$");
     }
 
     /** Framework errors (bad JSON, 404, 405, ...) keep Spring's status; we add our properties. */

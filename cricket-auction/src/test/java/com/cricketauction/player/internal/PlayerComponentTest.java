@@ -231,6 +231,49 @@ class PlayerComponentTest {
     }
 
     @Test
+    void refusesNamesThatAreNotNamesOnAddAndEdit() throws Exception {
+        String tokenA = token(8011L, List.of("AUCTIONEER"));
+        String auction = createAuction(tokenA, "Name Cup", 1_000L, 100_000L);
+        String players = "/api/v1/auctions/" + auction + "/players";
+
+        // AC-23
+        for (String bad : List.of("TRUE", "false", "12345", "007", "1,000")) {
+            HttpResponse<String> res = sendJson("POST", players, tokenA, "req-nm-f", """
+                    {"firstName":"%s","role":"BATSMAN"}""".formatted(bad));
+            assertThat(res.statusCode()).isEqualTo(400);
+            assertThat(res.body()).contains("\"field\":\"firstName\"")
+                    .contains("\"message\":\"must be a name, not TRUE, FALSE, a number or an error value\"");
+        }
+        for (String bad : List.of("True", "18")) {
+            HttpResponse<String> res = sendJson("POST", players, tokenA, "req-nm-l", """
+                    {"firstName":"Virat","lastName":"%s","role":"BATSMAN"}""".formatted(bad));
+            assertThat(res.statusCode()).isEqualTo(400);
+            assertThat(res.body()).contains("\"field\":\"lastName\"");
+        }
+        HttpResponse<String> starts = sendJson("POST", players, tokenA, "req-nm-s", """
+                {"firstName":"2Pac","lastName":"7Kohli","role":"BATSMAN"}""");
+        assertThat(starts.statusCode()).isEqualTo(400);
+        assertThat(starts.body()).contains("\"field\":\"firstName\"").contains("\"field\":\"lastName\"");
+        assertThat(starts.body().split("must not start with a number", -1)).hasSize(3);
+        assertThat(sendJson("GET", players, tokenA, "req-nm-g0", null).body()).isEqualTo("[]");
+
+        assertThat(sendJson("POST", players, tokenA, "req-nm-ok1", """
+                {"firstName":"Trueman","role":"BATSMAN"}""").statusCode()).isEqualTo(201);
+        HttpResponse<String> rohit = sendJson("POST", players, tokenA, "req-nm-ok2", """
+                {"firstName":"Rohit2","role":"BATSMAN"}""");
+        assertThat(rohit.statusCode()).isEqualTo(201);
+        long p1 = extractNumericId(rohit.body());
+
+        for (String bad : List.of("FALSE", "2Pac")) {
+            assertThat(sendJson("PUT", players + "/" + p1, tokenA, "req-nm-put", """
+                    {"firstName":"%s","role":"BATSMAN","version":0}""".formatted(bad)).statusCode())
+                    .isEqualTo(400);
+        }
+        assertThat(sendJson("GET", players + "/" + p1, tokenA, "req-nm-g1", null).body())
+                .contains("\"firstName\":\"Rohit2\"").contains("\"version\":0");
+    }
+
+    @Test
     void enforcesUniquePhonePerAuctionAndConcurrentAdds() throws Exception {
         String tokenA = token(8003L, List.of("AUCTIONEER"));
         String auction1 = createAuction(tokenA, "Phone Cup 1", 1_000L, 100_000L);

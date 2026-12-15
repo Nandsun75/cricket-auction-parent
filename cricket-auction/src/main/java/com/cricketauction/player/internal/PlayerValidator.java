@@ -25,8 +25,14 @@ final class PlayerValidator {
 
     static final int MAX_NAME_LENGTH = 30;
     static final long MAX_PHOTO_BYTES = 5_242_880L;
+    /** FEAT-004 BR-4 and FEAT-005 BR-6 "not a name" (user, 2026-12-15): one message, never echoing the value. */
+    static final String NOT_A_NAME = "must be a name, not TRUE, FALSE, a number or an error value";
+    /** FEAT-004 BR-4 and FEAT-005 BR-6 (user, 2026-12-15): a name may not start with a digit. */
+    static final String STARTS_WITH_NUMBER = "must not start with a number";
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^[0-9]{1,10}$");
+    /** Digits, optionally with spaces, dots, commas, + or - around them, and no letter (12345, 007, 1,000, 12.5). */
+    private static final Pattern NUMBER_TEXT = Pattern.compile("^[0-9 .,+-]*[0-9][0-9 .,+-]*$");
     private static final Pattern POSITIVE_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
     private static final byte[] PNG_MAGIC = new byte[]{
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
@@ -168,6 +174,8 @@ final class PlayerValidator {
         if (firstName == null || firstName.isEmpty()
                 || firstName.codePointCount(0, firstName.length()) > MAX_NAME_LENGTH) {
             errors.add(error("firstName", "must be a non-blank string of 1 to 30 characters"));
+        } else if (nameProblem(firstName) != null) {
+            errors.add(error("firstName", nameProblem(firstName)));
         }
 
         String lastName = null;
@@ -179,6 +187,8 @@ final class PlayerValidator {
                 if (!stripped.isEmpty()) {
                     if (stripped.codePointCount(0, stripped.length()) > MAX_NAME_LENGTH) {
                         errors.add(error("lastName", "must be at most 30 characters"));
+                    } else if (nameProblem(stripped) != null) {
+                        errors.add(error("lastName", nameProblem(stripped)));
                     } else {
                         lastName = stripped;
                     }
@@ -218,6 +228,28 @@ final class PlayerValidator {
             return null;
         }
         return new ValidPlayer(firstName, lastName, role, phone, basePrice);
+    }
+
+    /**
+     * A trimmed name that is the word TRUE or FALSE in any case, or only digits with spaces, dots, commas,
+     * + or - (FEAT-004 BR-4, FEAT-005 BR-6). A name with a letter (Rohit2, Trueman) is a name.
+     */
+    static boolean isNotAName(String trimmed) {
+        return "TRUE".equalsIgnoreCase(trimmed)
+                || "FALSE".equalsIgnoreCase(trimmed)
+                || NUMBER_TEXT.matcher(trimmed).matches();
+    }
+
+    /**
+     * The message for a trimmed, non-blank name that breaks a name rule, or null: "not a name" first, then a
+     * name starting with a digit 0-9 (2Pac). A digit later in the name (Rohit2) is fine.
+     */
+    static String nameProblem(String trimmed) {
+        if (isNotAName(trimmed)) {
+            return NOT_A_NAME;
+        }
+        char first = trimmed.charAt(0);
+        return first >= '0' && first <= '9' ? STARTS_WITH_NUMBER : null;
     }
 
     private static PlayerRole parseRole(Object raw) {

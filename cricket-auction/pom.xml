@@ -79,6 +79,13 @@
             <artifactId>s3</artifactId>
         </dependency>
 
+        <!-- Excel parsing for player bulk upload (FEAT-005); streamed, formulas never evaluated -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+
         <!-- Circuit breaker (ADR-0020) -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
@@ -142,6 +149,7 @@
 
     <properties>
         <resilience4j.version>2.4.0</resilience4j.version>
+        <poi.version>5.5.1</poi.version>
         <!-- -DskipTests skips everything; -DskipUnitTests runs only the functional tests (functional-tester). -->
         <skipTests>false</skipTests>
         <skipUnitTests>${skipTests}</skipUnitTests>

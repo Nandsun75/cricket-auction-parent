@@ -6,14 +6,16 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@link PlayerCountProvider} implementation backed by {@link PlayerRepository} (FEAT-004 BR-11). */
+/** {@link PlayerCountProvider} backed by {@link PlayerRepository} (FEAT-004 BR-11, FEAT-005 BR-11). */
 @Service
 class DefaultPlayerCountProvider implements PlayerCountProvider {
 
     private final PlayerRepository repository;
+    private final BulkUploadService bulkUploads;
 
-    DefaultPlayerCountProvider(PlayerRepository repository) {
+    DefaultPlayerCountProvider(PlayerRepository repository, BulkUploadService bulkUploads) {
         this.repository = repository;
+        this.bulkUploads = bulkUploads;
     }
 
     @Override
@@ -28,9 +30,11 @@ class DefaultPlayerCountProvider implements PlayerCountProvider {
         return repository.countAvailableByAuction(auctionIds);
     }
 
+    /** A RUNNING bulk upload job with a fresh heartbeat (FEAT-005 BR-11). */
     @Override
+    @Transactional(readOnly = true)
     public boolean isBulkUploadRunning(long auctionId) {
-        return false;
+        return bulkUploads.isRunning(auctionId);
     }
 
     @Override
