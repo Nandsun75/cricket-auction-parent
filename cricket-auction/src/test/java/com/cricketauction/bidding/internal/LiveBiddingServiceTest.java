@@ -103,8 +103,10 @@ class LiveBiddingServiceTest {
             public void rollback(TransactionStatus status) {
             }
         });
-        stateLoader = new LiveStateLoader(auctionDirectory, playerLots, teamPurses, store, clock);
-        lotService = new LiveLotService(auctionDirectory, auctionGuard, playerLots, teamPurses, store, stateLoader, tx);
+        LiveSseHub sseHub = new LiveSseHub(new LiveSseProperties(null, 0, 0));
+        stateLoader = new LiveStateLoader(auctionDirectory, playerLots, teamPurses, store, sseHub, clock);
+        lotService = new LiveLotService(
+                auctionDirectory, auctionGuard, playerLots, teamPurses, store, stateLoader, sseHub, tx);
         biddingService = new LiveBiddingService(
                 auctionDirectory,
                 auctionGuard,
@@ -114,6 +116,7 @@ class LiveBiddingServiceTest {
                 biddingRepository,
                 store,
                 stateLoader,
+                sseHub,
                 tx);
 
         lenient().when(auctionDirectory.bidRules(AUCTION_ID))

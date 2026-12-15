@@ -81,11 +81,13 @@ class LiveLotServiceTest {
             public void rollback(TransactionStatus status) {
             }
         });
+        LiveSseHub sseHub = new LiveSseHub(new LiveSseProperties(null, 0, 0));
         LiveStateLoader stateLoader = new LiveStateLoader(
                 auctionDirectory,
                 playerLots,
                 teamPurses,
                 store,
+                sseHub,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         service = new LiveLotService(
                 auctionDirectory,
@@ -94,6 +96,7 @@ class LiveLotServiceTest {
                 teamPurses,
                 store,
                 stateLoader,
+                sseHub,
                 tx);
 
         lenient().when(auctionDirectory.bidRules(AUCTION_ID))
