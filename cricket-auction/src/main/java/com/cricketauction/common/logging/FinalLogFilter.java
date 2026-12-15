@@ -1,5 +1,8 @@
 package com.cricketauction.common.logging;
 
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,6 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,9 +35,18 @@ public class FinalLogFilter extends OncePerRequestFilter {
 
     private static final Logger FINAL_LOG = LoggerFactory.getLogger(LOGGER_NAME);
     private static final Pattern SAFE_REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    private static final Pattern SSE_LIVE_PATH = Pattern.compile("^/api/v1/auctions/[^/]+/live/?$");
     private static final int BODY_CACHE_LIMIT = 16 * 1024;
 
     private final int maxBodyChars;
+
+    private record RequestSummary(
+            String method,
+            String path,
+            String query,
+            String clientIp,
+            String contentType) {
+    }
 
     public FinalLogFilter(int maxBodyChars) {
         this.maxBodyChars = maxBodyChars;
@@ -45,14 +58,23 @@ public class FinalLogFilter extends OncePerRequestFilter {
         String requestId = resolveRequestId(request.getHeader(REQUEST_ID_HEADER));
         RequestLogContext context = new RequestLogContext(requestId);
         ContentCachingRequestWrapper req = new ContentCachingRequestWrapper(request, BODY_CACHE_LIMIT);
-        ContentCachingResponseWrapper res = new ContentCachingResponseWrapper(response);
-        res.setHeader(REQUEST_ID_HEADER, requestId);
+        boolean sseLive = isSseLiveRequest(request);
+        ContentCachingResponseWrapper cachedRes = sseLive ? null : new ContentCachingResponseWrapper(response);
+        HttpServletResponse targetRes = sseLive ? response : cachedRes;
+        targetRes.setHeader(REQUEST_ID_HEADER, requestId);
+
+        RequestSummary summary = new RequestSummary(
+                req.getMethod(),
+                req.getRequestURI(),
+                LogMasker.mask(req.getQueryString()),
+                req.getRemoteAddr(),
+                req.getContentType());
 
         MDC.put("requestId", requestId);
         FinalLog.bind(context);
         Throwable failure = null;
         try {
-            chain.doFilter(req, res);
+            chain.doFilter(req, targetRes);
         } catch (IOException | ServletException | RuntimeException e) {
             failure = e;
             if (!context.hasError()) {
@@ -61,9 +83,14 @@ public class FinalLogFilter extends OncePerRequestFilter {
             throw e;
         } finally {
             try {
-                int status = failure != null && res.getStatus() < 400 ? 500 : res.getStatus();
-                writeFinalLog(context, req, res, status);
-                res.copyBodyToResponse();
+                if (sseLive) {
+                    finishSseLogging(req, response, context, summary, failure);
+                } else {
+                    int status = resolveStatus(cachedRes, failure);
+                    writeFinalLog(context, summary, req.getContentAsByteArray(), status,
+                            cachedRes.getContentType(), cachedRes.getContentAsByteArray());
+                    cachedRes.copyBodyToResponse();
+                }
             } finally {
                 FinalLog.clear();
                 MDC.remove("requestId");
@@ -71,28 +98,113 @@ public class FinalLogFilter extends OncePerRequestFilter {
         }
     }
 
-    private void writeFinalLog(RequestLogContext context, ContentCachingRequestWrapper req,
-                               ContentCachingResponseWrapper res, int status) {
+    private void finishSseLogging(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            RequestLogContext context,
+            RequestSummary summary,
+            Throwable failure) {
+        AtomicBoolean logged = new AtomicBoolean(false);
+        if (request.isAsyncStarted()) {
+            try {
+                AsyncContext async = request.getAsyncContext();
+                async.addListener(new AsyncListener() {
+                    @Override
+                    public void onComplete(AsyncEvent event) {
+                        logSseOnce(logged, context, summary, suppliedResponse(event, response), failure);
+                    }
+
+                    @Override
+                    public void onTimeout(AsyncEvent event) {
+                        if (event.getThrowable() != null && !context.hasError()) {
+                            context.setError(event.getThrowable(), "STREAM_TIMEOUT");
+                        }
+                        logSseOnce(logged, context, summary, suppliedResponse(event, response), event.getThrowable());
+                    }
+
+                    @Override
+                    public void onError(AsyncEvent event) {
+                        if (event.getThrowable() != null && !context.hasError()) {
+                            context.setError(event.getThrowable(), "STREAM_ERROR");
+                        }
+                        logSseOnce(logged, context, summary, suppliedResponse(event, response), event.getThrowable());
+                    }
+
+                    @Override
+                    public void onStartAsync(AsyncEvent event) {
+                    }
+                });
+                return;
+            } catch (IllegalStateException ignored) {
+                // Async cycle already finished before listener registration; fall through to log synchronously.
+            }
+        }
+        logSseOnce(logged, context, summary, response, failure);
+    }
+
+    private void logSseOnce(
+            AtomicBoolean logged,
+            RequestLogContext context,
+            RequestSummary summary,
+            HttpServletResponse response,
+            Throwable failure) {
+        if (!logged.compareAndSet(false, true)) {
+            return;
+        }
+        String previousMdc = MDC.get("requestId");
+        MDC.put("requestId", context.requestId());
+        try {
+            int status = resolveStatus(response, failure);
+            writeFinalLog(context, summary, null, status, response.getContentType(), null);
+        } finally {
+            if (previousMdc != null) {
+                MDC.put("requestId", previousMdc);
+            } else {
+                MDC.remove("requestId");
+            }
+        }
+    }
+
+    private static HttpServletResponse suppliedResponse(AsyncEvent event, HttpServletResponse fallback) {
+        return event.getSuppliedResponse() instanceof HttpServletResponse httpRes ? httpRes : fallback;
+    }
+
+    private static int resolveStatus(HttpServletResponse response, Throwable failure) {
+        return failure != null && response.getStatus() < 400 ? 500 : response.getStatus();
+    }
+
+    private static boolean isSseLiveRequest(HttpServletRequest request) {
+        return "GET".equalsIgnoreCase(request.getMethod())
+                && SSE_LIVE_PATH.matcher(request.getRequestURI()).matches();
+    }
+
+    private void writeFinalLog(
+            RequestLogContext context,
+            RequestSummary summary,
+            byte[] requestBody,
+            int status,
+            String responseContentType,
+            byte[] responseBody) {
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("method", req.getMethod());
-        request.put("path", req.getRequestURI());
-        request.put("query", LogMasker.mask(req.getQueryString()));
-        request.put("clientIp", req.getRemoteAddr());
-        request.put("contentType", req.getContentType());
-        request.put("body", bodySummary(req.getContentType(), req.getContentAsByteArray()));
+        request.put("method", summary.method());
+        request.put("path", summary.path());
+        request.put("query", summary.query());
+        request.put("clientIp", summary.clientIp());
+        request.put("contentType", summary.contentType());
+        request.put("body", bodySummary(summary.contentType(), requestBody));
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("status", status);
-        response.put("contentType", res.getContentType());
-        response.put("body", bodySummary(res.getContentType(), res.getContentAsByteArray()));
+        response.put("contentType", responseContentType);
+        response.put("body", bodySummary(responseContentType, responseBody));
 
         LoggingEventBuilder log = (status >= 500 ? FINAL_LOG.atError() : FINAL_LOG.atInfo())
                 .addKeyValue("logType", "final_log")
                 .addKeyValue("startedAt", context.startedAt().toString())
                 .addKeyValue("finishedAt", Instant.now().toString())
                 .addKeyValue("durationMs", context.elapsedMs())
-                .addKeyValue("method", req.getMethod())
-                .addKeyValue("path", req.getRequestURI())
+                .addKeyValue("method", summary.method())
+                .addKeyValue("path", summary.path())
                 .addKeyValue("status", status)
                 .addKeyValue("userId", context.userId())
                 .addKeyValue("role", context.role())
@@ -107,7 +219,7 @@ public class FinalLogFilter extends OncePerRequestFilter {
             error.put("code", context.errorCode());
             log = log.addKeyValue("error", error);
         }
-        log.log("{} {} -> {} ({} ms)", req.getMethod(), req.getRequestURI(), status, context.elapsedMs());
+        log.log("{} {} -> {} ({} ms)", summary.method(), summary.path(), status, context.elapsedMs());
     }
 
     private String bodySummary(String contentType, byte[] body) {

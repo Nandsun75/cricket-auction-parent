@@ -6,11 +6,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
+import static org.springframework.http.MediaType.TEXT_EVENT_STREAM;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.cricketauction.auction.AuctionStatus;
@@ -33,7 +38,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @WebMvcTest(LiveLotController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -47,6 +54,7 @@ class LiveLotControllerTest {
     private static final String SOLD_URL = LOTS_URL + "/current/sold";
     private static final String UNSOLD_URL = LOTS_URL + "/current/unsold";
     private static final String STATE_URL = "/api/v1/auctions/" + AUCTION_ID + "/live/state";
+    private static final String LIVE_URL = "/api/v1/auctions/" + AUCTION_ID + "/live";
     private static final Instant NOW = Instant.parse("2026-12-20T13:45:00Z");
 
     @Autowired
@@ -57,6 +65,9 @@ class LiveLotControllerTest {
 
     @MockitoBean
     LiveBiddingService bidding;
+
+    @MockitoBean
+    LiveSseService sse;
 
     @Test
     void lotWriteEndpointsRequireTokenAndRoleAuctioneerBeforeMediaAndBodyChecks() throws Exception {
@@ -326,6 +337,40 @@ class LiveLotControllerTest {
         mvc.perform(get(STATE_URL).header("Authorization", "Bearer not-a-valid-jwt"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    void liveStreamIsPublicAndReturnsProblemJsonFor401And404And503EvenWithEventStreamAccept() throws Exception {
+        SseEmitter emitter = new SseEmitter(0L);
+        emitter.send(SseEmitter.event().id("1").name("snapshot").data(sampleOpenState()));
+        emitter.complete();
+        when(sse.subscribe(AUCTION_ID)).thenReturn(emitter);
+
+        MvcResult asyncResult = mvc.perform(get(LIVE_URL).accept(TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mvc.perform(asyncDispatch(asyncResult))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(TEXT_EVENT_STREAM));
+
+        mvc.perform(get(LIVE_URL).accept(TEXT_EVENT_STREAM).header("Authorization", "Bearer not-a-valid-jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        when(sse.subscribe("ZZZZZZZZZZZZ"))
+                .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "AUCTION_NOT_FOUND", "Auction not found."));
+        mvc.perform(get("/api/v1/auctions/ZZZZZZZZZZZZ/live").accept(TEXT_EVENT_STREAM))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errorCode").value("AUCTION_NOT_FOUND"));
+
+        when(sse.subscribe(AUCTION_ID))
+                .thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "LIVE_CONNECTIONS_FULL", "Full."));
+        mvc.perform(get(LIVE_URL).accept(TEXT_EVENT_STREAM))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errorCode").value("LIVE_CONNECTIONS_FULL"));
     }
 
     private static RequestPostProcessor auctioneer(String userId) {

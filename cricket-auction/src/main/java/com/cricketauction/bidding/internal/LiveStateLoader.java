@@ -33,6 +33,7 @@ class LiveStateLoader {
     private final PlayerLots playerLots;
     private final TeamPurses teamPurses;
     private final LiveAuctionStore store;
+    private final LiveSseHub sseHub;
     private final Clock clock;
 
     LiveStateLoader(
@@ -40,11 +41,13 @@ class LiveStateLoader {
             PlayerLots playerLots,
             TeamPurses teamPurses,
             LiveAuctionStore store,
+            LiveSseHub sseHub,
             Clock clock) {
         this.auctionDirectory = auctionDirectory;
         this.playerLots = playerLots;
         this.teamPurses = teamPurses;
         this.store = store;
+        this.sseHub = sseHub;
         this.clock = clock;
     }
 
@@ -86,12 +89,22 @@ class LiveStateLoader {
             List<Long> availablePrices = playerLots.availableBasePrices(auction.id());
             InMemoryLot recovered = buildInMemoryLot(bidRules, player, availablePrices, teams);
             state.openLot(recovered);
+            LotEventPayload restarted = state.lotEventPayload();
+            sseHub.enqueue(auction.id(), "lot-restarted", restarted.seq(), restarted, false);
             FinalLog.event("bidding", "lot.restarted",
                     "auctionId=" + auction.publicId()
                             + " playerId=" + player.id()
                             + " lotId=" + recovered.lotId());
         }
         return state;
+    }
+
+    void refreshLiveTeamsAndCountsIfOpen(long auctionId, AuctionLiveState live) {
+        if (live.lot() == null || live.lot().state() != LotState.CLOSING) {
+            live.updateTeamsAndCounts(
+                    teamPurses.pursesOf(auctionId),
+                    playerLots.statusCounts(auctionId));
+        }
     }
 
     InMemoryLot buildInMemoryLot(
