@@ -185,6 +185,23 @@ class AuctionRepository {
         });
     }
 
+    Map<Long, String> findPublicIdsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> idList = List.copyOf(ids);
+        return FinalLog.timed("db", "auction.findPublicIdsByIds", () -> {
+            Map<Long, String> result = new HashMap<>();
+            jdbc.sql("SELECT id, public_id FROM auction_auction WHERE id IN (:ids)")
+                    .param("ids", idList)
+                    .query((rs, n) -> {
+                        result.put(rs.getLong("id"), rs.getString("public_id"));
+                        return null;
+                    }).list();
+            return Map.copyOf(result);
+        });
+    }
+
     int updateDraft(long id, long expectedVersion, AuctionValidator.ValidAuction auction, Instant now) {
         return FinalLog.timed("db", "auction.updateDraft", () -> jdbc
                 .sql("UPDATE auction_auction "

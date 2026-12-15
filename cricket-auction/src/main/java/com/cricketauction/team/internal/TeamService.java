@@ -9,7 +9,11 @@ import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserSummary;
 import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.validation.ImageUpload;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.media.BlobCleanups;
+import com.cricketauction.media.BlobStorage;
+import com.cricketauction.media.StoredBlob;
 import com.cricketauction.team.OwnerStatus;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,6 +21,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
@@ -25,7 +30,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Team CRUD and auction-deletion cleanup (FEAT-003), owner accept / reject (FEAT-017). */
+/** Team CRUD, logo upload/download and auction-deletion cleanup (FEAT-003, FEAT-014), owner accept/reject (FEAT-017). */
 @Service
 class TeamService {
 
@@ -33,6 +38,7 @@ class TeamService {
     private final AuctionGuard auctionGuard;
     private final AuctionDirectory auctionDirectory;
     private final UserDirectory userDirectory;
+    private final BlobStorage blobStorage;
     private final TeamProperties properties;
     private final Clock clock;
 
@@ -41,12 +47,14 @@ class TeamService {
             AuctionGuard auctionGuard,
             AuctionDirectory auctionDirectory,
             UserDirectory userDirectory,
+            BlobStorage blobStorage,
             TeamProperties properties,
             Clock clock) {
         this.repository = repository;
         this.auctionGuard = auctionGuard;
         this.auctionDirectory = auctionDirectory;
         this.userDirectory = userDirectory;
+        this.blobStorage = blobStorage;
         this.properties = properties;
         this.clock = clock;
     }
@@ -175,11 +183,58 @@ class TeamService {
     void delete(String auctionPublicId, String rawTeamId, long actingUserId) {
         AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAMS);
         long teamId = parseTeamIdOrThrow(rawTeamId);
-        int deleted = repository.deleteByIdAndAuctionId(teamId, auction.id());
-        if (deleted == 0) {
+        TeamRepository.DeleteResult result = repository.deleteByIdAndAuctionId(teamId, auction.id());
+        if (!result.deleted()) {
             throw teamNotFound();
         }
+        if (result.logoKey() != null) {
+            BlobCleanups.deleteAfterCommit(blobStorage, List.of(result.logoKey()));
+        }
         FinalLog.event("domain", "team.deleted", "auctionId=" + auctionPublicId + " teamId=" + teamId);
+    }
+
+    @Transactional
+    TeamResponse uploadLogo(
+            String auctionPublicId,
+            String rawTeamId,
+            long actingUserId,
+            ImageUpload.ValidatedImage logo) {
+        AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAMS);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        TeamRow existing = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+
+        String newKey = "teams/" + auction.id() + "/" + teamId + "/" + UUID.randomUUID() + logo.extension();
+        blobStorage.put(newKey, logo.contentType(), logo.bytes());
+        BlobCleanups.deleteAfterRollback(blobStorage, newKey);
+
+        int updated = repository.updateLogo(teamId, auction.id(), newKey, logo.contentType(), nowMicros());
+        if (updated == 0) {
+            BlobCleanups.deleteQuietly(blobStorage, newKey);
+            throw teamNotFound();
+        }
+
+        if (existing.logoKey() != null) {
+            BlobCleanups.deleteAfterCommit(blobStorage, List.of(existing.logoKey()));
+        }
+        FinalLog.event("blob", "logo.upload");
+        TeamRow saved = repository.findByIdAndAuctionId(teamId, auction.id()).orElseThrow();
+        UserSummary owner = userDirectory.findById(saved.ownerUserId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Missing owner user " + saved.ownerUserId() + " for team " + saved.id()));
+        return TeamResponse.from(auctionPublicId, saved, owner, true);
+    }
+
+    @Transactional(readOnly = true)
+    StoredBlob getLogo(String auctionPublicId, String rawTeamId) {
+        AuctionRef auction = auctionDirectory.find(auctionPublicId);
+        long teamId = parseTeamIdOrThrow(rawTeamId);
+        TeamRow row = repository.findByIdAndAuctionId(teamId, auction.id())
+                .orElseThrow(TeamService::teamNotFound);
+        if (row.logoKey() == null) {
+            throw logoNotFound();
+        }
+        return blobStorage.get(row.logoKey()).orElseThrow(TeamService::logoNotFound);
     }
 
     /**
@@ -228,7 +283,8 @@ class TeamService {
 
     @EventListener
     void onAuctionDeleting(AuctionDeleting event) {
-        repository.deleteByAuctionId(event.auctionId());
+        List<String> logoKeys = repository.deleteByAuctionId(event.auctionId());
+        BlobCleanups.deleteAfterCommit(blobStorage, logoKeys);
     }
 
     private UserSummary resolveRegisteredOwner(String phoneE164, long auctionOwnerUserId) {
@@ -267,6 +323,10 @@ class TeamService {
 
     private static ApiException teamNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "TEAM_NOT_FOUND", "Team not found.");
+    }
+
+    private static ApiException logoNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "LOGO_NOT_FOUND", "Team logo not found.");
     }
 
     private static ApiException notTeamOwner() {

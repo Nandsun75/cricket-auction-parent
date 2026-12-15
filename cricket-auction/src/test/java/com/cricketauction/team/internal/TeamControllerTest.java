@@ -12,8 +12,10 @@ import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,6 +24,7 @@ import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.common.security.SecurityConfig;
 import com.cricketauction.common.web.ApiException;
 import com.cricketauction.common.web.GlobalExceptionHandler;
+import com.cricketauction.media.StoredBlob;
 import com.cricketauction.team.OwnerStatus;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +34,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -75,6 +79,10 @@ class TeamControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
 
+        mvc.perform(put(BASE + "/7/logo").contentType(APPLICATION_JSON).content("{}").with(viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
         verifyNoInteractions(teams);
     }
 
@@ -90,6 +98,10 @@ class TeamControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
 
         mvc.perform(delete(BASE + "/7"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        mvc.perform(put(BASE + "/7/logo").contentType(APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
 
@@ -217,6 +229,58 @@ class TeamControllerTest {
         mvc.perform(post(BASE + "/7/reject").with(auctioneer("202")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.errorCode").value("NOT_TEAM_OWNER"));
+    }
+
+    @Test
+    void logoUploadDownloadAndMethodNotAllowedRules() throws Exception {
+        byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3};
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        when(teams.uploadLogo(eq(PUBLIC_ID), eq("7"), eq(42L), any())).thenReturn(new TeamResponse(
+                7L, PUBLIC_ID, "Hyderabad Hawks",
+                new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.ACCEPTED, "98******10"),
+                BASE + "/7/logo", 0L, now, now));
+
+        mvc.perform(multipart(BASE + "/7/logo")
+                        .file(new MockMultipartFile("file", "logo.jpg", "image/jpeg", jpeg))
+                        .with(req -> {
+                            req.setMethod("PUT");
+                            return req;
+                        })
+                        .with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.logoUrl").value(BASE + "/7/logo"))
+                .andExpect(jsonPath("$.version").value(0));
+
+        // Missing file part -> 400 VALIDATION_FAILED field=file
+        mvc.perform(multipart(BASE + "/7/logo")
+                        .with(req -> {
+                            req.setMethod("PUT");
+                            return req;
+                        })
+                        .with(auctioneer("42")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("file"));
+
+        // Non-multipart -> 415
+        mvc.perform(put(BASE + "/7/logo").contentType(APPLICATION_JSON).content("{}").with(auctioneer("42")))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"));
+
+        // Public logo GET
+        when(teams.getLogo(PUBLIC_ID, "7")).thenReturn(new StoredBlob("image/jpeg", jpeg));
+        mvc.perform(get(BASE + "/7/logo"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().bytes(jpeg));
+
+        // DELETE logo -> 405
+        mvc.perform(delete(BASE + "/7/logo").with(auctioneer("42")))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.errorCode").value("METHOD_NOT_ALLOWED"));
+
+        verify(teams).getLogo(PUBLIC_ID, "7");
     }
 
     private static RequestPostProcessor auctioneer(String sub) {
