@@ -1,6 +1,7 @@
 package com.cricketauction.team.internal;
 
 import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.TeamPurseSummary;
 import com.cricketauction.team.TeamSummary;
 import java.time.Instant;
 
@@ -14,6 +15,8 @@ record TeamRow(
         Instant ownerRespondedAt,
         String logoKey,
         String logoContentType,
+        long spent,
+        int squadSize,
         long version,
         Instant createdAt,
         Instant updatedAt) {
@@ -27,5 +30,16 @@ record TeamRow(
 
     TeamSummary toSummary(String auctionPublicId) {
         return new TeamSummary(id, name, logoUrl(auctionPublicId), ownerUserId, ownerStatus);
+    }
+
+    TeamPurseSummary toPurseSummary(String auctionPublicId, long budgetPerTeam, int maxPlayersPerTeam) {
+        return new TeamPurseSummary(
+                id,
+                name,
+                logoUrl(auctionPublicId),
+                ownerUserId,
+                budgetPerTeam - spent,
+                squadSize,
+                maxPlayersPerTeam);
     }
 }

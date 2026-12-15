@@ -13,6 +13,7 @@ import com.cricketauction.auction.ParticipationRole;
 import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
 import com.cricketauction.auction.TeamParticipation;
 import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.TeamPurseSummary;
 import com.cricketauction.team.TeamSummary;
 import java.time.Instant;
 import java.util.List;
@@ -251,5 +252,87 @@ class TeamRepositoryTest {
                 new AuctionParticipation(41L, ParticipationRole.TEAM_OWNER,
                         new TeamParticipation(declined, "Pune Panthers", "REJECTED")));
         assertThat(participationProvider.participations(499L)).isEmpty();
+    }
+
+    @Test
+    void enforcesPurseCheckConstraints() {
+        long t1 = repo.insert(60L, "Hyd Hawks", 601L, NOW);
+        // Test each CHECK in a separate statement after verifying the table rejects out-of-range values
+        assertThatThrownBy(() -> jdbc.sql("UPDATE team_team SET spent = -1 WHERE id = :id")
+                .param("id", t1).update()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesPurseUpperBoundAndSquadSizeCheckConstraints() {
+        long t1 = repo.insert(62L, "Hyd Hawks", 621L, NOW);
+        assertThatThrownBy(() -> jdbc.sql("UPDATE team_team SET spent = 1000000001 WHERE id = :id")
+                .param("id", t1).update()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesSquadSizeLowerAndUpperCheckConstraints() {
+        long t1 = repo.insert(63L, "Hyd Hawks", 631L, NOW);
+        assertThatThrownBy(() -> jdbc.sql("UPDATE team_team SET squad_size = -1 WHERE id = :id")
+                .param("id", t1).update()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesSquadSizeUpperCheckConstraint() {
+        long t1 = repo.insert(64L, "Hyd Hawks", 641L, NOW);
+        assertThatThrownBy(() -> jdbc.sql("UPDATE team_team SET squad_size = 31 WHERE id = :id")
+                .param("id", t1).update()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void recordPurchaseEnforcesAtomicBoundsAndUpdatesVersion() {
+        long t1 = repo.insert(60L, "Hyd Hawks", 601L, NOW);
+        long t2 = repo.insert(60L, "Mum Kings", 602L, NOW);
+        repo.updateLogo(t1, 60L, "teams/60/" + t1 + "/logo.png", "image/png", NOW);
+
+        // First purchase within budget & squad cap
+        Instant tPurse1 = NOW.plusSeconds(10);
+        TeamRepository.PurchaseResult p1 = repo.recordPurchase(60L, t1, 60_000L, 100_000L, 2, tPurse1)
+                .orElseThrow();
+        assertThat(p1).isEqualTo(new TeamRepository.PurchaseResult(60_000L, 1));
+        TeamRow after1 = repo.findByIdAndAuctionId(t1, 60L).orElseThrow();
+        assertThat(after1.spent()).isEqualTo(60_000L);
+        assertThat(after1.squadSize()).isEqualTo(1);
+        assertThat(after1.version()).isEqualTo(1L);
+        assertThat(after1.updatedAt()).isEqualTo(tPurse1);
+
+        // Over remaining budget -> empty, row unchanged
+        assertThat(repo.recordPurchase(60L, t1, 40_001L, 100_000L, 2, NOW.plusSeconds(20))).isEmpty();
+        assertThat(repo.findByIdAndAuctionId(t1, 60L).orElseThrow().version()).isEqualTo(1L);
+
+        // Exact remaining budget and hitting maxPlayers=2 succeeds
+        TeamRepository.PurchaseResult p2 = repo.recordPurchase(60L, t1, 40_000L, 100_000L, 2, NOW.plusSeconds(30))
+                .orElseThrow();
+        assertThat(p2).isEqualTo(new TeamRepository.PurchaseResult(100_000L, 2));
+
+        // Squad full (even at price=0) -> empty
+        assertThat(repo.recordPurchase(60L, t1, 0L, 200_000L, 2, NOW.plusSeconds(40))).isEmpty();
+
+        // Wrong auctionId -> empty
+        assertThat(repo.recordPurchase(999L, t2, 1_000L, 100_000L, 2, NOW.plusSeconds(40))).isEmpty();
+    }
+
+    @Test
+    void pursesOfReturnsTeamsInCreationOrderWithRemainingAndLogoUrl() {
+        long t1 = repo.insert(61L, "Alpha", 611L, NOW);
+        long t2 = repo.insert(61L, "Beta", 612L, NOW.plusSeconds(1));
+        repo.updateLogo(t1, 61L, "teams/61/" + t1 + "/a.jpg", "image/jpeg", NOW);
+        repo.recordPurchase(61L, t1, 25_000L, 100_000L, 3, NOW.plusSeconds(5));
+
+        when(auctionDirectory.findById(61L))
+                .thenReturn(new AuctionRef(61L, "aB3dE5fG7hJ9", 1L, AuctionStatus.LIVE, 1_000L, 100_000L, 3));
+
+        DefaultTeamPurses purses = new DefaultTeamPurses(repo, auctionDirectory,
+                java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
+        List<TeamPurseSummary> result = purses.pursesOf(61L);
+
+        assertThat(result).containsExactly(
+                new TeamPurseSummary(t1, "Alpha", "/api/v1/auctions/aB3dE5fG7hJ9/teams/" + t1 + "/logo",
+                        611L, 75_000L, 1, 3),
+                new TeamPurseSummary(t2, "Beta", null, 612L, 100_000L, 0, 3));
     }
 }

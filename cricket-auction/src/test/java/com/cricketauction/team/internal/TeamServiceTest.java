@@ -97,7 +97,7 @@ class TeamServiceTest {
         when(repository.insert(AUCTION_ID, "Chennai Super", OWNER2_ID, NOW)).thenReturn(7L);
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
                 new TeamRow(7L, AUCTION_ID, "Chennai Super", OWNER2_ID, OwnerStatus.PENDING, null,
-                        null, null, 0L, NOW, NOW)));
+                        null, null, 0L, 0, 0L, NOW, NOW)));
 
         TeamResponse created = service.create(
                 PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Chennai Super", "9876543211"));
@@ -107,6 +107,7 @@ class TeamServiceTest {
         assertThat(created.owner().status()).isEqualTo(OwnerStatus.PENDING);
         assertThat(created.owner().phoneMasked()).isEqualTo("98******11");
         assertThat(created.logoUrl()).isNull();
+        assertThat(created.purse()).isNull();
     }
 
     @Test
@@ -190,7 +191,7 @@ class TeamServiceTest {
     void updateChecksStaleVersionBeforeOwnerLookup() {
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
-                new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 2L, NOW, NOW)));
+                new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 0L, 0, 2L, NOW, NOW)));
 
         assertThatThrownBy(() -> service.update(
                 PUBLIC_ID, "7", AUCTIONEER_ID,
@@ -204,10 +205,10 @@ class TeamServiceTest {
         Instant respondedAt = NOW.minusSeconds(60);
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 0L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 1L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 1L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, null, null, 2L, NOW, NOW)));
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 0L, 0, 0L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 0L, 0, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 0L, 0, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, null, null, 0L, 0, 2L, NOW, NOW)));
 
         when(userDirectory.findByPhone("+919876543210"))
                 .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
@@ -236,8 +237,8 @@ class TeamServiceTest {
     @Test
     void listRevealsPhoneMaskedOnlyToAuctioneerAndThatTeamsOwner() {
         when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draftAuction());
-        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 0L, NOW, NOW);
-        TeamRow t2 = new TeamRow(2L, AUCTION_ID, "Kings", OWNER2_ID, OwnerStatus.ACCEPTED, NOW, null, null, 0L, NOW, NOW);
+        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 0L, 0, 0L, NOW, NOW);
+        TeamRow t2 = new TeamRow(2L, AUCTION_ID, "Kings", OWNER2_ID, OwnerStatus.ACCEPTED, NOW, null, null, 0L, 0, 0L, NOW, NOW);
         when(repository.findByAuctionIdOrderByIdAsc(AUCTION_ID)).thenReturn(List.of(t1, t2));
         when(userDirectory.findByIds(Set.of(OWNER1_ID, OWNER2_ID))).thenReturn(Map.of(
                 OWNER1_ID, new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10"),
@@ -412,7 +413,7 @@ class TeamServiceTest {
         when(auctionGuard.lockForChange(PUBLIC_ID, OWNER1_ID, ChangeScope.TEAM_OWNER_RESPONSE))
                 .thenReturn(draftAuction());
         TeamRow ownedByOwner2 = new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER2_ID, OwnerStatus.PENDING,
-                null, null, null, 2L, NOW, NOW);
+                null, null, null, 0L, 0, 2L, NOW, NOW);
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
                 .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 1L)))
                 .thenReturn(Optional.of(ownedByOwner2))
@@ -424,14 +425,45 @@ class TeamServiceTest {
         assertApiError(() -> service.respond(PUBLIC_ID, "7", OWNER1_ID, OwnerStatus.ACCEPTED), 404, "TEAM_NOT_FOUND");
     }
 
+    @Test
+    void listAndGetIncludePurseOnlyInLiveAndCompleted() {
+        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, NOW,
+                null, null, 25_000L, 2, 3L, NOW, NOW);
+        when(repository.findByAuctionIdOrderByIdAsc(AUCTION_ID)).thenReturn(List.of(t1));
+        when(repository.findByIdAndAuctionId(1L, AUCTION_ID)).thenReturn(Optional.of(t1));
+        when(userDirectory.findByIds(Set.of(OWNER1_ID)))
+                .thenReturn(Map.of(OWNER1_ID, new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+        when(userDirectory.findById(OWNER1_ID))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+
+        // DRAFT omits purse
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draftAuction());
+        assertThat(service.list(PUBLIC_ID, null).get(0).purse()).isNull();
+        assertThat(service.get(PUBLIC_ID, "1", null).purse()).isNull();
+
+        // LIVE includes purse
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(
+                new AuctionRef(AUCTION_ID, PUBLIC_ID, AUCTIONEER_ID, AuctionStatus.LIVE, 1_000L, 100_000L, 3));
+        com.cricketauction.team.TeamPurse expectedPurse =
+                new com.cricketauction.team.TeamPurse(100_000L, 25_000L, 75_000L, 2, 3);
+        assertThat(service.list(PUBLIC_ID, null).get(0).purse()).isEqualTo(expectedPurse);
+        assertThat(service.get(PUBLIC_ID, "1", null).purse()).isEqualTo(expectedPurse);
+
+        // COMPLETED includes purse
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(
+                new AuctionRef(AUCTION_ID, PUBLIC_ID, AUCTIONEER_ID, AuctionStatus.COMPLETED, 1_000L, 100_000L, 3));
+        assertThat(service.list(PUBLIC_ID, null).get(0).purse()).isEqualTo(expectedPurse);
+        assertThat(service.get(PUBLIC_ID, "1", null).purse()).isEqualTo(expectedPurse);
+    }
+
     private static TeamRow team(OwnerStatus status, Instant respondedAt, long version) {
         return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, status, respondedAt,
-                null, null, version, NOW, NOW);
+                null, null, 0L, 0, version, NOW, NOW);
     }
 
     private static TeamRow teamWithLogo(String logoKey, String contentType, long version) {
         return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, OwnerStatus.ACCEPTED, NOW,
-                logoKey, contentType, version, NOW, NOW);
+                logoKey, contentType, 0L, 0, version, NOW, NOW);
     }
 
     private static AuctionRef draftAuction() {
