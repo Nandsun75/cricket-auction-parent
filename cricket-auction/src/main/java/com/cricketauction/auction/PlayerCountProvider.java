@@ -11,6 +11,11 @@ public interface PlayerCountProvider {
 
     int countAvailablePlayers(long auctionId);
 
+    /** Counts only players strictly in {@code AVAILABLE} status (used by Complete, FEAT-010 BR-4). */
+    default int countPlayersWithStatusAvailable(long auctionId) {
+        return 0;
+    }
+
     default Map<Long, Integer> countAvailablePlayersByAuction(Collection<Long> auctionIds) {
         return Map.of();
     }

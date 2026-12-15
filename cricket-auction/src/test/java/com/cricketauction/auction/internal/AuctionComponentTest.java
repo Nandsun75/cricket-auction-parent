@@ -312,6 +312,23 @@ class AuctionComponentTest {
     }
 
     @Test
+    void completeReturns409BiddingInProgressWhenPlayerCountProviderReportsInBidding() throws Exception {
+        long owner = 9010L;
+        String tokenA = token(owner, List.of("AUCTIONEER"));
+        String publicId = createSimple(tokenA, "Bidding Cup", Instant.now().plusSeconds(86_400).toString());
+        AuctionRef ref = directory.find(publicId);
+        jdbc.sql("UPDATE auction_auction SET status = 'LIVE', started_at = :now, version = 1 WHERE id = :id")
+                .param("now", Timestamp.from(Instant.now())).param("id", ref.id()).update();
+
+        stubPlayerCounts.inBidding.set(true);
+        HttpResponse<String> blocked = send("POST", "/api/v1/auctions/" + publicId + "/complete",
+                tokenA, "req-comp-bid", null);
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(blocked.body()).contains("\"errorCode\":\"BIDDING_IN_PROGRESS\"");
+        assertThat(directory.find(publicId).status()).isEqualTo(AuctionStatus.LIVE);
+    }
+
+    @Test
     void putCheckOrderReturns404And403BeforeStartTimeRange() throws Exception {
         String tokenA = token(9007L, List.of("AUCTIONEER"));
         String tokenB = token(9008L, List.of("AUCTIONEER"));
@@ -472,6 +489,7 @@ class AuctionComponentTest {
 
     static class StubPlayerCountProvider implements PlayerCountProvider {
         final AtomicBoolean bulkRunning = new AtomicBoolean(false);
+        final AtomicBoolean inBidding = new AtomicBoolean(false);
         final AtomicReference<BasePriceViolations> violations = new AtomicReference<>(BasePriceViolations.NONE);
 
         @Override
@@ -485,12 +503,18 @@ class AuctionComponentTest {
         }
 
         @Override
+        public boolean hasPlayerInBidding(long auctionId) {
+            return inBidding.get();
+        }
+
+        @Override
         public BasePriceViolations basePriceViolations(long auctionId, long minBid, long budgetPerTeam) {
             return violations.get();
         }
 
         void reset() {
             bulkRunning.set(false);
+            inBidding.set(false);
             violations.set(BasePriceViolations.NONE);
         }
     }

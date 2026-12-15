@@ -1,5 +1,6 @@
 package com.cricketauction.player.internal;
 
+import com.cricketauction.auction.AuctionCompleting;
 import com.cricketauction.auction.AuctionDeleting;
 import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionGuard;
@@ -192,6 +193,11 @@ class PlayerService {
             throw photoNotFound();
         }
         return blobStorage.get(row.photoKey()).orElseThrow(PlayerService::photoNotFound);
+    }
+
+    @EventListener
+    void onAuctionCompleting(AuctionCompleting event) {
+        repository.markAvailableUnsold(event.auctionId(), event.completedAt());
     }
 
     @EventListener

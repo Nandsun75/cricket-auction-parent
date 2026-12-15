@@ -56,6 +56,14 @@ class PlayerRepository {
                 .single());
     }
 
+    int countStatusAvailable(long auctionId) {
+        return FinalLog.timed("db", "player.countStatusAvailable", () -> jdbc
+                .sql("SELECT count(*) FROM player_player WHERE auction_id = :auctionId AND status = 'AVAILABLE'")
+                .param("auctionId", auctionId)
+                .query(Integer.class)
+                .single());
+    }
+
     Map<Long, Integer> countAvailableByAuction(Collection<Long> auctionIds) {
         if (auctionIds == null || auctionIds.isEmpty()) {
             return Map.of();
@@ -326,6 +334,16 @@ class PlayerRepository {
                         + "WHERE id = :id AND auction_id = :auctionId AND status = 'IN_BIDDING'")
                 .param("now", Timestamp.from(now))
                 .param("id", playerId)
+                .param("auctionId", auctionId)
+                .update());
+    }
+
+    int markAvailableUnsold(long auctionId, Instant now) {
+        return FinalLog.timed("db", "player.markAvailableUnsold", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'UNSOLD', version = version + 1, updated_at = :now "
+                        + "WHERE auction_id = :auctionId AND status = 'AVAILABLE'")
+                .param("now", Timestamp.from(now))
                 .param("auctionId", auctionId)
                 .update());
     }

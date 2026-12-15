@@ -1,5 +1,7 @@
 package com.cricketauction.auction.internal;
 
+import com.cricketauction.auction.AuctionCompleted;
+import com.cricketauction.auction.AuctionCompleting;
 import com.cricketauction.auction.AuctionDeleting;
 import com.cricketauction.auction.AuctionParticipation;
 import com.cricketauction.auction.AuctionStarted;
@@ -266,6 +268,40 @@ class AuctionService {
         AuctionRow saved = repository.findById(row.id()).orElseThrow();
         return AuctionResponse.from(saved, repository.findSlabs(row.id()), true, startedAt)
                 .withStartedEarly(startedEarly);
+    }
+
+    /**
+     * Completes a LIVE auction (FEAT-010). Check order (BR-11): 404 AUCTION_NOT_FOUND → 403 NOT_AUCTION_OWNER →
+     * 409 AUCTION_NOT_COMPLETABLE → 409 BIDDING_IN_PROGRESS. Holds {@code FOR UPDATE} on the auction row (BR-10)
+     * so no player write can land between the {@code AVAILABLE} count and the synchronous {@link AuctionCompleting}
+     * transition.
+     */
+    @Transactional
+    AuctionResponse complete(String publicId, long actingUserId) {
+        AuctionRow row = repository.lockForComplete(publicId).orElseThrow(AuctionService::notFound);
+        if (row.ownerUserId() != actingUserId) {
+            throw notOwner();
+        }
+        if (row.status() != AuctionStatus.LIVE) {
+            FinalLog.event("lifecycle", "complete.rejected", "status=" + row.status());
+            throw new ApiException(HttpStatus.CONFLICT, "AUCTION_NOT_COMPLETABLE",
+                    "Only a LIVE auction can be completed.");
+        }
+        if (playerCounts.hasPlayerInBidding(row.id())) {
+            FinalLog.event("lifecycle", "complete.rejected", "reason=BIDDING_IN_PROGRESS");
+            throw new ApiException(HttpStatus.CONFLICT, "BIDDING_IN_PROGRESS",
+                    "Cannot complete auction while a player is in bidding.");
+        }
+
+        int unsoldCount = playerCounts.countPlayersWithStatusAvailable(row.id());
+        Instant completedAt = nowMicros();
+        repository.markCompleted(row.id(), completedAt);
+        events.publishEvent(new AuctionCompleting(row.id(), completedAt));
+        FinalLog.event("lifecycle", "auction.completed", "unsold=" + unsoldCount);
+        publishAfterCommit(new AuctionCompleted(row.id(), row.startedAt(), completedAt));
+
+        AuctionRow saved = repository.findById(row.id()).orElseThrow();
+        return AuctionResponse.from(saved, repository.findSlabs(row.id()), true, completedAt);
     }
 
     private void publishAfterCommit(Object event) {
