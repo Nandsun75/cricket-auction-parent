@@ -398,6 +398,12 @@ class TeamComponentTest {
         assertThat(teamDirectory.findByAuctionAndOwner(internalAuctionId, o1.id())).get()
                 .extracting(TeamSummary::logoUrl).isEqualTo(logoPath1);
         assertThat(teamDirectory.findByIds(List.of(t1, t2)).get(t1).logoUrl()).isEqualTo(logoPath1);
+        assertThat(teamDirectory.findAll(internalAuctionId))
+                .containsOnlyKeys(t1, t2)
+                .satisfies(all -> {
+                    assertThat(all.get(t1).logoUrl()).isEqualTo(logoPath1);
+                    assertThat(all.get(t2).logoUrl()).isNull();
+                });
 
         // Failed uploads (B, O1, bad type, > 5MB, > 10MB multipart limit) leave old blob and logo unchanged
         assertThat(uploadLogo(logoPath1, tokenB, "req-lg-b", "logo.jpg", "image/jpeg", jpeg).statusCode())

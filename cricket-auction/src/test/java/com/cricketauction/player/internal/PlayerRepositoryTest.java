@@ -347,6 +347,56 @@ class PlayerRepositoryTest {
                 .isEqualTo(PlayerStatus.UNSOLD);
     }
 
+    @Test
+    void resultsQueriesOrderMvpByPriceDescSoldAtAscIdAscAndPlayersByIdAscWithPaging() {
+        long auction = 7001L;
+        long otherAuction = 7002L;
+
+        long p1 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "TieFirstId", null, PlayerRole.BATSMAN, null, 50_000L), null, NOW);
+        long p2 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Highest", null, PlayerRole.BOWLER, null, 80_000L), null, NOW);
+        long p3 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "TieSameTimeSecondId", null, PlayerRole.ALL_ROUNDER, null, 50_000L), null, NOW);
+        long p4 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "TieLaterSale", null, PlayerRole.WICKET_KEEPER, null, 50_000L), null, NOW);
+        long p5 = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "UnsoldPlayer", null, PlayerRole.BATSMAN, null, 1_000L), null, NOW);
+        long other = repo.insert(otherAuction, new PlayerValidator.ValidPlayer(
+                "Other", null, PlayerRole.BATSMAN, null, 90_000L), null, NOW);
+
+        Instant t1 = NOW.plusSeconds(10);
+        Instant t2 = NOW.plusSeconds(20);
+        markSold(p2, 10L, 80_000L, t2);
+        markSold(p1, 10L, 50_000L, t1);
+        markSold(p3, 11L, 50_000L, t1);
+        markSold(p4, 11L, 50_000L, t2);
+        jdbc.sql("UPDATE player_player SET status = 'UNSOLD' WHERE id = :id").param("id", p5).update();
+        markSold(other, 20L, 90_000L, t1);
+
+        assertThat(repo.countSoldByAuction(auction)).isEqualTo(4L);
+        assertThat(repo.countByAuction(auction)).isEqualTo(5);
+
+        // MVP order: p2 (80k), p1 (50k @ t1, smaller id), p3 (50k @ t1, larger id), p4 (50k @ t2); p5 excluded
+        assertThat(repo.findMvpPage(auction, 2, 0)).extracting(PlayerRow::id).containsExactly(p2, p1);
+        assertThat(repo.findMvpPage(auction, 2, 2)).extracting(PlayerRow::id).containsExactly(p3, p4);
+        assertThat(repo.findMvpPage(auction, 2, 4)).isEmpty();
+
+        // All players order: creation order (id ASC)
+        assertThat(repo.findPlayersPage(auction, 3, 0)).extracting(PlayerRow::id).containsExactly(p1, p2, p3);
+        assertThat(repo.findPlayersPage(auction, 3, 3)).extracting(PlayerRow::id).containsExactly(p4, p5);
+    }
+
+    private void markSold(long playerId, long teamId, long price, Instant soldAt) {
+        jdbc.sql("UPDATE player_player SET status = 'SOLD', sold_price = :price, sold_team_id = :teamId, "
+                        + "sold_at = :soldAt, version = version + 1, updated_at = :soldAt WHERE id = :id")
+                .param("price", price)
+                .param("teamId", teamId)
+                .param("soldAt", Timestamp.from(soldAt))
+                .param("id", playerId)
+                .update();
+    }
+
     private Long userIdOf(long playerId) {
         return jdbc.sql("SELECT user_id FROM player_player WHERE id = :id")
                 .param("id", playerId)
