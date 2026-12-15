@@ -23,7 +23,7 @@ class FEAT019ExpiredAccessFT extends FunctionalTestBase {
 
     @DynamicPropertySource
     static void shortAccessToken(DynamicPropertyRegistry registry) {
-        registry.add("app.security.jwt.ttl", () -> "2s");
+        registry.add("app.security.jwt.ttl", () -> "4s");
         registry.add("app.security.jwt.clock-skew", () -> "0s");
     }
 
@@ -34,8 +34,8 @@ class FEAT019ExpiredAccessFT extends FunctionalTestBase {
         LiveFixture f = standardLiveFixture();
         long p = putUpAndMarkUnsold(f);
 
-        // Deterministically expired 3 s after issue when ttl = 2 s and clock-skew = 0 s
-        sleepMillis(3_000);
+        // Deterministically expired 5 s after issue when ttl = 4 s and clock-skew = 0 s
+        sleepMillis(5_000);
 
         assertProblem(makeAvailable(f.token(), f.id(), p), 401, "UNAUTHENTICATED");
 

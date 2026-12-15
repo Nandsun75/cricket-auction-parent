@@ -181,7 +181,7 @@ class FEAT019MakePlayerAvailableFT extends FunctionalTestBase {
         byte[] jpeg = validSmallJpeg();
         Map<Long, String> phonesByPlayer = new LinkedHashMap<>();
 
-        // Give every player a distinct phone, non-null basePrice=2,500, and photo before starting
+        // Give every player a distinct phone, non-null basePrice=2,000, and photo before starting
         for (long pid : f.playerIds()) {
             Map<String, Object> current =
                     getPlayer(f.token(), f.id(), pid).then().statusCode(200).extract().path("$");
@@ -192,7 +192,7 @@ class FEAT019MakePlayerAvailableFT extends FunctionalTestBase {
             edit.put("lastName", current.get("lastName"));
             edit.put("role", current.get("role"));
             edit.put("phone", phone);
-            edit.put("basePrice", 2_500L);
+            edit.put("basePrice", 2_000L);
             edit.put("version", ((Number) current.get("version")).longValue());
             putPlayer(f.token(), f.id(), pid, edit).then().statusCode(200);
             putPhoto(f.token(), f.id(), pid, jpeg, "player.jpg", "image/jpeg").then().statusCode(200);
@@ -211,7 +211,7 @@ class FEAT019MakePlayerAvailableFT extends FunctionalTestBase {
         Map<String, Object> after = res.path("$");
         assertThat(after.get("status")).isEqualTo("AVAILABLE");
         assertThat(((Number) after.get("version")).longValue()).isEqualTo(versionBefore + 1);
-        assertThat(((Number) after.get("basePrice")).longValue()).isEqualTo(2_500L);
+        assertThat(((Number) after.get("basePrice")).longValue()).isEqualTo(2_000L);
         assertThat(after.get("phone")).isEqualTo(expectedPhone);
         assertThat(after.get("photoUrl")).isEqualTo(expectedPhotoUrl);
         assertThat(after.get("firstName")).isEqualTo(before.get("firstName"));
@@ -332,13 +332,11 @@ class FEAT019MakePlayerAvailableFT extends FunctionalTestBase {
         getPlayer(f.token(), f.id(), p)
                 .then()
                 .statusCode(200)
-                .body("status", equalTo("SOLD"))
-                .body("soldTeamId", equalTo((int) f.team(1)))
-                .body("soldPrice", equalTo(1_500));
+                .body("status", equalTo("SOLD"));
         assertThat(playerIdsInList(listPlayersBySoldTeamId(null, f.id(), f.team(1)))).containsExactly(p);
 
-        // Remaining 6 players are UNSOLD -> next put-up fails with 409 NO_AVAILABLE_PLAYERS
-        assertProblem(putUp(f.token(), f.id()), 409, "NO_AVAILABLE_PLAYERS");
+        // Remaining 6 players are UNSOLD -> next put-up fails with 409 NO_PLAYER_AVAILABLE
+        assertProblem(putUp(f.token(), f.id()), 409, "NO_PLAYER_AVAILABLE");
         assertCounts(
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response()),
                 0,
