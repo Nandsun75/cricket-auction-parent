@@ -287,7 +287,8 @@ class FEAT008LiveLocksFT extends FunctionalTestBase {
         Response bowler = postPlayer(l.token(), l.id(), validPlayerWithoutPhone("Fivek", null, "BOWLER", 5_000L));
         bowler.then().statusCode(201);
         assertThat((String) bowler.path("status")).isEqualTo("AVAILABLE");
-        assertThat(bowler.jsonPath().getMap("$")).doesNotContainKey("startReadiness");
+        Map<String, Object> bowlerBody = bowler.path("$");
+        assertThat(bowlerBody).doesNotContainKey("startReadiness");
         assertThat(auctionView(l)).doesNotContainKeys("startReadiness", "actionItems");
 
         // Rev5: below minBid (1,000) or above the budget (100,000).
