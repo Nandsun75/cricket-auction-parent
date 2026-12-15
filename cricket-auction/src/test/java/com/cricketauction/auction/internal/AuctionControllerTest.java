@@ -1,5 +1,6 @@
 package com.cricketauction.auction.internal;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -21,6 +22,7 @@ import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.AuctionTiming;
 import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.common.security.SecurityConfig;
+import com.cricketauction.common.web.ApiException;
 import com.cricketauction.common.web.GlobalExceptionHandler;
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -108,7 +111,7 @@ class AuctionControllerTest {
         when(auctions.create(eq(42L), any())).thenReturn(new AuctionResponse(
                 PUBLIC_ID, "City Premier League 2027", AuctionStatus.DRAFT,
                 100_000L, 11, 15, 1_000L, 500L, List.of(), 0L, now, now, true,
-                new AuctionTiming.Draft(start, now, false, 0L), null, null));
+                new AuctionTiming.Draft(start, now, false, 0L), null, null, null));
 
         mvc.perform(post("/api/v1/auctions")
                         .contentType(APPLICATION_JSON)
@@ -153,7 +156,7 @@ class AuctionControllerTest {
                 PUBLIC_ID, "CPL", AuctionStatus.DRAFT,
                 100_000L, 11, 15, 1_000L, 500L, List.of(), 0L, now, now, false,
                 new AuctionTiming.Draft(start, now, false, 0L),
-                new StartReadiness(3, 12, 14, 3, 0, 0, false), null));
+                new StartReadiness(3, 12, 14, 3, 0, 0, false), null, null));
 
         mvc.perform(get("/api/v1/auctions/" + PUBLIC_ID))
                 .andExpect(status().isOk())
@@ -181,12 +184,12 @@ class AuctionControllerTest {
                 new StartReadiness(3, 12, 14, 1, 1, 1, false),
                 List.of(new ActionItem(ActionItem.Code.OWNERS_PENDING, 1, "1 team owner(s) haven't accepted yet"),
                         new ActionItem(ActionItem.Code.ADD_PLAYERS, 2,
-                                "Add 2 more players or reduce min players per team to 2"))));
+                                "Add 2 more players or reduce min players per team to 2")), null));
         when(auctions.get(eq("rEaDy5fG7hJ9"), eq(42L))).thenReturn(new AuctionResponse(
                 "rEaDy5fG7hJ9", "CPL", AuctionStatus.DRAFT,
                 100_000L, 4, 5, 1_000L, 500L, List.of(), 0L, now, now, true,
                 new AuctionTiming.Draft(start, now, false, 0L),
-                new StartReadiness(3, 14, 14, 3, 0, 0, true), List.of()));
+                new StartReadiness(3, 14, 14, 3, 0, 0, true), List.of(), null));
 
         mvc.perform(get("/api/v1/auctions/" + PUBLIC_ID).with(auctioneer("42")))
                 .andExpect(status().isOk())
@@ -210,6 +213,73 @@ class AuctionControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(auctions).delete(PUBLIC_ID, 42L);
+    }
+
+    @Test
+    void startReturnsTheLiveAuctionWithStartedEarlyAndIgnoresABody() throws Exception {
+        Instant start = Instant.parse("2027-01-20T13:30:00Z");
+        Instant startedAt = Instant.parse("2027-01-20T12:00:00Z");
+        when(auctions.start(eq(PUBLIC_ID), eq(42L))).thenReturn(new AuctionResponse(
+                PUBLIC_ID, "CPL", AuctionStatus.LIVE,
+                100_000L, 4, 5, 1_000L, 500L, List.of(), 1L, startedAt, startedAt, true,
+                new AuctionTiming.Live(start, startedAt), null, null, true));
+
+        for (boolean withBody : new boolean[] {false, true}) {
+            var request = post("/api/v1/auctions/" + PUBLIC_ID + "/start").with(auctioneer("42"));
+            if (withBody) {
+                request = request.contentType(TEXT_PLAIN).content("ignored");
+            }
+            mvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("LIVE"))
+                    .andExpect(jsonPath("$.version").value(1))
+                    .andExpect(jsonPath("$.startedEarly").value(true))
+                    .andExpect(jsonPath("$.timing.scheduledStartAt").value("2027-01-20T13:30:00Z"))
+                    .andExpect(jsonPath("$.timing.startedAt").value("2027-01-20T12:00:00Z"))
+                    .andExpect(jsonPath("$.timing.delayed").doesNotExist())
+                    .andExpect(jsonPath("$.startReadiness").doesNotExist())
+                    .andExpect(jsonPath("$.actionItems").doesNotExist());
+        }
+    }
+
+    @Test
+    void startPreconditionsProblemCarriesViolationsWithNullSuggestionsButNoDetail() throws Exception {
+        when(auctions.start(eq(PUBLIC_ID), eq(42L))).thenThrow(new ApiException(HttpStatus.CONFLICT,
+                "START_PRECONDITIONS_NOT_MET", "Auction can't be started: 1 team owner(s) have not accepted")
+                .withProperty("violations", List.of(
+                        new StartViolation.TeamOwnersNotAccepted(1, 0),
+                        new StartViolation.NotEnoughPlayers(3, 12, 14, 2, 2, null, null))));
+
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/start").with(auctioneer("42")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("START_PRECONDITIONS_NOT_MET"))
+                .andExpect(jsonPath("$.detail").value("Auction can't be started: 1 team owner(s) have not accepted"))
+                .andExpect(jsonPath("$.violations.length()").value(2))
+                .andExpect(jsonPath("$.violations[0].code").value("TEAM_OWNERS_NOT_ACCEPTED"))
+                .andExpect(jsonPath("$.violations[0].pending").value(1))
+                .andExpect(jsonPath("$.violations[0].rejected").value(0))
+                .andExpect(jsonPath("$.violations[0].detail").doesNotExist())
+                .andExpect(jsonPath("$.violations[1].code").value("NOT_ENOUGH_PLAYERS"))
+                .andExpect(jsonPath("$.violations[1].teams").value(3))
+                .andExpect(jsonPath("$.violations[1].players").value(12))
+                .andExpect(jsonPath("$.violations[1].requiredPlayers").value(14))
+                .andExpect(jsonPath("$.violations[1].playersToAdd").value(2))
+                .andExpect(jsonPath("$.violations[1].suggestedMinPlayersPerTeam").value(2))
+                .andExpect(jsonPath("$.violations[1].suggestedMaxPlayersPerTeam").value(nullValue()))
+                .andExpect(jsonPath("$.violations[1].suggestedMinAndMaxPlayersPerTeam").value(nullValue()))
+                .andExpect(jsonPath("$.violations[1].detail").doesNotExist());
+    }
+
+    @Test
+    void startNeedsAValidTokenWithTheAuctioneerRole() throws Exception {
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/start"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+        mvc.perform(post("/api/v1/auctions/" + PUBLIC_ID + "/start")
+                        .with(jwt().jwt(j -> j.subject("42"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        verifyNoInteractions(auctions);
     }
 
     private static RequestPostProcessor auctioneer(String sub) {

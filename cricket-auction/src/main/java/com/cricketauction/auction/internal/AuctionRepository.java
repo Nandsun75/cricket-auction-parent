@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -24,6 +25,8 @@ import org.springframework.stereotype.Repository;
 /** SQL for {@code auction_auction} and {@code auction_bid_slab} (Spring JDBC, no JPA). */
 @Repository
 class AuctionRepository {
+
+    static final String ONE_LIVE_PER_OWNER_INDEX = "auction_one_live_per_owner";
 
     private static final String SELECT_COLUMNS =
             "id, owner_user_id, name, public_id, scheduled_start_at, started_at, completed_at, status, "
@@ -91,6 +94,70 @@ class AuctionRepository {
                 .param("publicId", publicId)
                 .query(AuctionRepository::mapRow)
                 .optional());
+    }
+
+    /** Start's exclusive row lock (FEAT-008 BR-9, ADR-0015, ADR-0018). */
+    Optional<AuctionRow> lockForStart(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.lockForStart", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE public_id = :publicId FOR UPDATE")
+                .param("publicId", publicId)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    /** The owner's LIVE auction, if any (FEAT-008 BR-2a, ADR-0018 step 2). */
+    Optional<String> findLivePublicIdByOwner(long ownerUserId) {
+        return FinalLog.timed("db", "auction.findLiveByOwner", () -> jdbc
+                .sql("SELECT public_id FROM auction_auction WHERE owner_user_id = :owner AND status = 'LIVE' LIMIT 1")
+                .param("owner", ownerUserId)
+                .query(String.class)
+                .optional());
+    }
+
+    /**
+     * Sets a DRAFT auction LIVE (FEAT-008 BR-6). The {@code UPDATE} runs under a savepoint so that a violation
+     * of {@code auction_one_live_per_owner} (a concurrent Start of another auction of the same owner, ADR-0018
+     * step 4) leaves the transaction usable: the caller can then read the LIVE auction's id.
+     *
+     * @return {@code false} when the owner already has a LIVE auction
+     */
+    boolean markLive(long id, Instant startedAt) {
+        return FinalLog.timed("db", "auction.markLive", () -> {
+            jdbc.sql("SAVEPOINT auction_start").update();
+            try {
+                int updated = jdbc.sql("UPDATE auction_auction "
+                                + "SET status = 'LIVE', started_at = :startedAt, version = version + 1, "
+                                + "updated_at = :startedAt "
+                                + "WHERE id = :id AND status = 'DRAFT'")
+                        .param("startedAt", Timestamp.from(startedAt))
+                        .param("id", id)
+                        .update();
+                jdbc.sql("RELEASE SAVEPOINT auction_start").update();
+                if (updated != 1) {
+                    throw new IllegalStateException("auction " + id + " is not DRAFT under its Start lock");
+                }
+                return true;
+            } catch (DuplicateKeyException e) {
+                if (!isOneLivePerOwner(e)) {
+                    throw e;
+                }
+                jdbc.sql("ROLLBACK TO SAVEPOINT auction_start").update();
+                return false;
+            }
+        });
+    }
+
+    private static boolean isOneLivePerOwner(DuplicateKeyException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && message.contains(ONE_LIVE_PER_OWNER_INDEX)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     Optional<AuctionRow> findById(long id) {
