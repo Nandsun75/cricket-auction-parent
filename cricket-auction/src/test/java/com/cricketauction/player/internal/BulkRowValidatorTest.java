@@ -118,6 +118,29 @@ class BulkRowValidatorTest {
     }
 
     @Test
+    void refusesTrueFalseAndErrorCellsInNameColumns() {
+        String message = "must be text, not TRUE, FALSE or an error value";
+        RowResult result = validate(row(4)
+                .cell(Column.FIRST_NAME, new CellValue("TRUE", false, true))
+                .cell(Column.LAST_NAME, new CellValue("FALSE", false, true))
+                .text(Column.ROLE, "Batsman"));
+
+        assertThat(result.player()).isNull();
+        assertThat(result.errors()).containsExactly(
+                new BulkRowError(4, "firstName", message),
+                new BulkRowError(4, "lastName", message));
+        assertThat(validate(row(5).cell(Column.FIRST_NAME, new CellValue("#N/A", false, true))
+                .text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(5, "firstName", message));
+    }
+
+    @Test
+    void acceptsTheWordTrueTypedAsText() {
+        assertThat(validate(row(2).text(Column.FIRST_NAME, "TRUE").text(Column.ROLE, "Bowler"))
+                .player().firstName()).isEqualTo("TRUE");
+    }
+
+    @Test
     void readsNumericNameCellsAsPlainText() {
         assertThat(validate(row(2).number(Column.FIRST_NAME, "7.0").text(Column.ROLE, "Bowler"))
                 .player().firstName()).isEqualTo("7");

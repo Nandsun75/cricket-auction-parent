@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,22 @@ class BulkWorkbookReaderTest {
         assertThat(first.cells()).doesNotContainKey(null).hasSize(5);
         assertThat(rows.get(1).cell(Column.PHONE)).isEqualTo(new CellValue("9123456780", false));
         assertThat(rows.get(1).cell(Column.BASE_PRICE)).isNull();
+    }
+
+    @Test
+    void marksTrueFalseAndErrorCellsAsNotText() {
+        byte[] file = BulkXlsx.of(
+                List.of("firstName", "lastName", "role"),
+                List.of(true, false, "Batsman"),
+                List.of(FormulaError.NA, "Sharma", "Bowler"));
+
+        List<SheetRow> rows = BulkWorkbookReader.read(file);
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).cell(Column.FIRST_NAME)).isEqualTo(new CellValue("TRUE", false, true));
+        assertThat(rows.get(0).cell(Column.LAST_NAME)).isEqualTo(new CellValue("FALSE", false, true));
+        assertThat(rows.get(1).cell(Column.FIRST_NAME).notText()).isTrue();
+        assertThat(rows.get(1).cell(Column.LAST_NAME).notText()).isFalse();
     }
 
     @Test

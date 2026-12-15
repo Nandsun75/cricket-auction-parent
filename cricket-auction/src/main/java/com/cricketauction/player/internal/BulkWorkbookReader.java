@@ -68,8 +68,15 @@ final class BulkWorkbookReader {
         }
     }
 
-    /** A cell's stored value: text as written, or the raw number of a numeric cell. */
-    record CellValue(String text, boolean numeric) {
+    /**
+     * A cell's stored value: text as written, or the raw number of a numeric cell. {@code notText} marks a
+     * TRUE/FALSE cell or an error cell ({@code #N/A}, ...): its text is what Excel shows, but it is not text.
+     */
+    record CellValue(String text, boolean numeric, boolean notText) {
+
+        CellValue(String text, boolean numeric) {
+            this(text, numeric, false);
+        }
 
         boolean isBlank() {
             return text == null || text.isBlank();
@@ -226,7 +233,8 @@ final class BulkWorkbookReader {
                 case "s" -> new CellValue(raw.isEmpty() ? null : strings.getItemAt(Integer.parseInt(raw.strip()))
                         .getString(), false);
                 case "inlineStr" -> new CellValue(inline.toString(), false);
-                case "b" -> new CellValue("1".equals(raw) ? "TRUE" : "FALSE", false);
+                case "b" -> new CellValue("1".equals(raw) ? "TRUE" : "FALSE", false, true);
+                case "e" -> new CellValue(raw, false, true);
                 default -> new CellValue(raw, false);
             };
         }

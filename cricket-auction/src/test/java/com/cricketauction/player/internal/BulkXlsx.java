@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -14,7 +15,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
  * Builds .xlsx test files. Each row is a list of cells: a {@link String} is a text cell, a {@link Number} a
- * numeric cell, {@code null} no cell. A {@code null} row leaves that Excel row empty.
+ * numeric cell, a {@link Boolean} a TRUE/FALSE cell, a {@link FormulaError} an error cell, {@code null} no
+ * cell. A {@code null} row leaves that Excel row empty.
  */
 final class BulkXlsx {
 
@@ -51,6 +53,10 @@ final class BulkXlsx {
                     Cell cell = row.createCell(c);
                     if (value instanceof Number n) {
                         cell.setCellValue(n.doubleValue());
+                    } else if (value instanceof Boolean b) {
+                        cell.setCellValue(b);
+                    } else if (value instanceof FormulaError e) {
+                        cell.setCellErrorValue(e.getCode());
                     } else {
                         cell.setCellValue(value.toString());
                     }
