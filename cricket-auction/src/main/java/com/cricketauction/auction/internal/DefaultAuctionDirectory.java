@@ -47,6 +47,12 @@ class DefaultAuctionDirectory implements AuctionDirectory {
 
     @Override
     @Transactional(readOnly = true)
+    public Map<Long, String> findPublicIdsByIds(Collection<Long> ids) {
+        return repository.findPublicIdsByIds(ids);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public BidRules bidRules(long auctionId) {
         AuctionRow row = repository.findById(auctionId)
                 .orElseThrow(DefaultAuctionDirectory::notFound);

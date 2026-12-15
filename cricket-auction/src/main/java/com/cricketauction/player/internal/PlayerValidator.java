@@ -1,13 +1,12 @@
 package com.cricketauction.player.internal;
 
+import com.cricketauction.common.validation.ImageUpload;
 import com.cricketauction.common.validation.RoundAmount;
 import com.cricketauction.common.web.ApiException;
 import com.cricketauction.player.PlayerRole;
 import com.cricketauction.player.PlayerStatus;
-import java.io.IOException;
 import java.text.NumberFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 final class PlayerValidator {
 
     static final int MAX_NAME_LENGTH = 30;
-    static final long MAX_PHOTO_BYTES = 5_242_880L;
+    static final long MAX_PHOTO_BYTES = ImageUpload.MAX_BYTES;
     /** FEAT-004 BR-4 and FEAT-005 BR-6 "not a name" (user, 2026-12-15): one message, never echoing the value. */
     static final String NOT_A_NAME = "must be a name, not TRUE, FALSE, a number or an error value";
     /** FEAT-004 BR-4 and FEAT-005 BR-6 (user, 2026-12-15): a name may not start with a digit. */
@@ -34,9 +33,6 @@ final class PlayerValidator {
     /** Digits, optionally with spaces, dots, commas, + or - around them, and no letter (12345, 007, 1,000, 12.5). */
     private static final Pattern NUMBER_TEXT = Pattern.compile("^[0-9 .,+-]*[0-9][0-9 .,+-]*$");
     private static final Pattern POSITIVE_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
-    private static final byte[] PNG_MAGIC = new byte[]{
-            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
-    };
 
     record ValidPlayer(String firstName, String lastName, PlayerRole role, String phone, Long basePrice) {
     }
@@ -138,28 +134,13 @@ final class PlayerValidator {
     }
 
     static ValidatedPhoto validatePhoto(MultipartFile file) {
-        if (file == null) {
-            throw validationFailed(List.of(error("file", "is required")));
-        }
-        if (file.getSize() > MAX_PHOTO_BYTES) {
-            throw tooLarge();
-        }
-        byte[] bytes;
-        try {
-            bytes = file.getBytes();
-        } catch (IOException e) {
-            throw invalidPhotoType();
-        }
-        if (bytes.length > MAX_PHOTO_BYTES) {
-            throw tooLarge();
-        }
-        if (isJpeg(bytes)) {
-            return new ValidatedPhoto("image/jpeg", ".jpg", bytes);
-        }
-        if (isPng(bytes)) {
-            return new ValidatedPhoto("image/png", ".png", bytes);
-        }
-        throw invalidPhotoType();
+        ImageUpload.ValidatedImage image = ImageUpload.validate(
+                file,
+                "PHOTO_TOO_LARGE",
+                "Photo must be at most 5 MB.",
+                "PHOTO_INVALID_TYPE",
+                "Photo must be a JPEG or PNG image.");
+        return new ValidatedPhoto(image.contentType(), image.extension(), image.bytes());
     }
 
     private static ValidPlayer validateFields(
@@ -288,18 +269,6 @@ final class PlayerValidator {
         return null;
     }
 
-    private static boolean isJpeg(byte[] bytes) {
-        return bytes.length >= 3
-                && (bytes[0] & 0xFF) == 0xFF
-                && (bytes[1] & 0xFF) == 0xD8
-                && (bytes[2] & 0xFF) == 0xFF;
-    }
-
-    private static boolean isPng(byte[] bytes) {
-        return bytes.length >= PNG_MAGIC.length
-                && Arrays.equals(bytes, 0, PNG_MAGIC.length, PNG_MAGIC, 0, PNG_MAGIC.length);
-    }
-
     private static String formatNumber(long value) {
         return NumberFormat.getIntegerInstance(Locale.US).format(value);
     }
@@ -311,15 +280,5 @@ final class PlayerValidator {
     private static ApiException validationFailed(List<Map<String, String>> errors) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.")
                 .withProperty("fieldErrors", List.copyOf(errors));
-    }
-
-    private static ApiException invalidPhotoType() {
-        return new ApiException(HttpStatus.BAD_REQUEST, "PHOTO_INVALID_TYPE",
-                "Photo must be a JPEG or PNG image.");
-    }
-
-    private static ApiException tooLarge() {
-        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
-                "Photo must be at most 5 MB.");
     }
 }
