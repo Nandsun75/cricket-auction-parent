@@ -22,4 +22,7 @@ public interface TeamDirectory {
 
     /** Batch lookup returning teams keyed by team id in a single query. */
     Map<Long, TeamSummary> findByIds(Collection<Long> ids);
+
+    /** Returns all teams of an auction keyed by team id in a single query. */
+    Map<Long, TeamSummary> findAll(long auctionId);
 }

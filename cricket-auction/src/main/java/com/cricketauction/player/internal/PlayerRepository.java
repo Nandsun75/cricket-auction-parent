@@ -48,6 +48,40 @@ class PlayerRepository {
                 .single());
     }
 
+    long countSoldByAuction(long auctionId) {
+        return FinalLog.timed("db", "player.countSoldByAuction", () -> jdbc
+                .sql("SELECT count(*) FROM player_player WHERE auction_id = :auctionId AND status = 'SOLD'")
+                .param("auctionId", auctionId)
+                .query(Long.class)
+                .single());
+    }
+
+    List<PlayerRow> findMvpPage(long auctionId, int size, long offset) {
+        return FinalLog.timed("db", "player.findMvpPage", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM player_player "
+                        + "WHERE auction_id = :auctionId AND status = 'SOLD' "
+                        + "ORDER BY sold_price DESC, sold_at ASC, id ASC "
+                        + "LIMIT :limit OFFSET :offset")
+                .param("auctionId", auctionId)
+                .param("limit", size)
+                .param("offset", offset)
+                .query(PlayerRepository::mapRow)
+                .list());
+    }
+
+    List<PlayerRow> findPlayersPage(long auctionId, int size, long offset) {
+        return FinalLog.timed("db", "player.findPlayersPage", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM player_player "
+                        + "WHERE auction_id = :auctionId "
+                        + "ORDER BY id ASC "
+                        + "LIMIT :limit OFFSET :offset")
+                .param("auctionId", auctionId)
+                .param("limit", size)
+                .param("offset", offset)
+                .query(PlayerRepository::mapRow)
+                .list());
+    }
+
     int countAvailable(long auctionId) {
         return FinalLog.timed("db", "player.countAvailable", () -> jdbc
                 .sql("SELECT count(*) FROM player_player WHERE auction_id = :auctionId AND status <> 'SOLD'")

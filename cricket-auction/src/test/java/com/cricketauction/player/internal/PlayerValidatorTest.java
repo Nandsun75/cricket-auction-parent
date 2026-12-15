@@ -161,6 +161,37 @@ class PlayerValidatorTest {
         assertFieldError(() -> PlayerValidator.validateListQuery(null, "-1"), "soldTeamId");
     }
 
+    @Test
+    void validatesResultsPageDefaultsBoundariesAndInvalidInputs() {
+        PlayerValidator.PageQuery defaults = PlayerValidator.validateResultsPage(null, null);
+        assertThat(defaults.page()).isEqualTo(0);
+        assertThat(defaults.size()).isEqualTo(20);
+
+        PlayerValidator.PageQuery bounds = PlayerValidator.validateResultsPage("0", "1");
+        assertThat(bounds.page()).isEqualTo(0);
+        assertThat(bounds.size()).isEqualTo(1);
+
+        PlayerValidator.PageQuery maxBounds = PlayerValidator.validateResultsPage("5", "100");
+        assertThat(maxBounds.page()).isEqualTo(5);
+        assertThat(maxBounds.size()).isEqualTo(100);
+
+        for (String badPage : new String[]{"-1", "x", "", "1.5", "+1", "99999999999"}) {
+            assertFieldError(() -> PlayerValidator.validateResultsPage(badPage, null), "page");
+        }
+        for (String badSize : new String[]{"0", "101", "-5", "x", "", "10.5", "99999999999"}) {
+            assertFieldError(() -> PlayerValidator.validateResultsPage(null, badSize), "size");
+        }
+
+        assertThatThrownBy(() -> PlayerValidator.validateResultsPage("-1", "101"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    @SuppressWarnings("unchecked")
+                    List<Map<String, String>> fields =
+                            (List<Map<String, String>>) ((ApiException) e).properties().get("fieldErrors");
+                    assertThat(fields).extracting(m -> m.get("field")).containsExactlyInAnyOrder("page", "size");
+                });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "abc", "", "99999999999999999999999"})
     void parsePositiveIdRejectsNonPositiveOrMalformedIds(String raw) {

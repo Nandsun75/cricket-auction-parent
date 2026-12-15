@@ -170,6 +170,14 @@ class TeamRepositoryTest {
         assertThat(byIds.get(t1).logoUrl()).isEqualTo(expectedUrl);
         assertThat(byIds.get(t2).logoUrl()).isNull();
 
+        Map<Long, TeamSummary> all = directory.findAll(52L);
+        assertThat(all).containsOnlyKeys(t1, t2);
+        assertThat(all.get(t1).name()).isEqualTo("Royal Challengers");
+        assertThat(all.get(t1).logoUrl()).isEqualTo(expectedUrl);
+        assertThat(all.get(t2).name()).isEqualTo("Chennai Super");
+        assertThat(all.get(t2).logoUrl()).isNull();
+        assertThat(directory.findAll(9999L)).isEmpty();
+
         assertThat(repo.deleteByIdAndAuctionId(t1, 52L))
                 .isEqualTo(new TeamRepository.DeleteResult(true, "teams/52/" + t1 + "/logo.png"));
         assertThat(repo.deleteByIdAndAuctionId(t1, 52L))
