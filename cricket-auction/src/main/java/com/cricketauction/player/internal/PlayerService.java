@@ -11,12 +11,14 @@ import com.cricketauction.common.web.ApiException;
 import com.cricketauction.media.BlobCleanups;
 import com.cricketauction.media.BlobStorage;
 import com.cricketauction.media.StoredBlob;
+import com.cricketauction.player.PlayerMadeAvailable;
 import com.cricketauction.player.PlayerStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -37,6 +39,7 @@ class PlayerService {
     private final BlobStorage blobStorage;
     private final PlayerUserLinker userLinker;
     private final PlayerProperties properties;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     PlayerService(
@@ -46,6 +49,7 @@ class PlayerService {
             BlobStorage blobStorage,
             PlayerUserLinker userLinker,
             PlayerProperties properties,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.repository = repository;
         this.auctionGuard = auctionGuard;
@@ -53,6 +57,7 @@ class PlayerService {
         this.blobStorage = blobStorage;
         this.userLinker = userLinker;
         this.properties = properties;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -180,6 +185,30 @@ class PlayerService {
         }
         FinalLog.event("blob", "photo.upload");
         PlayerRow saved = repository.findByAuctionAndId(auction.id(), playerId).orElseThrow();
+        return saved.toResponse(auction.publicId(), true);
+    }
+
+    /**
+     * Returns an {@code UNSOLD} player to {@code AVAILABLE} while the auction is {@code LIVE}
+     * (FEAT-019 BR-1..BR-5).
+     */
+    @Transactional
+    PlayerResponse makeAvailable(String auctionPublicId, String rawPlayerId, long actingUserId) {
+        AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.LOTS);
+        long playerId = requirePlayerId(rawPlayerId);
+
+        int updated = repository.makeAvailable(auction.id(), playerId, nowMicros());
+        if (updated == 0) {
+            PlayerRow current = repository.findByAuctionAndId(auction.id(), playerId)
+                    .orElseThrow(PlayerService::playerNotFound);
+            throw new ApiException(HttpStatus.CONFLICT, "PLAYER_NOT_UNSOLD",
+                    "Only an UNSOLD player can be made available (current status: " + current.status() + ").")
+                    .withProperty("playerStatus", current.status().name());
+        }
+
+        PlayerRow saved = repository.findByAuctionAndId(auction.id(), playerId).orElseThrow();
+        events.publishEvent(new PlayerMadeAvailable(auction.id(), playerId));
+        FinalLog.event("domain", "player.made-available", "playerId=" + playerId + " version=" + saved.version());
         return saved.toResponse(auction.publicId(), true);
     }
 

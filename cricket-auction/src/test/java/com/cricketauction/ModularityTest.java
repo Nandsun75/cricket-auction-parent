@@ -6,6 +6,7 @@ import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
 import com.cricketauction.bidding.LiveEventPublisher;
+import com.cricketauction.player.PlayerMadeAvailable;
 import com.cricketauction.team.OwnerStatus;
 import com.cricketauction.team.PurseCheckFailedException;
 import com.cricketauction.team.TeamDirectory;
@@ -61,5 +62,11 @@ class ModularityTest {
     void biddingExposesLiveEventPublisherWithoutCycles() {
         ApplicationModule bidding = modules.getModuleByName("bidding").orElseThrow();
         assertThat(bidding.isExposed(LiveEventPublisher.class)).isTrue();
+    }
+
+    @Test
+    void playerExposesPlayerMadeAvailableEvent() {
+        ApplicationModule player = modules.getModuleByName("player").orElseThrow();
+        assertThat(player.isExposed(PlayerMadeAvailable.class)).isTrue();
     }
 }

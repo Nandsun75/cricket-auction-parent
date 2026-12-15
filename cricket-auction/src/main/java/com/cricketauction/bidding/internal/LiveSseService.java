@@ -7,12 +7,15 @@ import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.bidding.LiveEventPublisher;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.player.PlayerLots;
+import com.cricketauction.player.PlayerMadeAvailable;
 import com.cricketauction.player.PlayerStatusCounts;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
@@ -97,6 +100,11 @@ class LiveSseService implements LiveEventPublisher {
             lock.unlock();
             hub.drain(auctionId);
         }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onPlayerMadeAvailable(PlayerMadeAvailable event) {
+        publishPlayerAvailable(event.auctionId(), event.playerId());
     }
 
     /** Runs before {@link LiveAuctionStore#onAuctionCompleted} so {@code seq} is read before eviction. */
