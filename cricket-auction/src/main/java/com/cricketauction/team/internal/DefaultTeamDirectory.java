@@ -70,4 +70,11 @@ class DefaultTeamDirectory implements TeamDirectory {
                 .map(row -> row.toSummary(publicIdsByAuction.get(row.auctionId())))
                 .collect(Collectors.toUnmodifiableMap(TeamSummary::id, Function.identity()));
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, TeamSummary> findAll(long auctionId) {
+        return findByAuctionId(auctionId).stream()
+                .collect(Collectors.toUnmodifiableMap(TeamSummary::id, Function.identity()));
+    }
 }

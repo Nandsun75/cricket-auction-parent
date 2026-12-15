@@ -24,6 +24,9 @@ final class PlayerValidator {
 
     static final int MAX_NAME_LENGTH = 30;
     static final long MAX_PHOTO_BYTES = ImageUpload.MAX_BYTES;
+    static final int DEFAULT_PAGE = 0;
+    static final int DEFAULT_SIZE = 20;
+    static final int MAX_PAGE_SIZE = 100;
     /** FEAT-004 BR-4 and FEAT-005 BR-6 "not a name" (user, 2026-12-15): one message, never echoing the value. */
     static final String NOT_A_NAME = "must be a name, not TRUE, FALSE, a number or an error value";
     /** FEAT-004 BR-4 and FEAT-005 BR-6 (user, 2026-12-15): a name may not start with a digit. */
@@ -41,6 +44,9 @@ final class PlayerValidator {
     }
 
     record ListQuery(Set<PlayerStatus> statuses, Long soldTeamId) {
+    }
+
+    record PageQuery(int page, int size) {
     }
 
     record ValidatedPhoto(String contentType, String extension, byte[] bytes) {
@@ -120,6 +126,35 @@ final class PlayerValidator {
             throw validationFailed(errors);
         }
         return new ListQuery(statuses, soldTeamId);
+    }
+
+    static PageQuery validateResultsPage(String rawPage, String rawSize) {
+        List<Map<String, String>> errors = new ArrayList<>();
+
+        int page = DEFAULT_PAGE;
+        if (rawPage != null) {
+            Integer parsed = parseNonNegativeInt(rawPage);
+            if (parsed == null) {
+                errors.add(error("page", "must be an integer greater than or equal to 0"));
+            } else {
+                page = parsed;
+            }
+        }
+
+        int size = DEFAULT_SIZE;
+        if (rawSize != null) {
+            Integer parsed = parseNonNegativeInt(rawSize);
+            if (parsed == null || parsed < 1 || parsed > MAX_PAGE_SIZE) {
+                errors.add(error("size", "must be an integer between 1 and " + MAX_PAGE_SIZE));
+            } else {
+                size = parsed;
+            }
+        }
+
+        if (!errors.isEmpty()) {
+            throw validationFailed(errors);
+        }
+        return new PageQuery(page, size);
     }
 
     static Long parsePositiveId(String raw) {
@@ -231,6 +266,23 @@ final class PlayerValidator {
         }
         char first = trimmed.charAt(0);
         return first >= '0' && first <= '9' ? STARTS_WITH_NUMBER : null;
+    }
+
+    private static Integer parseNonNegativeInt(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c < '0' || c > '9') {
+                return null;
+            }
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static PlayerRole parseRole(Object raw) {

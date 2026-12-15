@@ -24,10 +24,14 @@ record PlayerRow(
         Instant createdAt,
         Instant updatedAt) {
 
-    PlayerResponse toResponse(String auctionPublicId, boolean isOwner) {
-        String photoUrl = photoKey == null
+    String photoUrl(String auctionPublicId) {
+        return photoKey == null
                 ? null
                 : "/api/v1/auctions/" + auctionPublicId + "/players/" + id + "/photo";
+    }
+
+    PlayerResponse toResponse(String auctionPublicId, boolean isOwner) {
+        String photoUrl = photoUrl(auctionPublicId);
         if (isOwner) {
             return new PlayerResponse.Owner(id, auctionPublicId, firstName, lastName, role, phone,
                     basePrice, status, photoUrl, version, createdAt, updatedAt);
