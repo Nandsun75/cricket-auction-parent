@@ -43,6 +43,8 @@ import org.junit.jupiter.api.Test;
 class FEAT023ConcurrencyFT extends FunctionalTestBase {
 
     private static final int RACE_ROUNDS = 12;
+    // 2 teams with min=2, max=12 require minPlayersToStart = 14
+    private static final int RACE_PLAYERS = 14;
 
     // ------------------------------------------------------------------ AC-4: concurrent bid race (O1 vs O2)
 
@@ -60,7 +62,7 @@ class FEAT023ConcurrencyFT extends FunctionalTestBase {
                 2,
                 RACE_ROUNDS,
                 2,
-                Collections.nCopies(RACE_ROUNDS, null));
+                Collections.nCopies(RACE_PLAYERS, null));
 
         String aToken = f.token();
         String o1Token = f.owner(0).accessToken();
@@ -102,10 +104,10 @@ class FEAT023ConcurrencyFT extends FunctionalTestBase {
             sold(aToken, f.id(), lotId, 1L).then().statusCode(200);
         }
 
-        // All 12 lots were sold cleanly
+        // All 12 lots were sold cleanly (2 remaining available)
         Map<String, Object> finalState =
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response());
-        assertCounts(finalState, 0, 0, RACE_ROUNDS, 0);
+        assertCounts(finalState, RACE_PLAYERS - RACE_ROUNDS, 0, RACE_ROUNDS, 0);
     }
 
     @Test
@@ -166,7 +168,7 @@ class FEAT023ConcurrencyFT extends FunctionalTestBase {
                 2,
                 RACE_ROUNDS,
                 2,
-                Collections.nCopies(RACE_ROUNDS, null));
+                Collections.nCopies(RACE_PLAYERS, null));
 
         String aToken = f.token();
         String o1Token = f.owner(0).accessToken();
@@ -275,7 +277,7 @@ class FEAT023ConcurrencyFT extends FunctionalTestBase {
 
         Map<String, Object> finalLive =
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response());
-        assertCounts(finalLive, 0, 0, RACE_ROUNDS, 0);
+        assertCounts(finalLive, RACE_PLAYERS - RACE_ROUNDS, 0, RACE_ROUNDS, 0);
     }
 
     // ------------------------------------------------------------------ Concurrency edge cases: double-tap & duplicate Sold

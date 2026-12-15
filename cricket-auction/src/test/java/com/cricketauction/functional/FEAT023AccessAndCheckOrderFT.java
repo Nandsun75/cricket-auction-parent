@@ -20,6 +20,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.stateMap;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongIssuerToken;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongKeyToken;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.accept;
+import static com.cricketauction.functional.OwnerInvitationTestHelper.addPlayers;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.reject;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.unknownAuctionId;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.version;
@@ -95,6 +96,8 @@ class FEAT023AccessAndCheckOrderFT extends FunctionalTestBase {
                 .then()
                 .statusCode(200);
         accept(replacementOwner.accessToken(), liveDraft.id(), reassignedTeamId).then().statusCode(200);
+        // 3 teams with min=3, max=4 require 11 players to start (standardDraftFixture creates 7)
+        addPlayers(liveDraft.token(), liveDraft.id(), 4);
         start(liveDraft.token(), liveDraft.id()).then().statusCode(200);
 
         // Before any lot is open: A, B, formerRejected -> 403 NOT_TEAM_OWNER (before NO_OPEN_LOT)
@@ -105,7 +108,7 @@ class FEAT023AccessAndCheckOrderFT extends FunctionalTestBase {
         Map<String, Object> noLotState = assertConflictWithState(
                 bid(liveDraft.owner(0).accessToken(), liveDraft.id(), dummyLotId, 0L, 1_000L), "NO_OPEN_LOT");
         assertThat(noLotState.get("lot")).isNull();
-        assertCounts(noLotState, 7, 0, 0, 0);
+        assertCounts(noLotState, 11, 0, 0, 0);
 
         // With an open lot: A, B, formerRejected -> 403 NOT_TEAM_OWNER; accepted owner with wrong lotId -> 409 NO_OPEN_LOT
         Map<String, Object> open = stateMap(putUp(liveDraft.token(), liveDraft.id()).then().statusCode(201).extract().response());
