@@ -23,6 +23,8 @@ final class BulkRowValidator {
     private static final int MAX_NAME_LENGTH = PlayerValidator.MAX_NAME_LENGTH;
     private static final Pattern DIGITS = Pattern.compile("^[0-9]+$");
     private static final Pattern PHONE = Pattern.compile("^[0-9]{1,10}$");
+    /** BR-6: names are text; a TRUE/FALSE or error cell is not (defect 6). */
+    private static final String NOT_TEXT = "must be text, not TRUE, FALSE or an error value";
 
     /** The outcome of one row: a valid player, or one or more errors. */
     record RowResult(int row, PlayerValidator.ValidPlayer player, List<BulkRowError> errors) {
@@ -39,15 +41,21 @@ final class BulkRowValidator {
         int row = sheetRow.rowNumber();
         List<BulkRowError> errors = new ArrayList<>();
 
-        String firstName = text(sheetRow.cell(Column.FIRST_NAME));
+        CellValue firstNameCell = sheetRow.cell(Column.FIRST_NAME);
+        String firstName = text(firstNameCell);
         if (firstName == null) {
             errors.add(new BulkRowError(row, "firstName", "must not be blank"));
+        } else if (firstNameCell.notText()) {
+            errors.add(new BulkRowError(row, "firstName", NOT_TEXT));
         } else if (length(firstName) > MAX_NAME_LENGTH) {
             errors.add(new BulkRowError(row, "firstName", "must be at most 30 characters"));
         }
 
-        String lastName = text(sheetRow.cell(Column.LAST_NAME));
-        if (lastName != null && length(lastName) > MAX_NAME_LENGTH) {
+        CellValue lastNameCell = sheetRow.cell(Column.LAST_NAME);
+        String lastName = text(lastNameCell);
+        if (lastName != null && lastNameCell.notText()) {
+            errors.add(new BulkRowError(row, "lastName", NOT_TEXT));
+        } else if (lastName != null && length(lastName) > MAX_NAME_LENGTH) {
             errors.add(new BulkRowError(row, "lastName", "must be at most 30 characters"));
         }
 
