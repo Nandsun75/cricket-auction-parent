@@ -15,16 +15,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Live lot endpoints: put up a player, mark current lot unsold, and read live state (FEAT-007).
+ * Live lot and bidding endpoints: put up, bid, sold, unsold and live state (FEAT-007, FEAT-023).
  */
 @RestController
 @RequestMapping("/api/v1/auctions/{id}")
 class LiveLotController {
 
     private final LiveLotService lots;
+    private final LiveBiddingService bidding;
 
-    LiveLotController(LiveLotService lots) {
+    LiveLotController(LiveLotService lots, LiveBiddingService bidding) {
         this.lots = lots;
+        this.bidding = bidding;
     }
 
     @PostMapping("/lots")
@@ -32,6 +34,28 @@ class LiveLotController {
     @Operation(summary = "Put up a random AVAILABLE player for live bidding (LIVE auction owner only)")
     ResponseEntity<LiveStateResponse> putUp(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.status(HttpStatus.CREATED).body(lots.putUp(id, userId(jwt)));
+    }
+
+    @PostMapping(value = "/lots/current/bids", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Place a live bid on the current open lot (accepted team owner only)")
+    BidResponse placeBid(
+            @PathVariable String id,
+            @RequestBody BidRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        LotValidator.ValidBid valid = LotValidator.validateBid(request);
+        return bidding.placeBid(id, userId(jwt), valid);
+    }
+
+    @PostMapping(value = "/lots/current/sold", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Mark the current open lot sold to the leading team (LIVE auction owner only)")
+    SoldResponse markSold(
+            @PathVariable String id,
+            @RequestBody SoldRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        LotValidator.ValidSold valid = LotValidator.validateSold(request);
+        return bidding.markSold(id, userId(jwt), valid);
     }
 
     @PostMapping(value = "/lots/current/unsold", consumes = MediaType.APPLICATION_JSON_VALUE)
