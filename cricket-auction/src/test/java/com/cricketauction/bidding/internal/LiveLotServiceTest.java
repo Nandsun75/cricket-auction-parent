@@ -81,14 +81,20 @@ class LiveLotServiceTest {
             public void rollback(TransactionStatus status) {
             }
         });
+        LiveStateLoader stateLoader = new LiveStateLoader(
+                auctionDirectory,
+                playerLots,
+                teamPurses,
+                store,
+                Clock.fixed(NOW, ZoneOffset.UTC));
         service = new LiveLotService(
                 auctionDirectory,
                 auctionGuard,
                 playerLots,
                 teamPurses,
                 store,
-                tx,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                stateLoader,
+                tx);
 
         lenient().when(auctionDirectory.bidRules(AUCTION_ID))
                 .thenReturn(new BidRules(1_000L, 500L, 3, 4, List.of()));

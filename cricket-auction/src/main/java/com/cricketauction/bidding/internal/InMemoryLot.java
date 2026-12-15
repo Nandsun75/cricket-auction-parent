@@ -46,6 +46,22 @@ final class InMemoryLot {
         return player;
     }
 
+    long openingPrice() {
+        return openingPrice;
+    }
+
+    Instant openedAt() {
+        return openedAt;
+    }
+
+    Long currentPrice() {
+        return currentPrice;
+    }
+
+    Long leadingTeamId() {
+        return leadingTeamId;
+    }
+
     long version() {
         return version;
     }
@@ -56,6 +72,10 @@ final class InMemoryLot {
 
     List<LiveBidResponse> bids() {
         return List.copyOf(bids);
+    }
+
+    List<Long> bidOptions(BidRules rules) {
+        return rules.bidOptions(currentPrice, openingPrice);
     }
 
     long maxBidFor(long teamId) {
