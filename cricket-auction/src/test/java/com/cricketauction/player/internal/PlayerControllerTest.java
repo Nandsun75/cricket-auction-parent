@@ -85,6 +85,10 @@ class PlayerControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
 
+        mvc.perform(post(BASE + "/11/make-available").contentType(TEXT_PLAIN).content("{bad").with(viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
         verifyNoInteractions(players);
     }
 
@@ -97,6 +101,44 @@ class PlayerControllerTest {
         mvc.perform(delete(BASE + "/11"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+
+        mvc.perform(post(BASE + "/11/make-available"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    void makeAvailableIgnoresBodyAndContentTypeAndPassesRawPlayerId() throws Exception {
+        PlayerResponse.Owner response = new PlayerResponse.Owner(
+                11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, "9876543210", 2_000L,
+                PlayerStatus.AVAILABLE, null, 2L, NOW, NOW);
+        when(players.makeAvailable(AUCTION_ID, "11", 42L)).thenReturn(response);
+
+        mvc.perform(post(BASE + "/11/make-available").with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(11))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.phone").value("9876543210"));
+
+        mvc.perform(post(BASE + "/11/make-available")
+                        .contentType(TEXT_PLAIN).content("ignored body")
+                        .with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AVAILABLE"));
+
+        mvc.perform(post(BASE + "/11/make-available")
+                        .contentType(APPLICATION_JSON).content("{not-json")
+                        .with(auctioneer("42")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AVAILABLE"));
+
+        when(players.makeAvailable(AUCTION_ID, "abc", 42L))
+                .thenThrow(new com.cricketauction.common.web.ApiException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "PLAYER_NOT_FOUND", "Player not found."));
+        mvc.perform(post(BASE + "/abc/make-available").with(auctioneer("42")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("PLAYER_NOT_FOUND"));
     }
 
     @Test

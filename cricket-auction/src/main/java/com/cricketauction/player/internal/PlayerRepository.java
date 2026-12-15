@@ -338,6 +338,17 @@ class PlayerRepository {
                 .update());
     }
 
+    int makeAvailable(long auctionId, long playerId, Instant now) {
+        return FinalLog.timed("db", "player.makeAvailable", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'AVAILABLE', version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND status = 'UNSOLD'")
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .update());
+    }
+
     int markAvailableUnsold(long auctionId, Instant now) {
         return FinalLog.timed("db", "player.markAvailableUnsold", () -> jdbc
                 .sql("UPDATE player_player "

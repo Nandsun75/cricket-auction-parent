@@ -102,6 +102,16 @@ class PlayerController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{playerId}/make-available")
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Return an UNSOLD player to AVAILABLE while the auction is LIVE")
+    PlayerResponse makeAvailable(
+            @PathVariable String id,
+            @PathVariable String playerId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return players.makeAvailable(id, playerId, userId(jwt));
+    }
+
     @PutMapping(value = "/{playerId}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
     @Operation(summary = "Upload or replace an AVAILABLE player's photo (JPEG/PNG, max 5 MB)")
