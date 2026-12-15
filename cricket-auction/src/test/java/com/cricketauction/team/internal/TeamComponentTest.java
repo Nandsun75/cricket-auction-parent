@@ -1,13 +1,18 @@
 package com.cricketauction.team.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cricketauction.TestcontainersConfiguration;
 import com.cricketauction.auction.TeamCountProvider;
 import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.media.BlobStorage;
 import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.PurseCheckFailedException;
 import com.cricketauction.team.TeamDirectory;
+import com.cricketauction.team.TeamPurse;
+import com.cricketauction.team.TeamPurseSummary;
+import com.cricketauction.team.TeamPurses;
 import com.cricketauction.team.TeamSummary;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -44,6 +49,8 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -79,6 +86,12 @@ class TeamComponentTest {
 
     @Autowired
     TeamDirectory teamDirectory;
+
+    @Autowired
+    TeamPurses teamPurses;
+
+    @Autowired
+    TransactionTemplate transactionTemplate;
 
     @Autowired
     BlobStorage blobStorage;
@@ -477,6 +490,141 @@ class TeamComponentTest {
         List<String> finalLogs = Arrays.stream(output.getOut().split("\\R"))
                 .filter(l -> l.contains("\"logType\":\"final_log\"")).toList();
         assertThat(finalLogs).anyMatch(l -> l.contains("req-lg-up1") && l.contains("logo.upload"));
+    }
+
+    @Test
+    void teamPurseVisibilityAcrossStatesLocksAndRecordPurchaseTransactionSemantics() throws Exception {
+        UserFixture a = createUser("Purse", "Boss");
+        UserFixture o1 = createUser("Purse", "One");
+        UserFixture o2 = createUser("Purse", "Two");
+        String tokenA = token(a.id(), List.of("AUCTIONEER"));
+        String tokenO1 = token(o1.id(), List.of("AUCTIONEER"));
+        String tokenO2 = token(o2.id(), List.of("AUCTIONEER"));
+
+        String start = Instant.now().plusSeconds(86_400).toString();
+        HttpResponse<String> auctionRes = send("POST", "/api/v1/auctions", tokenA, "req-purse-auc", """
+                {
+                  "name": "Purse Cup",
+                  "scheduledStartAt": "%s",
+                  "budgetPerTeam": 100000,
+                  "minPlayersPerTeam": 2,
+                  "maxPlayersPerTeam": 3,
+                  "minBid": 1000,
+                  "bidIncrement": 500
+                }
+                """.formatted(start));
+        assertThat(auctionRes.statusCode()).isEqualTo(201);
+        String auctionId = jsonMapper.readTree(auctionRes.body()).get("id").asText();
+        long internalAuctionId = jdbc.sql("SELECT id FROM auction_auction WHERE public_id = :pid")
+                .param("pid", auctionId).query(Long.class).single();
+        String teamsUrl = "/api/v1/auctions/" + auctionId + "/teams";
+
+        long t1 = jsonMapper.readTree(send("POST", teamsUrl, tokenA, "req-p-t1",
+                "{\"name\":\"Hawks\",\"ownerPhone\":\"" + o1.localPhone() + "\"}").body()).get("id").asLong();
+        long t2 = jsonMapper.readTree(send("POST", teamsUrl, tokenA, "req-p-t2",
+                "{\"name\":\"Kings\",\"ownerPhone\":\"" + o2.localPhone() + "\"}").body()).get("id").asLong();
+        assertThat(send("POST", teamsUrl + "/" + t1 + "/accept", tokenO1, "req-p-acc1", null).statusCode())
+                .isEqualTo(200);
+        assertThat(send("POST", teamsUrl + "/" + t2 + "/accept", tokenO2, "req-p-acc2", null).statusCode())
+                .isEqualTo(200);
+
+        List<String> suffixes = List.of("One", "Two", "Three", "Four", "Five");
+        for (int i = 0; i < suffixes.size(); i++) {
+            assertThat(send("POST", "/api/v1/auctions/" + auctionId + "/players", tokenA, "req-p-pl" + i,
+                    "{\"firstName\":\"Player\",\"lastName\":\"" + suffixes.get(i) + "\",\"role\":\"BATSMAN\"}")
+                    .statusCode()).isEqualTo(201);
+        }
+
+        // AC-1: DRAFT omits purse key completely
+        JsonNode draftList = jsonMapper.readTree(send("GET", teamsUrl, null, "req-p-draft-l", null).body());
+        assertThat(draftList.get(0).has("purse")).isFalse();
+        JsonNode draftGet = jsonMapper.readTree(send("GET", teamsUrl + "/" + t1, null, "req-p-draft-g", null).body());
+        assertThat(draftGet.has("purse")).isFalse();
+
+        // Start auction -> LIVE
+        assertThat(send("POST", "/api/v1/auctions/" + auctionId + "/start", tokenA, "req-p-start", null).statusCode())
+                .isEqualTo(200);
+
+        // AC-2: LIVE anonymous GET shows purse without maxBid/canBid
+        JsonNode liveList = jsonMapper.readTree(send("GET", teamsUrl, null, "req-p-live-l", null).body());
+        assertThat(liveList).hasSize(2);
+        for (JsonNode teamNode : liveList) {
+            JsonNode purse = teamNode.get("purse");
+            assertThat(purse).isNotNull();
+            assertThat(purse.get("budget").asLong()).isEqualTo(100_000L);
+            assertThat(purse.get("spent").asLong()).isZero();
+            assertThat(purse.get("remaining").asLong()).isEqualTo(100_000L);
+            assertThat(purse.get("squadSize").asInt()).isZero();
+            assertThat(purse.get("maxPlayers").asInt()).isEqualTo(3);
+            assertThat(purse.has("maxBid")).isFalse();
+            assertThat(purse.has("canBid")).isFalse();
+        }
+        JsonNode liveGet = jsonMapper.readTree(send("GET", teamsUrl + "/" + t1, null, "req-p-live-g", null).body());
+        assertThat(liveGet.get("purse")).isEqualTo(liveList.get(0).get("purse"));
+
+        // AC-4: team writes while LIVE return 409 AUCTION_LOCKED and leave purse unchanged
+        HttpResponse<String> lockedPut = send("PUT", teamsUrl + "/" + t1, tokenA, "req-p-lock",
+                "{\"name\":\"Renamed\",\"ownerPhone\":\"" + o1.localPhone() + "\",\"version\":1}");
+        assertThat(lockedPut.statusCode()).isEqualTo(409);
+        assertThat(lockedPut.body()).contains("\"errorCode\":\"AUCTION_LOCKED\"");
+        assertThat(jsonMapper.readTree(send("GET", teamsUrl + "/" + t1, null, "req-p-after-lock", null).body())
+                .get("purse")).isEqualTo(liveGet.get("purse"));
+
+        // BR-3: recordPurchase requires an active transaction (PROPAGATION_MANDATORY)
+        assertThatThrownBy(() -> teamPurses.recordPurchase(internalAuctionId, t1, 10_000L))
+                .isInstanceOf(IllegalTransactionStateException.class);
+
+        // BR-3: recordPurchase commits within caller transaction, increments version + updated_at
+        Instant beforePurchase = jdbc.sql("SELECT updated_at FROM team_team WHERE id = :id")
+                .param("id", t1).query(Timestamp.class).single().toInstant();
+        long versionBefore = jdbc.sql("SELECT version FROM team_team WHERE id = :id")
+                .param("id", t1).query(Long.class).single();
+
+        TeamPurse after1 = transactionTemplate.execute(
+                status -> teamPurses.recordPurchase(internalAuctionId, t1, 60_000L));
+        assertThat(after1).isEqualTo(new TeamPurse(100_000L, 60_000L, 40_000L, 1, 3));
+        long versionAfter = jdbc.sql("SELECT version FROM team_team WHERE id = :id")
+                .param("id", t1).query(Long.class).single();
+        Instant updatedAfter = jdbc.sql("SELECT updated_at FROM team_team WHERE id = :id")
+                .param("id", t1).query(Timestamp.class).single().toInstant();
+        assertThat(versionAfter).isEqualTo(versionBefore + 1);
+        assertThat(updatedAfter).isAfterOrEqualTo(beforePurchase);
+
+        // BR-3: over-budget throws catchable PurseCheckFailedException and rolls back caller transaction
+        assertThatThrownBy(() -> transactionTemplate.execute(status -> {
+            jdbc.sql("UPDATE team_team SET name = 'Should Rollback' WHERE id = :id").param("id", t2).update();
+            return teamPurses.recordPurchase(internalAuctionId, t1, 40_001L);
+        })).isInstanceOf(PurseCheckFailedException.class)
+                .satisfies(e -> {
+                    PurseCheckFailedException ex = (PurseCheckFailedException) e;
+                    assertThat(ex.status().value()).isEqualTo(409);
+                    assertThat(ex.errorCode()).isEqualTo("PURSE_CHECK_FAILED");
+                });
+        assertThat(jdbc.sql("SELECT name FROM team_team WHERE id = :id").param("id", t2).query(String.class).single())
+                .isEqualTo("Kings");
+
+        // Reach maxPlayers=3 with 2 more small purchases, then 4th purchase is refused even within budget
+        transactionTemplate.execute(status -> teamPurses.recordPurchase(internalAuctionId, t1, 10_000L));
+        transactionTemplate.execute(status -> teamPurses.recordPurchase(internalAuctionId, t1, 10_000L));
+        assertThatThrownBy(() -> transactionTemplate.execute(
+                status -> teamPurses.recordPurchase(internalAuctionId, t1, 1_000L)))
+                .isInstanceOf(PurseCheckFailedException.class)
+                .extracting("errorCode").isEqualTo("PURSE_CHECK_FAILED");
+
+        // BR-5: pursesOf returns teams in creation order (id ASC) with updated remaining/squadSize
+        List<TeamPurseSummary> summaries = teamPurses.pursesOf(internalAuctionId);
+        assertThat(summaries).containsExactly(
+                new TeamPurseSummary(t1, "Hawks", null, o1.id(), 20_000L, 3, 3),
+                new TeamPurseSummary(t2, "Kings", null, o2.id(), 100_000L, 0, 3));
+
+        // AC-3: complete auction -> COMPLETED still exposes purse
+        assertThat(send("POST", "/api/v1/auctions/" + auctionId + "/complete", tokenA, "req-p-comp", null).statusCode())
+                .isEqualTo(200);
+        JsonNode compList = jsonMapper.readTree(send("GET", teamsUrl, null, "req-p-comp-l", null).body());
+        assertThat(compList.get(0).get("purse").get("spent").asLong()).isEqualTo(80_000L);
+        assertThat(compList.get(0).get("purse").get("remaining").asLong()).isEqualTo(20_000L);
+        assertThat(compList.get(0).get("purse").get("squadSize").asInt()).isEqualTo(3);
+        assertThat(compList.get(1).get("purse").get("remaining").asLong()).isEqualTo(100_000L);
     }
 
     private List<HttpResponse<String>> runConcurrently(

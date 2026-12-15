@@ -27,9 +27,12 @@ class TeamRepository {
 
     private static final String SELECT_COLUMNS =
             "id, auction_id, name, owner_user_id, owner_status, owner_responded_at, "
-            + "logo_key, logo_content_type, version, created_at, updated_at";
+            + "logo_key, logo_content_type, spent, squad_size, version, created_at, updated_at";
 
     record DeleteResult(boolean deleted, String logoKey) {
+    }
+
+    record PurchaseResult(long spent, int squadSize) {
     }
 
     private final JdbcClient jdbc;
@@ -203,6 +206,34 @@ class TeamRepository {
                 .update());
     }
 
+    /**
+     * Atomically debits {@code price} from a team's remaining purse and increments {@code squad_size}
+     * and {@code version} when both budget and squad cap allow it (FEAT-006 BR-3).
+     */
+    Optional<PurchaseResult> recordPurchase(
+            long auctionId,
+            long teamId,
+            long price,
+            long budgetPerTeam,
+            int maxPlayersPerTeam,
+            Instant now) {
+        return FinalLog.timed("db", "team.recordPurchase", () -> jdbc
+                .sql("UPDATE team_team "
+                        + "SET spent = spent + :price, squad_size = squad_size + 1, "
+                        + "version = version + 1, updated_at = :now "
+                        + "WHERE id = :teamId AND auction_id = :auctionId "
+                        + "AND spent + :price <= :budget AND squad_size < :maxPlayers "
+                        + "RETURNING spent, squad_size")
+                .param("price", price)
+                .param("now", Timestamp.from(now))
+                .param("teamId", teamId)
+                .param("auctionId", auctionId)
+                .param("budget", budgetPerTeam)
+                .param("maxPlayers", maxPlayersPerTeam)
+                .query((rs, n) -> new PurchaseResult(rs.getLong("spent"), rs.getInt("squad_size")))
+                .optional());
+    }
+
     DeleteResult deleteByIdAndAuctionId(long id, long auctionId) {
         return FinalLog.timed("db", "team.delete", () -> jdbc
                 .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId RETURNING logo_key")
@@ -287,6 +318,8 @@ class TeamRepository {
                 nullableInstant(rs.getTimestamp("owner_responded_at")),
                 rs.getString("logo_key"),
                 rs.getString("logo_content_type"),
+                rs.getLong("spent"),
+                rs.getInt("squad_size"),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());

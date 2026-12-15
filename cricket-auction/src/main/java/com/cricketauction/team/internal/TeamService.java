@@ -89,7 +89,7 @@ class TeamService {
 
         TeamRow saved = repository.findByIdAndAuctionId(id, auction.id()).orElseThrow();
         FinalLog.event("domain", "team.created", "auctionId=" + auctionPublicId + " teamId=" + saved.id());
-        return TeamResponse.from(auctionPublicId, saved, owner, true);
+        return TeamResponse.from(auction, saved, owner, true);
     }
 
     @Transactional(readOnly = true)
@@ -108,7 +108,7 @@ class TeamService {
                         throw new IllegalStateException("Missing owner user " + row.ownerUserId() + " for team " + row.id());
                     }
                     boolean showPhone = canSeeMaskedPhone(actingUserId, auction.ownerUserId(), row.ownerUserId());
-                    return TeamResponse.from(auctionPublicId, row, owner, showPhone);
+                    return TeamResponse.from(auction, row, owner, showPhone);
                 })
                 .toList();
     }
@@ -123,7 +123,7 @@ class TeamService {
                 .orElseThrow(() -> new IllegalStateException(
                         "Missing owner user " + row.ownerUserId() + " for team " + row.id()));
         boolean showPhone = canSeeMaskedPhone(actingUserId, auction.ownerUserId(), row.ownerUserId());
-        return TeamResponse.from(auctionPublicId, row, owner, showPhone);
+        return TeamResponse.from(auction, row, owner, showPhone);
     }
 
     @Transactional
@@ -176,7 +176,7 @@ class TeamService {
 
         TeamRow saved = repository.findByIdAndAuctionId(existing.id(), auction.id()).orElseThrow();
         FinalLog.event("domain", "team.updated", "auctionId=" + auctionPublicId + " teamId=" + saved.id());
-        return TeamResponse.from(auctionPublicId, saved, owner, true);
+        return TeamResponse.from(auction, saved, owner, true);
     }
 
     @Transactional
@@ -222,7 +222,7 @@ class TeamService {
         UserSummary owner = userDirectory.findById(saved.ownerUserId())
                 .orElseThrow(() -> new IllegalStateException(
                         "Missing owner user " + saved.ownerUserId() + " for team " + saved.id()));
-        return TeamResponse.from(auctionPublicId, saved, owner, true);
+        return TeamResponse.from(auction, saved, owner, true);
     }
 
     @Transactional(readOnly = true)
@@ -278,7 +278,7 @@ class TeamService {
                         "Missing owner user " + saved.ownerUserId() + " for team " + saved.id()));
         FinalLog.event("domain", answer == OwnerStatus.ACCEPTED ? "team.owner.accepted" : "team.owner.rejected",
                 "auctionId=" + auctionPublicId + " teamId=" + teamId + " changed=" + (updated > 0));
-        return TeamResponse.from(auctionPublicId, saved, owner, true);
+        return TeamResponse.from(auction, saved, owner, true);
     }
 
     @EventListener

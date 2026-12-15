@@ -6,7 +6,11 @@ import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
 import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.PurseCheckFailedException;
 import com.cricketauction.team.TeamDirectory;
+import com.cricketauction.team.TeamPurse;
+import com.cricketauction.team.TeamPurseSummary;
+import com.cricketauction.team.TeamPurses;
 import com.cricketauction.team.TeamSummary;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModule;
@@ -42,6 +46,10 @@ class ModularityTest {
         assertThat(team.isExposed(TeamDirectory.class)).isTrue();
         assertThat(team.isExposed(TeamSummary.class)).isTrue();
         assertThat(team.isExposed(OwnerStatus.class)).isTrue();
+        assertThat(team.isExposed(TeamPurses.class)).isTrue();
+        assertThat(team.isExposed(TeamPurse.class)).isTrue();
+        assertThat(team.isExposed(TeamPurseSummary.class)).isTrue();
+        assertThat(team.isExposed(PurseCheckFailedException.class)).isTrue();
         assertThat(team.getDirectDependencies(modules).uniqueModules())
                 .extracting(m -> m.getIdentifier().toString())
                 .contains("auction", "auth", "media")

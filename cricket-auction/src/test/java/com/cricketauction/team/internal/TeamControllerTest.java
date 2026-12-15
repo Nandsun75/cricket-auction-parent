@@ -26,6 +26,7 @@ import com.cricketauction.common.web.ApiException;
 import com.cricketauction.common.web.GlobalExceptionHandler;
 import com.cricketauction.media.StoredBlob;
 import com.cricketauction.team.OwnerStatus;
+import com.cricketauction.team.TeamPurse;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -114,7 +115,7 @@ class TeamControllerTest {
         when(teams.create(eq(PUBLIC_ID), eq(42L), any())).thenReturn(new TeamResponse(
                 7L, PUBLIC_ID, "Hyderabad Hawks",
                 new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.PENDING, "98******10"),
-                null, 0L, now, now));
+                null, null, 0L, now, now));
 
         mvc.perform(post(BASE)
                         .contentType(APPLICATION_JSON)
@@ -157,7 +158,7 @@ class TeamControllerTest {
         TeamResponse publicTeam = new TeamResponse(
                 7L, PUBLIC_ID, "Hyderabad Hawks",
                 new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.PENDING, null),
-                null, 0L, now, now);
+                null, null, 0L, now, now);
         when(teams.list(eq(PUBLIC_ID), isNull())).thenReturn(List.of(publicTeam));
         when(teams.get(eq(PUBLIC_ID), eq("abc"), isNull())).thenReturn(publicTeam);
 
@@ -165,11 +166,13 @@ class TeamControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(7))
                 .andExpect(jsonPath("$[0].owner.name").value("Ravi Kumar"))
-                .andExpect(jsonPath("$[0].owner.phoneMasked").doesNotExist());
+                .andExpect(jsonPath("$[0].owner.phoneMasked").doesNotExist())
+                .andExpect(jsonPath("$[0].purse").doesNotExist());
 
         mvc.perform(get(BASE + "/abc"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.owner.phoneMasked").doesNotExist());
+                .andExpect(jsonPath("$.owner.phoneMasked").doesNotExist())
+                .andExpect(jsonPath("$.purse").doesNotExist());
 
         verify(teams).list(PUBLIC_ID, null);
         verify(teams).get(PUBLIC_ID, "abc", null);
@@ -205,7 +208,7 @@ class TeamControllerTest {
         when(teams.respond(PUBLIC_ID, "7", 201L, OwnerStatus.ACCEPTED)).thenReturn(new TeamResponse(
                 7L, PUBLIC_ID, "Hyderabad Hawks",
                 new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.ACCEPTED, "98******10"),
-                null, 1L, now, now));
+                null, null, 1L, now, now));
 
         mvc.perform(post(BASE + "/7/accept").contentType(APPLICATION_JSON)
                         .content("{\"status\":\"REJECTED\"}")
@@ -238,7 +241,7 @@ class TeamControllerTest {
         when(teams.uploadLogo(eq(PUBLIC_ID), eq("7"), eq(42L), any())).thenReturn(new TeamResponse(
                 7L, PUBLIC_ID, "Hyderabad Hawks",
                 new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.ACCEPTED, "98******10"),
-                BASE + "/7/logo", 0L, now, now));
+                BASE + "/7/logo", null, 0L, now, now));
 
         mvc.perform(multipart(BASE + "/7/logo")
                         .file(new MockMultipartFile("file", "logo.jpg", "image/jpeg", jpeg))
@@ -281,6 +284,39 @@ class TeamControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("METHOD_NOT_ALLOWED"));
 
         verify(teams).getLogo(PUBLIC_ID, "7");
+    }
+
+    @Test
+    void liveOrCompletedGetsSerializePurseWithoutMaxBidOrCanBid() throws Exception {
+        Instant now = Instant.parse("2026-12-14T10:00:00Z");
+        TeamResponse liveTeam = new TeamResponse(
+                7L, PUBLIC_ID, "Hyderabad Hawks",
+                new TeamResponse.OwnerResponse("Ravi Kumar", OwnerStatus.ACCEPTED, null),
+                null,
+                new TeamPurse(100_000L, 15_000L, 85_000L, 1, 3),
+                1L, now, now);
+        when(teams.list(eq(PUBLIC_ID), isNull())).thenReturn(List.of(liveTeam));
+        when(teams.get(eq(PUBLIC_ID), eq("7"), isNull())).thenReturn(liveTeam);
+
+        mvc.perform(get(BASE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].purse.budget").value(100_000))
+                .andExpect(jsonPath("$[0].purse.spent").value(15_000))
+                .andExpect(jsonPath("$[0].purse.remaining").value(85_000))
+                .andExpect(jsonPath("$[0].purse.squadSize").value(1))
+                .andExpect(jsonPath("$[0].purse.maxPlayers").value(3))
+                .andExpect(jsonPath("$[0].purse.maxBid").doesNotExist())
+                .andExpect(jsonPath("$[0].purse.canBid").doesNotExist());
+
+        mvc.perform(get(BASE + "/7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.purse.budget").value(100_000))
+                .andExpect(jsonPath("$.purse.spent").value(15_000))
+                .andExpect(jsonPath("$.purse.remaining").value(85_000))
+                .andExpect(jsonPath("$.purse.squadSize").value(1))
+                .andExpect(jsonPath("$.purse.maxPlayers").value(3))
+                .andExpect(jsonPath("$.purse.maxBid").doesNotExist())
+                .andExpect(jsonPath("$.purse.canBid").doesNotExist());
     }
 
     private static RequestPostProcessor auctioneer(String sub) {
