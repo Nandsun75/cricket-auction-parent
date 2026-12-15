@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cricketauction.TestcontainersConfiguration;
 import com.cricketauction.auction.AuctionStarted;
 import com.cricketauction.common.security.JwtProperties;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -51,7 +53,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Developer component test for FEAT-008 on real PostgreSQL with the real team and player modules: the Start
  * flow and its final_log, the {@code AuctionStarted} event after commit, violations JSON, the check order, the
  * one-LIVE-per-owner index under concurrent Starts (ADR-0018), and Start racing a team insert or a player delete
- * (BR-9, feature Testing hooks).
+ * (BR-9, feature Testing hooks), and the team logo lock once LIVE (AC-26, FEAT-014).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, StartAuctionComponentTest.EventConfig.class})
@@ -307,6 +309,67 @@ class StartAuctionComponentTest {
         }
     }
 
+    @Test
+    void teamLogoUploadIsLockedOnceTheAuctionIsLive() throws Exception {
+        // FEAT-008 AC-26 (FEAT-014 lock): T1 has a logo, T2 has none; after Start every upload is refused
+        long owner = AUCTIONEER_SEQ.getAndIncrement();
+        String token = token(owner);
+        String publicId = createAuction(token, "Logo Cup", Instant.now().plusSeconds(86_400), 2, 2);
+        long auctionId = repository.findByPublicId(publicId).orElseThrow().id();
+        long o1 = registeredUser();
+        long t1 = insertTeam(auctionId, "Team 1", o1, "ACCEPTED");
+        long t2 = insertTeam(auctionId, "Team 2", registeredUser(), "ACCEPTED");
+        addPlayers(auctionId, 4);
+        String logo1 = "/api/v1/auctions/" + publicId + "/teams/" + t1 + "/logo";
+        String logo2 = "/api/v1/auctions/" + publicId + "/teams/" + t2 + "/logo";
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3, 4};
+        byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5, 6};
+        assertThat(uploadLogo(logo1, token, "logo-draft", jpeg).statusCode()).isEqualTo(200);
+        String t1Key = logoKey(t1);
+
+        assertThat(send("POST", "/api/v1/auctions/" + publicId + "/start", token, "logo-start").statusCode())
+                .isEqualTo(200);
+
+        assertError(uploadLogo(logo1, token, "logo-live-1", png), 409, "AUCTION_LOCKED");
+        assertError(uploadLogo(logo2, token, "logo-live-2", png), 409, "AUCTION_LOCKED");
+        assertError(uploadLogo(logo1, token(AUCTIONEER_SEQ.getAndIncrement()), "logo-live-b", png),
+                403, "NOT_AUCTION_OWNER");
+        assertError(uploadLogo(logo1, token(o1), "logo-live-o1", png), 403, "NOT_AUCTION_OWNER");
+        assertThat(logoKey(t1)).isEqualTo(t1Key);
+        assertThat(logoKey(t2)).isNull();
+
+        HttpResponse<byte[]> get = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + logo1))
+                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(get.statusCode()).isEqualTo(200);
+        assertThat(get.body()).isEqualTo(jpeg);
+        HttpResponse<String> teams = send("GET", "/api/v1/auctions/" + publicId + "/teams", token, "logo-teams");
+        assertThat(teams.body()).contains("\"logoUrl\":null");
+    }
+
+    private String logoKey(long teamId) {
+        return jdbc.sql("SELECT logo_key FROM team_team WHERE id = :id").param("id", teamId)
+                .query(String.class).optional().orElse(null);
+    }
+
+    private HttpResponse<String> uploadLogo(String path, String token, String requestId, byte[] image)
+            throws Exception {
+        String boundary = "----StartLogoBoundary";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        boolean isPng = image[0] == (byte) 0x89;
+        out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"logo"
+                + (isPng ? ".png" : ".jpg") + "\"\r\nContent-Type: " + (isPng ? "image/png" : "image/jpeg")
+                + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(image);
+        out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("X-Request-Id", requestId)
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private String readyAuction(String token, String name) throws Exception {
         String publicId = createAuction(token, name, Instant.now().plusSeconds(86_400), 2, 2);
         long auctionId = repository.findByPublicId(publicId).orElseThrow().id();
@@ -365,13 +428,15 @@ class StartAuctionComponentTest {
         }
     }
 
-    private void insertTeam(long auctionId, String name, long ownerUserId, String ownerStatus) {
+    private long insertTeam(long auctionId, String name, long ownerUserId, String ownerStatus) {
         Timestamp now = Timestamp.from(Instant.now());
+        KeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("INSERT INTO team_team(auction_id, name, owner_user_id, owner_status, created_at, updated_at) "
                         + "VALUES (:a, :name, :owner, :status, :now, :now)")
                 .param("a", auctionId).param("name", name).param("owner", ownerUserId)
                 .param("status", ownerStatus).param("now", now)
-                .update();
+                .update(keys, "id");
+        return keys.getKeyAs(Long.class);
     }
 
     private void addPlayers(long auctionId, int count) {
