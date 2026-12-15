@@ -25,12 +25,14 @@ import org.junit.jupiter.api.Test;
 /**
  * FEAT-005 BR-6 "not a name" (user, 2026-12-15) and AC-19: firstName and lastName refuse
  * TRUE/FALSE (cell or typed word, any case), error cells, numeric cells (dates included) and
- * digit-only text, with one shared message; names with at least one letter are accepted.
+ * digit-only text, with one shared message; a name whose first character is a digit is refused with
+ * "must not start with a number"; other names with at least one letter are accepted.
  */
 @Tag("FEAT-005")
 class FEAT005NotANameFT extends FunctionalTestBase {
 
     static final String NOT_A_NAME_MESSAGE = "must be a name, not TRUE, FALSE, a number or an error value";
+    static final String STARTS_WITH_NUMBER_MESSAGE = "must not start with a number";
     private static final List<String> NAME_ROLE_HEADER = List.of("firstName", "lastName", "role");
 
     @Test
@@ -168,14 +170,14 @@ class FEAT005NotANameFT extends FunctionalTestBase {
                 NAME_ROLE_HEADER,
                 row("True Blue", null, "Batsman"),
                 row("Falsetto", "Trueman", "Batsman"),
-                row("3rd", "Man", "Batsman"),
+                row("Kuldeep", "Yadav3", "Batsman"),
                 row("R2D2", "X", "Batsman"),
                 row("Mahi", "  ", "Batsman")));
 
         job.then().body("importedRows", equalTo(5)).body("failedRows", equalTo(0));
         assertThat(players(a.accessToken(), auctionId))
                 .extracting(p -> p.get("firstName") + "|" + p.get("lastName"))
-                .containsExactlyInAnyOrder("True Blue|null", "Falsetto|Trueman", "3rd|Man", "R2D2|X",
+                .containsExactlyInAnyOrder("True Blue|null", "Falsetto|Trueman", "Kuldeep|Yadav3", "R2D2|X",
                         "Mahi|null");
     }
 
@@ -195,5 +197,55 @@ class FEAT005NotANameFT extends FunctionalTestBase {
         assertThat(players(a.accessToken(), auctionId))
                 .extracting(p -> p.get("firstName"))
                 .containsExactly("Ishan");
+    }
+
+    @Test
+    @Tag("AC-19")
+    void namesStartingWithANumberAreRefused() {
+        TestUser a = auctioneer();
+        String auctionId = createDraftAuction(a);
+
+        Response job = importAndWait(a.accessToken(), auctionId, xlsx(
+                NAME_ROLE_HEADER,
+                row("2Pac", null, "Batsman"),
+                row("Virat", "7Kohli", "Batsman"),
+                row("Rohit2", null, "Batsman")));
+
+        job.then().body("importedRows", equalTo(1)).body("failedRows", equalTo(2));
+        assertThat(errorKeys(job))
+                .as("imported: %s", players(a.accessToken(), auctionId))
+                .containsExactlyInAnyOrder("2:firstName", "3:lastName");
+        assertThat(errors(job)).extracting(e -> e.get("message")).containsOnly(STARTS_WITH_NUMBER_MESSAGE);
+        assertThat(players(a.accessToken(), auctionId))
+                .extracting(p -> p.get("firstName"))
+                .containsExactly("Rohit2");
+    }
+
+    @Test
+    @Tag("BR-6")
+    @Tag("EDGE")
+    void aLeadingDigitIsFoundAfterTrimmingAndDigitOnlyNamesKeepTheNotANameMessage() {
+        TestUser a = auctioneer();
+        String auctionId = createDraftAuction(a);
+
+        Response job = importAndWait(a.accessToken(), auctionId, xlsx(
+                NAME_ROLE_HEADER,
+                row("  7 Sharma", null, "Batsman"),
+                row("3rd", "Man", "Batsman"),
+                row("Valid", " 0Kumar", "Batsman"),
+                row("007", null, "Batsman"),
+                row("Valid", "12.5", "Batsman")));
+
+        job.then().body("importedRows", equalTo(0));
+        List<Map<String, Object>> errors = errors(job);
+        assertThat(errors)
+                .as("imported: %s", players(a.accessToken(), auctionId))
+                .extracting(e -> e.get("row") + ":" + e.get("field") + ":" + e.get("message"))
+                .containsExactlyInAnyOrder(
+                        "2:firstName:" + STARTS_WITH_NUMBER_MESSAGE,
+                        "3:firstName:" + STARTS_WITH_NUMBER_MESSAGE,
+                        "4:lastName:" + STARTS_WITH_NUMBER_MESSAGE,
+                        "5:firstName:" + NOT_A_NAME_MESSAGE,
+                        "6:lastName:" + NOT_A_NAME_MESSAGE);
     }
 }
