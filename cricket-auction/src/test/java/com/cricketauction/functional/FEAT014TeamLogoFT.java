@@ -53,6 +53,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -555,11 +557,22 @@ class FEAT014TeamLogoFT extends FunctionalTestBase {
         assertStoredLogo(auctionId, t2, "image/png", png);
 
         // Team list exposes each team's own logoUrl
-        listTeams(auctionId)
-                .then()
-                .statusCode(200)
-                .body("find { it.id == " + t1 + " }.logoUrl", equalTo(t1LogoUrl))
-                .body("find { it.id == " + t2 + " }.logoUrl", equalTo(t2LogoUrl));
+        Response listed = listTeams(auctionId);
+        listed.then().statusCode(200);
+        List<Map<String, Object>> teams = listed.path("$");
+        assertThat(teams).hasSize(2);
+        assertThat(teams.stream()
+                        .filter(m -> ((Number) m.get("id")).longValue() == t1)
+                        .findFirst()
+                        .orElseThrow()
+                        .get("logoUrl"))
+                .isEqualTo(t1LogoUrl);
+        assertThat(teams.stream()
+                        .filter(m -> ((Number) m.get("id")).longValue() == t2)
+                        .findFirst()
+                        .orElseThrow()
+                        .get("logoUrl"))
+                .isEqualTo(t2LogoUrl);
 
         // Replacing T1's logo leaves T2's logo untouched
         byte[] smallJpeg = validSmallJpeg();
