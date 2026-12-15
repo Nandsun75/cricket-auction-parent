@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** Table-driven checks of the start rules with the FEAT-008 / FEAT-017 examples. */
+/** Table-driven checks of the start rules and Start violations with the FEAT-008 / FEAT-017 examples. */
 class StartEligibilityTest {
 
     @ParameterizedTest(name = "T={0} m={1} M={2} → R={3}")
@@ -92,6 +92,85 @@ class StartEligibilityTest {
         StartReadiness empty = StartEligibility.readiness(0, 4, 5, OwnerStatusCounts.ZERO);
         assertThat(StartEligibility.actionItems(empty, 4, 5)).containsExactly(
                 new ActionItem(ActionItem.Code.ADD_TEAMS, 2, "Add 2 more team(s)"));
+    }
+
+    @ParameterizedTest(name = "T={0} m={1} M={2} P={3}")
+    @CsvSource(delimiter = '|', nullValues = "-", value = {
+            // FEAT-008 AC-7..AC-11: teams | min | max | players | R | X | Y | Z | W | detail
+            "3|4|5|12|14|2|2|-|-|Auction can't be started with available players: add 2 players or reduce min players per team to 2",
+            "3|2|5|8|12|4|-|3|-|Auction can't be started with available players: add 4 players or reduce max players per team to 3",
+            "4|4|5|10|19|9|-|-|2|Auction can't be started with available players: add 9 players or set min and max players per team to 2",
+            "4|1|5|3|16|13|-|-|-|Auction can't be started with available players: add 13 players",
+            "2|3|5|7|8|1|2|-|-|Auction can't be started with available players: add 1 players or reduce min players per team to 2"
+    })
+    void notEnoughPlayersViolationAndDetail(int teams, int min, int max, int players, int required, int toAdd,
+                                            Integer y, Integer z, Integer w, String detail) {
+        StartReadiness readiness = StartEligibility.readiness(players, min, max, new OwnerStatusCounts(teams, 0, 0));
+
+        List<StartViolation> violations = StartEligibility.violations(readiness, min, max);
+
+        assertThat(violations).containsExactly(
+                new StartViolation.NotEnoughPlayers(teams, players, required, toAdd, y, z, w));
+        assertThat(violations.getFirst().code()).isEqualTo("NOT_ENOUGH_PLAYERS");
+        assertThat(violations.getFirst().detail()).isEqualTo(detail);
+    }
+
+    @Test
+    void noViolationsWhenEligibleAtTheBoundary() {
+        // FEAT-008 AC-11: T = 2, M = 5, m = 3, R = 8, P = 8
+        StartReadiness readiness = StartEligibility.readiness(8, 3, 5, new OwnerStatusCounts(2, 0, 0));
+
+        assertThat(StartEligibility.violations(readiness, 3, 5)).isEmpty();
+    }
+
+    @Test
+    void notEnoughTeamsSkipsThePlayerRule() {
+        // FEAT-008 AC-6: 0 teams, and 1 team whose owner accepted, with any number of players
+        List<StartViolation> none = StartEligibility.violations(
+                StartEligibility.readiness(0, 4, 5, OwnerStatusCounts.ZERO), 4, 5);
+        List<StartViolation> one = StartEligibility.violations(
+                StartEligibility.readiness(100, 4, 5, new OwnerStatusCounts(1, 0, 0)), 4, 5);
+
+        assertThat(none).containsExactly(new StartViolation.NotEnoughTeams(0, 2, 2));
+        assertThat(none.getFirst().code()).isEqualTo("NOT_ENOUGH_TEAMS");
+        assertThat(none.getFirst().detail())
+                .isEqualTo("Auction can't be started: add 2 more team(s), at least 2 teams are required");
+        assertThat(one).containsExactly(new StartViolation.NotEnoughTeams(1, 2, 1));
+        assertThat(one.getFirst().detail())
+                .isEqualTo("Auction can't be started: add 1 more team(s), at least 2 teams are required");
+    }
+
+    @Test
+    void ownersNotAcceptedCountsPendingAndRejected() {
+        // FEAT-008 AC-1: O1 ACCEPTED, O2 PENDING, O3 REJECTED, enough players
+        List<StartViolation> violations = StartEligibility.violations(
+                StartEligibility.readiness(100, 4, 5, new OwnerStatusCounts(1, 1, 1)), 4, 5);
+
+        assertThat(violations).containsExactly(new StartViolation.TeamOwnersNotAccepted(1, 1));
+        assertThat(violations.getFirst().code()).isEqualTo("TEAM_OWNERS_NOT_ACCEPTED");
+        assertThat(violations.getFirst().detail())
+                .isEqualTo("Auction can't be started: 2 team owner(s) have not accepted");
+    }
+
+    @Test
+    void severalViolationsComeInQ42Order() {
+        // FEAT-008 AC-2: 3 teams (one PENDING), m = 4, M = 5, 12 players
+        List<StartViolation> owners = StartEligibility.violations(
+                StartEligibility.readiness(12, 4, 5, new OwnerStatusCounts(2, 1, 0)), 4, 5);
+        assertThat(owners).containsExactly(
+                new StartViolation.TeamOwnersNotAccepted(1, 0),
+                new StartViolation.NotEnoughPlayers(3, 12, 14, 2, 2, null, null));
+        assertThat(owners.getFirst().detail())
+                .isEqualTo("Auction can't be started: 1 team owner(s) have not accepted");
+
+        // 1 team with a PENDING owner
+        List<StartViolation> teams = StartEligibility.violations(
+                StartEligibility.readiness(12, 4, 5, new OwnerStatusCounts(0, 1, 0)), 4, 5);
+        assertThat(teams).containsExactly(
+                new StartViolation.NotEnoughTeams(1, 2, 1),
+                new StartViolation.TeamOwnersNotAccepted(1, 0));
+        assertThat(teams.getFirst().detail())
+                .isEqualTo("Auction can't be started: add 1 more team(s), at least 2 teams are required");
     }
 
     private static String addPlayers(int players, int min, int max, int acceptedTeams) {

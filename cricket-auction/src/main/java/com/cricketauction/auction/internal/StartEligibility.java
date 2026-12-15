@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * Pure start-eligibility rules shared by {@code startReadiness} / {@code actionItems} (FEAT-017 BR-10, BR-11)
- * and the Start check (FEAT-008 BR-4). T = registered teams, P = players not SOLD, m / M = min / max players
- * per team. No I/O: callers pass the counts in.
+ * and the Start check (FEAT-008 BR-4, {@link #violations}). T = registered teams, P = players not SOLD,
+ * m / M = min / max players per team. No I/O: callers pass the counts in.
  */
 final class StartEligibility {
 
@@ -56,6 +56,35 @@ final class StartEligibility {
             return new Suggestion(null, null, w);
         }
         return Suggestion.NONE;
+    }
+
+    /**
+     * The Start violations (FEAT-008 BR-4) in the order NOT_ENOUGH_TEAMS, TEAM_OWNERS_NOT_ACCEPTED,
+     * NOT_ENOUGH_PLAYERS (Q42); empty when the auction can start. The player rule is not evaluated with
+     * fewer than 2 teams.
+     */
+    static List<StartViolation> violations(StartReadiness readiness, int minPlayersPerTeam, int maxPlayersPerTeam) {
+        List<StartViolation> violations = new ArrayList<>(3);
+        int teams = readiness.teams();
+        if (teams < REQUIRED_TEAMS) {
+            violations.add(new StartViolation.NotEnoughTeams(teams, REQUIRED_TEAMS, REQUIRED_TEAMS - teams));
+        }
+        if (readiness.ownersPending() + readiness.ownersRejected() > 0) {
+            violations.add(new StartViolation.TeamOwnersNotAccepted(
+                    readiness.ownersPending(), readiness.ownersRejected()));
+        }
+        if (teams >= REQUIRED_TEAMS && readiness.players() < readiness.minPlayersToStart()) {
+            Suggestion suggestion = suggestion(teams, readiness.players(), minPlayersPerTeam, maxPlayersPerTeam);
+            violations.add(new StartViolation.NotEnoughPlayers(
+                    teams,
+                    readiness.players(),
+                    readiness.minPlayersToStart(),
+                    readiness.minPlayersToStart() - readiness.players(),
+                    suggestion.minPlayersPerTeam(),
+                    suggestion.maxPlayersPerTeam(),
+                    suggestion.minAndMaxPlayersPerTeam()));
+        }
+        return List.copyOf(violations);
     }
 
     /** The auctioneer's action items in BR-11 order; empty when the auction is ready to start. */

@@ -20,9 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Auction CRUD and participation list endpoints (FEAT-002).
+ * Auction CRUD and participation list endpoints (FEAT-002) and Start (FEAT-008).
  * Single-auction {@code GET} is public (optional bearer token computes {@code canManage});
- * create, list, edit and delete require an {@code AUCTIONEER} bearer token.
+ * create, list, edit, delete and start require an {@code AUCTIONEER} bearer token.
  */
 @RestController
 @RequestMapping("/api/v1/auctions")
@@ -92,6 +92,27 @@ class AuctionController {
     ResponseEntity<Void> delete(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
         auctions.delete(id, userId(jwt));
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/start")
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Start a DRAFT auction (DRAFT -> LIVE, owner only)",
+            description = "No request body: a body or Content-Type, if sent, is ignored. Returns the auction "
+                    + "(status LIVE, timing { scheduledStartAt, startedAt }, version + 1) plus startedEarly "
+                    + "(startedAt before scheduledStartAt), which appears only in this response. Checks in this "
+                    + "order: 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 AUCTION_NOT_FOUND, 403 NOT_AUCTION_OWNER, "
+                    + "409 AUCTION_NOT_STARTABLE (not DRAFT), 409 OWNER_HAS_LIVE_AUCTION (with liveAuctionId: the "
+                    + "owner's other LIVE auction; one LIVE auction per owner), 409 BULK_UPLOAD_IN_PROGRESS, "
+                    + "409 START_PRECONDITIONS_NOT_MET with violations[] in the order "
+                    + "NOT_ENOUGH_TEAMS { teams, requiredTeams, teamsToAdd } (fewer than 2 teams; the player rule "
+                    + "is then not checked), TEAM_OWNERS_NOT_ACCEPTED { pending, rejected }, NOT_ENOUGH_PLAYERS "
+                    + "{ teams, players, requiredPlayers, playersToAdd, suggestedMinPlayersPerTeam, "
+                    + "suggestedMaxPlayersPerTeam, suggestedMinAndMaxPlayersPerTeam } (at most one suggestion "
+                    + "set); the problem detail is the first violation's. Once LIVE, auction settings, delete, "
+                    + "teams, team owners and bulk upload answer 409 AUCTION_LOCKED; single player adds stay "
+                    + "open and player edit, delete and photo work only for AVAILABLE players (FEAT-008).")
+    AuctionResponse start(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
+        return auctions.start(id, userId(jwt));
     }
 
     private static long userId(Jwt jwt) {
