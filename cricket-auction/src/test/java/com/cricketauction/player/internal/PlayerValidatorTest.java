@@ -58,6 +58,38 @@ class PlayerValidatorTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"TRUE", "false", " True ", "12345", "007", "1,000", "12.5", "+91 98765", "-5"})
+    void refusesNamesThatAreTrueFalseOrNumbersOnAddAndEdit(String raw) {
+        assertFieldMessage(() -> PlayerValidator.validateCreate(
+                new CreatePlayerRequest(raw, null, "BATSMAN", null, null)), "firstName", PlayerValidator.NOT_A_NAME);
+        assertFieldMessage(() -> PlayerValidator.validateCreate(
+                new CreatePlayerRequest("Virat", raw, "BATSMAN", null, null)), "lastName", PlayerValidator.NOT_A_NAME);
+        assertFieldMessage(() -> PlayerValidator.validateUpdate(
+                new UpdatePlayerRequest(raw, null, "BATSMAN", null, null, 0)), "firstName", PlayerValidator.NOT_A_NAME);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2Pac", "7 Sharma", " 0x", "9th"})
+    void refusesNamesStartingWithADigitOnAddAndEdit(String raw) {
+        String message = "must not start with a number";
+        assertFieldMessage(() -> PlayerValidator.validateCreate(
+                new CreatePlayerRequest(raw, null, "BATSMAN", null, null)), "firstName", message);
+        assertFieldMessage(() -> PlayerValidator.validateCreate(
+                new CreatePlayerRequest("Virat", raw, "BATSMAN", null, null)), "lastName", message);
+        assertFieldMessage(() -> PlayerValidator.validateUpdate(
+                new UpdatePlayerRequest("Virat", raw, "BATSMAN", null, null, 0)), "lastName", message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Rohit2", "Trueman", "True Blue", "Falsetto", "A1", "R 2"})
+    void acceptsNamesWithALetterFirst(String raw) {
+        PlayerValidator.ValidPlayer valid = PlayerValidator.validateCreate(
+                new CreatePlayerRequest(raw, raw, "BATSMAN", null, null));
+        assertThat(valid.firstName()).isEqualTo(raw);
+        assertThat(valid.lastName()).isEqualTo(raw);
+    }
+
     @Test
     void rejectsInvalidPhoneAndNonRoundOrNonIntegerBasePrice() {
         for (Object badPhone : new Object[]{"+919876543210", "98765 43210", "98765-43210", "98765432101", 9876543210L}) {
@@ -183,6 +215,17 @@ class PlayerValidatorTest {
         }
 
         assertFieldError(() -> PlayerValidator.validatePhoto(null), "file");
+    }
+
+    private static void assertFieldMessage(Runnable action, String field, String message) {
+        assertThatThrownBy(action::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    @SuppressWarnings("unchecked")
+                    List<Map<String, String>> fields =
+                            (List<Map<String, String>>) ((ApiException) e).properties().get("fieldErrors");
+                    assertThat(fields).containsExactly(Map.of("field", field, "message", message));
+                });
     }
 
     private static void assertFieldError(Runnable action, String field) {
