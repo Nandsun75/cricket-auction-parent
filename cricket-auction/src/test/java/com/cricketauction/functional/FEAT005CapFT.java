@@ -70,6 +70,25 @@ class FEAT005CapFT extends FunctionalTestBase {
     @Test
     @Tag("BR-9a")
     @Tag("EDGE")
+    void notANameRowsDoNotCountTowardTheCap() {
+        TestUser a = auctioneer();
+        String auctionId = auctionWithPlayers(a, 999);
+
+        Response job = importAndWait(a.accessToken(), auctionId, xlsx(
+                FULL_HEADER,
+                row("Lastone", null, "Batsman", null, null),
+                row("TRUE", null, "Batsman", null, null),
+                row("12345", null, "Batsman", null, null),
+                row("Valid", "false", "Batsman", null, null)));
+
+        assertThat(errorKeys(job)).containsExactlyInAnyOrder("3:firstName", "4:firstName", "5:lastName");
+        job.then().body("importedRows", equalTo(1));
+        assertThat(players(a.accessToken(), auctionId)).hasSize(1_000);
+    }
+
+    @Test
+    @Tag("BR-9a")
+    @Tag("EDGE")
     void basePriceOutsideMinBidAndBudgetDoesNotCountTowardTheCap() {
         TestUser a = auctioneer();
         String auctionId = auctionWithPlayers(a, 998);

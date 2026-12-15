@@ -236,11 +236,13 @@ class FEAT005PhoneAndBasePriceFT extends FunctionalTestBase {
                 row("Errorprice", null, "Batsman", null, error("#DIV/0!")),
                 row(bool(false), null, "Batsman", null, null),
                 row("Boollast", bool(true), "Batsman", null, null),
-                row("Boollast", bool(false), "Batsman", null, null)));
+                row("Boollast", bool(false), "Batsman", null, null),
+                row(error("#N/A"), null, "Batsman", null, null),
+                row("Errorlast", error("#REF!"), "Batsman", null, null)));
         assertThat(errorKeys(job))
                 .as("imported: %s", players(a.accessToken(), auctionId))
                 .containsExactlyInAnyOrder("2:firstName", "3:role", "4:phone", "5:basePrice",
-                        "6:firstName", "7:lastName", "8:lastName");
-        job.then().body("importedRows", equalTo(0)).body("failedRows", equalTo(7));
+                        "6:firstName", "7:lastName", "8:lastName", "9:firstName", "10:lastName");
+        job.then().body("importedRows", equalTo(0)).body("failedRows", equalTo(9));
     }
 }
