@@ -108,6 +108,33 @@ class AuctionRepository {
                 .optional());
     }
 
+    /** Complete's exclusive row lock (FEAT-010 BR-10, ADR-0015). */
+    Optional<AuctionRow> lockForComplete(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.lockForComplete", () -> jdbc
+                .sql("SELECT " + SELECT_COLUMNS + " FROM auction_auction WHERE public_id = :publicId FOR UPDATE")
+                .param("publicId", publicId)
+                .query(AuctionRepository::mapRow)
+                .optional());
+    }
+
+    /** Transitions a LIVE auction to COMPLETED (FEAT-010 BR-4). */
+    void markCompleted(long id, Instant completedAt) {
+        int updated = FinalLog.timed("db", "auction.markCompleted", () -> jdbc
+                .sql("UPDATE auction_auction "
+                        + "SET status = 'COMPLETED', completed_at = :completedAt, version = version + 1, "
+                        + "updated_at = :completedAt "
+                        + "WHERE id = :id AND status = 'LIVE'")
+                .param("completedAt", Timestamp.from(completedAt))
+                .param("id", id)
+                .update());
+        if (updated != 1) {
+            throw new IllegalStateException("auction " + id + " is not LIVE under its Complete lock");
+        }
+    }
+
     /** The owner's LIVE auction, if any (FEAT-008 BR-2a, ADR-0018 step 2). */
     Optional<String> findLivePublicIdByOwner(long ownerUserId) {
         return FinalLog.timed("db", "auction.findLiveByOwner", () -> jdbc

@@ -122,6 +122,23 @@ class AuctionRepositoryTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void marksLiveAuctionCompletedAndRejectsNonLive() {
+        long id = repo.insert(305L, "CompRepo0001", sample("Complete Repo", NOW.plusSeconds(3600)), NOW);
+        assertThatThrownBy(() -> repo.markCompleted(id, NOW.plusSeconds(10)))
+                .isInstanceOf(IllegalStateException.class);
+
+        markLive(id, NOW.plusSeconds(5));
+        Instant completedAt = NOW.plusSeconds(60);
+        repo.markCompleted(id, completedAt);
+
+        AuctionRow completed = repo.findById(id).orElseThrow();
+        assertThat(completed.status()).isEqualTo(AuctionStatus.COMPLETED);
+        assertThat(completed.completedAt()).isEqualTo(completedAt);
+        assertThat(completed.updatedAt()).isEqualTo(completedAt);
+        assertThat(completed.version()).isEqualTo(1L);
+    }
+
     private void markLive(long id, Instant startedAt) {
         jdbc.sql("UPDATE auction_auction SET status = 'LIVE', started_at = :startedAt WHERE id = :id")
                 .param("startedAt", Timestamp.from(startedAt))
