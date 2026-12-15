@@ -12,11 +12,20 @@ record TeamRow(
         long ownerUserId,
         OwnerStatus ownerStatus,
         Instant ownerRespondedAt,
+        String logoKey,
+        String logoContentType,
         long version,
         Instant createdAt,
         Instant updatedAt) {
 
-    TeamSummary toSummary() {
-        return new TeamSummary(id, name, null, ownerUserId, ownerStatus);
+    String logoUrl(String auctionPublicId) {
+        if (logoKey == null || auctionPublicId == null) {
+            return null;
+        }
+        return "/api/v1/auctions/" + auctionPublicId + "/teams/" + id + "/logo";
+    }
+
+    TeamSummary toSummary(String auctionPublicId) {
+        return new TeamSummary(id, name, logoUrl(auctionPublicId), ownerUserId, ownerStatus);
     }
 }

@@ -86,16 +86,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Payloads exceeding Spring's multipart limit render with FEAT-004's {@code PHOTO_TOO_LARGE} code, or with
-     * FEAT-005's {@code BULK_FILE_TOO_LARGE} on the player bulk upload endpoint.
+     * Payloads exceeding Spring's multipart limit render with FEAT-004's {@code PHOTO_TOO_LARGE}, FEAT-014's
+     * {@code LOGO_TOO_LARGE}, or FEAT-005's {@code BULK_FILE_TOO_LARGE}.
      */
     @Override
     protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (request instanceof ServletWebRequest web && isBulkUpload(web.getRequest().getRequestURI())) {
+        String uri = request instanceof ServletWebRequest web ? web.getRequest().getRequestURI() : null;
+        if (isBulkUpload(uri)) {
             return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                     .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "BULK_FILE_TOO_LARGE",
                             "File must be at most 5 MB."));
+        }
+        if (isTeamLogo(uri)) {
+            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                    .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "LOGO_TOO_LARGE",
+                            "Logo must be at most 5 MB."));
         }
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                 .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
@@ -104,6 +110,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static boolean isBulkUpload(String uri) {
         return uri != null && uri.matches("^/api/v1/auctions/[^/]+/players/bulk/?$");
+    }
+
+    private static boolean isTeamLogo(String uri) {
+        return uri != null && uri.matches("^/api/v1/auctions/[^/]+/teams/[^/]+/logo/?$");
     }
 
     /** Framework errors (bad JSON, 404, 405, ...) keep Spring's status; we add our properties. */

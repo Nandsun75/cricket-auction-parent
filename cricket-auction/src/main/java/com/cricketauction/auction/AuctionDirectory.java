@@ -17,6 +17,9 @@ public interface AuctionDirectory {
     /** Batch-reads statuses for the given internal auction ids; missing ids are omitted from the map. */
     Map<Long, AuctionStatus> findStatusesByIds(Collection<Long> ids);
 
+    /** Batch-reads public ids for the given internal auction ids; missing ids are omitted from the map. */
+    Map<Long, String> findPublicIdsByIds(Collection<Long> ids);
+
     /** Loads the auction's bid rules (settings + sorted slabs), or throws 404 {@code AUCTION_NOT_FOUND}. */
     BidRules bidRules(long auctionId);
 }

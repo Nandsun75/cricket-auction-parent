@@ -7,6 +7,7 @@ import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.media.BlobCleanups;
 import com.cricketauction.media.BlobStorage;
 import com.cricketauction.media.StoredBlob;
 import com.cricketauction.player.PlayerStatus;
@@ -15,16 +16,12 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Player CRUD, photo upload/download and auction deletion cleanup (FEAT-004). Every add and edit also links the
@@ -32,8 +29,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 class PlayerService {
-
-    private static final Logger log = LoggerFactory.getLogger(PlayerService.class);
 
     private final PlayerRepository repository;
     private final AuctionGuard auctionGuard;
@@ -150,7 +145,7 @@ class PlayerService {
         }
 
         if (result.photoKey() != null) {
-            deleteBlobsAfterCommit(List.of(result.photoKey()));
+            BlobCleanups.deleteAfterCommit(blobStorage, List.of(result.photoKey()));
         }
         FinalLog.event("domain", "player.deleted", "playerId=" + playerId);
     }
@@ -167,12 +162,12 @@ class PlayerService {
 
         String newKey = "players/" + auction.id() + "/" + playerId + "/" + UUID.randomUUID() + photo.extension();
         blobStorage.put(newKey, photo.contentType(), photo.bytes());
-        deleteBlobAfterRollback(newKey);
+        BlobCleanups.deleteAfterRollback(blobStorage, newKey);
 
         int updated = repository.updatePhotoAvailable(
                 auction.id(), playerId, newKey, photo.contentType(), nowMicros());
         if (updated == 0) {
-            deleteQuietly(newKey);
+            BlobCleanups.deleteQuietly(blobStorage, newKey);
             PlayerRow current = repository.findByAuctionAndId(auction.id(), playerId)
                     .orElseThrow(PlayerService::playerNotFound);
             checkMutable(current);
@@ -180,7 +175,7 @@ class PlayerService {
         }
 
         if (existing.photoKey() != null) {
-            deleteBlobsAfterCommit(List.of(existing.photoKey()));
+            BlobCleanups.deleteAfterCommit(blobStorage, List.of(existing.photoKey()));
         }
         FinalLog.event("blob", "photo.upload");
         PlayerRow saved = repository.findByAuctionAndId(auction.id(), playerId).orElseThrow();
@@ -202,45 +197,7 @@ class PlayerService {
     @EventListener
     void onAuctionDeleting(AuctionDeleting event) {
         List<String> photoKeys = repository.deleteAllByAuction(event.auctionId());
-        deleteBlobsAfterCommit(photoKeys);
-    }
-
-    private void deleteBlobsAfterCommit(List<String> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-        List<String> copy = List.copyOf(keys);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    copy.forEach(PlayerService.this::deleteQuietly);
-                }
-            });
-        } else {
-            copy.forEach(this::deleteQuietly);
-        }
-    }
-
-    private void deleteBlobAfterRollback(String key) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
-                        deleteQuietly(key);
-                    }
-                }
-            });
-        }
-    }
-
-    private void deleteQuietly(String key) {
-        try {
-            blobStorage.delete(key);
-        } catch (RuntimeException e) {
-            log.warn("Failed to delete blob {}", key, e);
-        }
+        BlobCleanups.deleteAfterCommit(blobStorage, photoKeys);
     }
 
     private Instant nowMicros() {
