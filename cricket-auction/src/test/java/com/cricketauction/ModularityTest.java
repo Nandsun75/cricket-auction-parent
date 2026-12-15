@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
+import com.cricketauction.bidding.LiveEventPublisher;
 import com.cricketauction.team.OwnerStatus;
 import com.cricketauction.team.PurseCheckFailedException;
 import com.cricketauction.team.TeamDirectory;
@@ -54,5 +55,11 @@ class ModularityTest {
                 .extracting(m -> m.getIdentifier().toString())
                 .contains("auction", "auth", "media")
                 .doesNotContain("player", "bidding");
+    }
+
+    @Test
+    void biddingExposesLiveEventPublisherWithoutCycles() {
+        ApplicationModule bidding = modules.getModuleByName("bidding").orElseThrow();
+        assertThat(bidding.isExposed(LiveEventPublisher.class)).isTrue();
     }
 }

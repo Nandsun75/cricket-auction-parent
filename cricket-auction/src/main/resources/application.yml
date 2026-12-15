@@ -99,6 +99,11 @@ app:
   auction:
     max-teams: ${APP_AUCTION_MAX_TEAMS:100}
     max-players: ${APP_AUCTION_MAX_PLAYERS:1000}
+  bidding:
+    sse:
+      heartbeat-interval: ${APP_SSE_HEARTBEAT_INTERVAL:15s}
+      max-connections-per-auction: ${APP_SSE_MAX_CONNECTIONS_PER_AUCTION:1000}
+      max-connections-per-instance: ${APP_SSE_MAX_CONNECTIONS_PER_INSTANCE:5000}
 
 management:
   endpoints:

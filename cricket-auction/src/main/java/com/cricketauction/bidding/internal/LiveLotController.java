@@ -13,9 +13,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * Live lot and bidding endpoints: put up, bid, sold, unsold and live state (FEAT-007, FEAT-023).
+ * Live lot, bidding and SSE stream endpoints: put up, bid, sold, unsold, live state and live stream
+ * (FEAT-007, FEAT-018, FEAT-023).
  */
 @RestController
 @RequestMapping("/api/v1/auctions/{id}")
@@ -23,10 +25,12 @@ class LiveLotController {
 
     private final LiveLotService lots;
     private final LiveBiddingService bidding;
+    private final LiveSseService sse;
 
-    LiveLotController(LiveLotService lots, LiveBiddingService bidding) {
+    LiveLotController(LiveLotService lots, LiveBiddingService bidding, LiveSseService sse) {
         this.lots = lots;
         this.bidding = bidding;
+        this.sse = sse;
     }
 
     @PostMapping("/lots")
@@ -73,6 +77,12 @@ class LiveLotController {
     @Operation(summary = "Read the live state snapshot of an auction (public; bearer token optional)")
     LiveStateResponse getLiveState(@PathVariable String id) {
         return lots.getLiveState(id);
+    }
+
+    @GetMapping("/live")
+    @Operation(summary = "Subscribe to the live auction updates stream via SSE (public; bearer token optional)")
+    SseEmitter live(@PathVariable String id) {
+        return sse.subscribe(id);
     }
 
     private static long userId(Jwt jwt) {

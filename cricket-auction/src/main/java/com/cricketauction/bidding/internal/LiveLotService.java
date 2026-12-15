@@ -29,6 +29,7 @@ class LiveLotService {
     private final TeamPurses teamPurses;
     private final LiveAuctionStore store;
     private final LiveStateLoader stateLoader;
+    private final LiveSseHub sseHub;
     private final TransactionTemplate tx;
 
     private record PutUpDbResult(
@@ -48,6 +49,7 @@ class LiveLotService {
             TeamPurses teamPurses,
             LiveAuctionStore store,
             LiveStateLoader stateLoader,
+            LiveSseHub sseHub,
             TransactionTemplate tx) {
         this.auctionDirectory = auctionDirectory;
         this.auctionGuard = auctionGuard;
@@ -55,6 +57,7 @@ class LiveLotService {
         this.teamPurses = teamPurses;
         this.store = store;
         this.stateLoader = stateLoader;
+        this.sseHub = sseHub;
         this.tx = tx;
     }
 
@@ -66,11 +69,7 @@ class LiveLotService {
         try {
             AuctionLiveState live = stateLoader.ensureLiveLoaded(auction);
             if (live.lot() != null) {
-                if (live.lot().state() != LotState.CLOSING) {
-                    live.updateTeamsAndCounts(
-                            teamPurses.pursesOf(auction.id()),
-                            playerLots.statusCounts(auction.id()));
-                }
+                stateLoader.refreshLiveTeamsAndCountsIfOpen(auction.id(), live);
                 throw stateLoader.conflictWithState("LOT_ALREADY_OPEN",
                         "A lot is already open for this auction.", live.snapshot());
             }
@@ -96,11 +95,14 @@ class LiveLotService {
             InMemoryLot opened = stateLoader.buildInMemoryLot(
                     live.bidRules(), player, db.availableBasePrices(), db.teams());
             live.openLot(opened);
+            LotEventPayload openedEvent = live.lotEventPayload();
+            sseHub.enqueue(auction.id(), "lot-opened", openedEvent.seq(), openedEvent, false);
             FinalLog.event("bidding", "lot.opened",
                     "auctionId=" + publicId + " playerId=" + player.id() + " lotId=" + opened.lotId());
             return live.snapshot();
         } finally {
             lock.unlock();
+            sseHub.drain(auction.id());
         }
     }
 
@@ -115,11 +117,7 @@ class LiveLotService {
             AuctionLiveState live = stateLoader.ensureLiveLoaded(auction);
             InMemoryLot lot = live.lot();
             if (lot == null || !lot.lotId().equals(request.lotId())) {
-                if (lot == null || lot.state() != LotState.CLOSING) {
-                    live.updateTeamsAndCounts(
-                            teamPurses.pursesOf(auction.id()),
-                            playerLots.statusCounts(auction.id()));
-                }
+                stateLoader.refreshLiveTeamsAndCountsIfOpen(auction.id(), live);
                 throw stateLoader.conflictWithState("NO_OPEN_LOT", "No matching open lot.", live.snapshot());
             }
             if (lot.state() == LotState.CLOSING) {
@@ -137,6 +135,7 @@ class LiveLotService {
             playerId = lot.player().id();
         } finally {
             lock.unlock();
+            sseHub.drain(auction.id());
         }
 
         // Release the per-auction lock across the DB transaction so concurrent bids/unsolds see LOT_CLOSING immediately.
@@ -168,14 +167,20 @@ class LiveLotService {
         try {
             AuctionLiveState live = store.get(auction.id());
             if (live == null) {
+                UnsoldEventPayload payload = new UnsoldEventPayload(
+                        1L, playerId, AuctionLiveState.toNoLotTeams(db.teams()), db.counts());
+                sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
                 return AuctionLiveState.dbSnapshot(AuctionStatus.LIVE, db.teams(), db.counts());
             }
             live.closeLot(db.teams(), db.counts());
+            UnsoldEventPayload payload = live.unsoldEventPayload(playerId);
+            sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
             FinalLog.event("bidding", "lot.unsold",
                     "auctionId=" + publicId + " playerId=" + playerId + " lotId=" + closingLotId);
             return live.snapshot();
         } finally {
             lock.unlock();
+            sseHub.drain(auction.id());
         }
     }
 
@@ -198,14 +203,11 @@ class LiveLotService {
                 store.put(fresh.id(), live);
                 return live.snapshot();
             }
-            if (live.lot() == null || live.lot().state() != LotState.CLOSING) {
-                live.updateTeamsAndCounts(
-                        teamPurses.pursesOf(auction.id()),
-                        playerLots.statusCounts(auction.id()));
-            }
+            stateLoader.refreshLiveTeamsAndCountsIfOpen(auction.id(), live);
             return live.snapshot();
         } finally {
             lock.unlock();
+            sseHub.drain(auction.id());
         }
     }
 }

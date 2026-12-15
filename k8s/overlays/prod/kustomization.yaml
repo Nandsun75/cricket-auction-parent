@@ -5,6 +5,19 @@ namespace: cricket-auction-prod
 resources:
   - ../../base
 patches:
+  # ADR-0022: v1 live bidding state is in-memory on one instance (no HPA).
+  - target: { kind: Deployment, name: cricket-auction }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: { kind: HorizontalPodAutoscaler, name: cricket-auction }
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: cricket-auction
   - target: { kind: Deployment, name: cricket-auction }
     patch: |-
       apiVersion: apps/v1

@@ -118,6 +118,37 @@ final class AuctionLiveState {
         this.counts = counts;
     }
 
+    long nextSeq() {
+        return ++this.seq;
+    }
+
+    PlayerAvailableEventPayload recordPlayerAvailable(long playerId, PlayerStatusCounts counts) {
+        this.counts = counts;
+        this.seq++;
+        return new PlayerAvailableEventPayload(seq, playerId, counts);
+    }
+
+    LotEventPayload lotEventPayload() {
+        LiveStateResponse snap = snapshot();
+        return new LotEventPayload(snap.seq(), snap.lot(), snap.teams(), snap.counts());
+    }
+
+    BidEventPayload bidEventPayload() {
+        LiveStateResponse snap = snapshot();
+        LiveBidResponse latestBid = snap.lot().bids().getLast();
+        return new BidEventPayload(snap.seq(), latestBid, snap.lot(), snap.teams(), snap.counts());
+    }
+
+    SoldEventPayload soldEventPayload(SoldResponse soldResponse) {
+        LiveStateResponse snap = snapshot();
+        return new SoldEventPayload(snap.seq(), soldResponse.sale(), soldResponse.purse(), snap.teams(), snap.counts());
+    }
+
+    UnsoldEventPayload unsoldEventPayload(long playerId) {
+        LiveStateResponse snap = snapshot();
+        return new UnsoldEventPayload(snap.seq(), playerId, snap.teams(), snap.counts());
+    }
+
     LiveStateResponse snapshot() {
         if (lot == null) {
             return new LiveStateResponse(seq, AuctionStatus.LIVE, null, toNoLotTeams(teams), counts);
@@ -159,7 +190,7 @@ final class AuctionLiveState {
                         TeamPurseSummary::teamId, Function.identity(), (first, second) -> first));
     }
 
-    private static List<LiveTeamResponse> toNoLotTeams(List<TeamPurseSummary> teams) {
+    static List<LiveTeamResponse> toNoLotTeams(List<TeamPurseSummary> teams) {
         return teams.stream()
                 .map(t -> new LiveTeamResponse(
                         t.teamId(),
