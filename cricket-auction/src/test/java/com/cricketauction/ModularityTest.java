@@ -44,7 +44,7 @@ class ModularityTest {
         assertThat(team.isExposed(OwnerStatus.class)).isTrue();
         assertThat(team.getDirectDependencies(modules).uniqueModules())
                 .extracting(m -> m.getIdentifier().toString())
-                .contains("auction", "auth")
-                .doesNotContain("player", "bidding", "media");
+                .contains("auction", "auth", "media")
+                .doesNotContain("player", "bidding");
     }
 }

@@ -35,7 +35,7 @@ record TeamResponse(
                 auctionPublicId,
                 row.name(),
                 new OwnerResponse(displayName, row.ownerStatus(), phoneMasked),
-                null,
+                row.logoUrl(auctionPublicId),
                 row.version(),
                 row.createdAt(),
                 row.updatedAt());

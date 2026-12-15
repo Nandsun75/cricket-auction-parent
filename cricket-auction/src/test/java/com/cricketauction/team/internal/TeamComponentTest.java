@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cricketauction.TestcontainersConfiguration;
 import com.cricketauction.auction.TeamCountProvider;
 import com.cricketauction.common.security.JwtProperties;
+import com.cricketauction.media.BlobStorage;
+import com.cricketauction.team.OwnerStatus;
 import com.cricketauction.team.TeamDirectory;
+import com.cricketauction.team.TeamSummary;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
@@ -74,6 +79,9 @@ class TeamComponentTest {
 
     @Autowired
     TeamDirectory teamDirectory;
+
+    @Autowired
+    BlobStorage blobStorage;
 
     @Autowired
     JsonMapper jsonMapper;
@@ -307,6 +315,170 @@ class TeamComponentTest {
         assertThat(output.getAll()).contains("team.owner.accepted").contains("team.owner.rejected");
     }
 
+    @Test
+    void logoUploadPublicReadReplaceValidationLocksAndDeleteCleanup(CapturedOutput output) throws Exception {
+        UserFixture a = createUser("Logo", "Owner");
+        UserFixture b = createUser("Other", "User");
+        UserFixture o1 = createUser("Team", "One");
+        UserFixture o2 = createUser("Team", "Two");
+        String tokenA = token(a.id(), List.of("AUCTIONEER"));
+        String tokenB = token(b.id(), List.of("AUCTIONEER"));
+        String tokenO1 = token(o1.id(), List.of("AUCTIONEER"));
+        String viewerToken = token(a.id(), List.of("VIEWER"));
+
+        String auctionId = createAuction(tokenA, "Logo Cup");
+        long internalAuctionId = jdbc.sql("SELECT id FROM auction_auction WHERE public_id = :pid")
+                .param("pid", auctionId).query(Long.class).single();
+        String teamsUrl = "/api/v1/auctions/" + auctionId + "/teams";
+
+        long t1 = jsonMapper.readTree(send("POST", teamsUrl, tokenA, "req-lg-t1",
+                "{\"name\":\"Hawks\",\"ownerPhone\":\"" + o1.localPhone() + "\"}").body()).get("id").asLong();
+        long t2 = jsonMapper.readTree(send("POST", teamsUrl, tokenA, "req-lg-t2",
+                "{\"name\":\"Kings\",\"ownerPhone\":\"" + o2.localPhone() + "\"}").body()).get("id").asLong();
+        assertThat(send("POST", teamsUrl + "/" + t1 + "/accept", tokenO1, "req-lg-acc", null).statusCode())
+                .isEqualTo(200);
+        String logoPath1 = teamsUrl + "/" + t1 + "/logo";
+        String logoPath2 = teamsUrl + "/" + t2 + "/logo";
+
+        // GET before upload -> 404 LOGO_NOT_FOUND
+        HttpResponse<byte[]> missing = sendBytes("GET", logoPath1, null, "req-lg-404", null, null);
+        assertThat(missing.statusCode()).isEqualTo(404);
+        assertThat(new String(missing.body(), StandardCharsets.UTF_8)).contains("\"errorCode\":\"LOGO_NOT_FOUND\"");
+
+        // ROLE_VIEWER -> 403 FORBIDDEN (even with JSON body, before 415)
+        HttpResponse<String> viewerForbidden = send("PUT", logoPath1, viewerToken, "req-lg-viewer", "{}");
+        assertThat(viewerForbidden.statusCode()).isEqualTo(403);
+        assertThat(viewerForbidden.body()).contains("\"errorCode\":\"FORBIDDEN\"");
+
+        // JSON content type -> 415 UNSUPPORTED_MEDIA_TYPE; missing file -> 400 VALIDATION_FAILED field=file
+        assertThat(send("PUT", logoPath1, tokenA, "req-lg-415", "{}").statusCode()).isEqualTo(415);
+        HttpResponse<String> noFile = sendMultipartNoFile(logoPath1, tokenA, "req-lg-nofile");
+        assertThat(noFile.statusCode()).isEqualTo(400);
+        assertThat(noFile.body()).contains("\"errorCode\":\"VALIDATION_FAILED\"").contains("\"field\":\"file\"");
+
+        // Upload valid JPEG for T1 (accepted at version 1) -> 200, version=1, owner.status=ACCEPTED
+        byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 11, 22, 33, 44};
+        HttpResponse<String> up1 = uploadLogo(logoPath1, tokenA, "req-lg-up1", "logo.jpg", "image/jpeg", jpeg);
+        assertThat(up1.statusCode()).isEqualTo(200);
+        JsonNode up1Json = jsonMapper.readTree(up1.body());
+        assertThat(up1Json.get("logoUrl").asText()).isEqualTo(logoPath1);
+        assertThat(up1Json.get("version").asLong()).isEqualTo(1L);
+        assertThat(up1Json.get("owner").get("status").asText()).isEqualTo("ACCEPTED");
+
+        String firstKey = jdbc.sql("SELECT logo_key FROM team_team WHERE id = :id")
+                .param("id", t1).query(String.class).single();
+        assertThat(blobStorage.get(firstKey)).isPresent();
+
+        // Public GET -> 200, image/jpeg, same bytes; invalid token -> 401
+        HttpResponse<byte[]> get1 = sendBytes("GET", logoPath1, null, "req-lg-get1", null, null);
+        assertThat(get1.statusCode()).isEqualTo(200);
+        assertThat(get1.headers().firstValue("Content-Type")).contains("image/jpeg");
+        assertThat(get1.body()).isEqualTo(jpeg);
+        assertThat(sendBytes("GET", logoPath1, "abc.def.ghi", "req-lg-badjwt", null, null).statusCode())
+                .isEqualTo(401);
+
+        // TeamDirectory exposes logoUrl across all lookup methods
+        assertThat(teamDirectory.findById(internalAuctionId, t1)).get()
+                .extracting(TeamSummary::logoUrl).isEqualTo(logoPath1);
+        assertThat(teamDirectory.findByAuctionId(internalAuctionId))
+                .extracting(TeamSummary::logoUrl).containsExactly(logoPath1, null);
+        assertThat(teamDirectory.findByAuctionAndOwner(internalAuctionId, o1.id())).get()
+                .extracting(TeamSummary::logoUrl).isEqualTo(logoPath1);
+        assertThat(teamDirectory.findByIds(List.of(t1, t2)).get(t1).logoUrl()).isEqualTo(logoPath1);
+
+        // Failed uploads (B, O1, bad type, > 5MB, > 10MB multipart limit) leave old blob and logo unchanged
+        assertThat(uploadLogo(logoPath1, tokenB, "req-lg-b", "logo.jpg", "image/jpeg", jpeg).statusCode())
+                .isEqualTo(403);
+        HttpResponse<String> o1Upload = uploadLogo(logoPath1, tokenO1, "req-lg-o1", "logo.jpg", "image/jpeg", jpeg);
+        assertThat(o1Upload.statusCode()).isEqualTo(403);
+        assertThat(o1Upload.body()).contains("\"errorCode\":\"NOT_AUCTION_OWNER\"");
+
+        HttpResponse<String> pdfAsPng = uploadLogo(logoPath1, tokenA, "req-lg-pdf", "logo.png", "image/png",
+                "%PDF-1.4".getBytes(StandardCharsets.UTF_8));
+        assertThat(pdfAsPng.statusCode()).isEqualTo(400);
+        assertThat(pdfAsPng.body()).contains("\"errorCode\":\"LOGO_INVALID_TYPE\"");
+
+        byte[] over5Mb = new byte[5_242_881];
+        over5Mb[0] = (byte) 0xFF;
+        over5Mb[1] = (byte) 0xD8;
+        over5Mb[2] = (byte) 0xFF;
+        HttpResponse<String> overCap = uploadLogo(logoPath1, tokenA, "req-lg-5mb", "big.jpg", "image/jpeg", over5Mb);
+        assertThat(overCap.statusCode()).isEqualTo(413);
+        assertThat(overCap.body()).contains("\"errorCode\":\"LOGO_TOO_LARGE\"");
+
+        byte[] over10Mb = new byte[10_600_000];
+        over10Mb[0] = (byte) 0xFF;
+        over10Mb[1] = (byte) 0xD8;
+        over10Mb[2] = (byte) 0xFF;
+        HttpResponse<String> overMultipart = uploadLogo(
+                logoPath1, tokenA, "req-lg-10mb", "huge.jpg", "image/jpeg", over10Mb);
+        assertThat(overMultipart.statusCode()).isEqualTo(413);
+        assertThat(overMultipart.body()).contains("\"errorCode\":\"LOGO_TOO_LARGE\"");
+
+        assertThat(blobStorage.get(firstKey)).isPresent();
+        assertThat(sendBytes("GET", logoPath1, null, "req-lg-still1", null, null).body()).isEqualTo(jpeg);
+
+        // Exact 5,242,880 byte JPEG succeeds, then replace with PNG named .jpg -> old blob deleted after commit
+        byte[] exact5Mb = new byte[5_242_880];
+        exact5Mb[0] = (byte) 0xFF;
+        exact5Mb[1] = (byte) 0xD8;
+        exact5Mb[2] = (byte) 0xFF;
+        assertThat(uploadLogo(logoPath1, tokenA, "req-lg-eq5", "exact.jpg", "image/jpeg", exact5Mb).statusCode())
+                .isEqualTo(200);
+        assertThat(blobStorage.get(firstKey)).isEmpty();
+        String secondKey = jdbc.sql("SELECT logo_key FROM team_team WHERE id = :id")
+                .param("id", t1).query(String.class).single();
+
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 55, 66};
+        assertThat(uploadLogo(logoPath1, tokenA, "req-lg-png", "logo.jpg", "image/jpeg", png).statusCode())
+                .isEqualTo(200);
+        assertThat(blobStorage.get(secondKey)).isEmpty();
+        String thirdKey = jdbc.sql("SELECT logo_key FROM team_team WHERE id = :id")
+                .param("id", t1).query(String.class).single();
+        HttpResponse<byte[]> getPng = sendBytes("GET", logoPath1, null, "req-lg-getpng", null, null);
+        assertThat(getPng.statusCode()).isEqualTo(200);
+        assertThat(getPng.headers().firstValue("Content-Type")).contains("image/png");
+        assertThat(getPng.body()).isEqualTo(png);
+
+        // Upload logo for T2, check DELETE .../logo -> 405
+        assertThat(uploadLogo(logoPath2, tokenA, "req-lg-t2up", "t2.png", "image/png", png).statusCode())
+                .isEqualTo(200);
+        String t2Key = jdbc.sql("SELECT logo_key FROM team_team WHERE id = :id")
+                .param("id", t2).query(String.class).single();
+        assertThat(send("DELETE", logoPath1, tokenA, "req-lg-405", null).statusCode()).isEqualTo(405);
+
+        // LIVE and COMPLETED -> 409 AUCTION_LOCKED on upload, GET still returns 200
+        jdbc.sql("UPDATE auction_auction SET status = 'LIVE', started_at = :now WHERE id = :id")
+                .param("now", Timestamp.from(Instant.now())).param("id", internalAuctionId).update();
+        HttpResponse<String> livePut = uploadLogo(logoPath1, tokenA, "req-lg-live", "l.jpg", "image/jpeg", jpeg);
+        assertThat(livePut.statusCode()).isEqualTo(409);
+        assertThat(livePut.body()).contains("\"errorCode\":\"AUCTION_LOCKED\"");
+        assertThat(sendBytes("GET", logoPath1, null, "req-lg-live-get", null, null).statusCode()).isEqualTo(200);
+
+        jdbc.sql("UPDATE auction_auction SET status = 'COMPLETED', completed_at = :now WHERE id = :id")
+                .param("now", Timestamp.from(Instant.now())).param("id", internalAuctionId).update();
+        HttpResponse<String> compPut = uploadLogo(logoPath1, tokenA, "req-lg-comp", "l.jpg", "image/jpeg", jpeg);
+        assertThat(compPut.statusCode()).isEqualTo(409);
+        assertThat(compPut.body()).contains("\"errorCode\":\"AUCTION_LOCKED\"");
+        assertThat(sendBytes("GET", logoPath1, null, "req-lg-comp-get", null, null).statusCode()).isEqualTo(200);
+
+        // Back to DRAFT: delete T1 removes T1's blob while T2's stays; delete auction removes T2's blob
+        jdbc.sql("UPDATE auction_auction SET status = 'DRAFT', started_at = NULL, completed_at = NULL WHERE id = :id")
+                .param("id", internalAuctionId).update();
+        assertThat(send("DELETE", teamsUrl + "/" + t1, tokenA, "req-lg-delt1", null).statusCode()).isEqualTo(204);
+        assertThat(blobStorage.get(thirdKey)).isEmpty();
+        assertThat(blobStorage.get(t2Key)).isPresent();
+
+        assertThat(send("DELETE", "/api/v1/auctions/" + auctionId, tokenA, "req-lg-delauc", null).statusCode())
+                .isEqualTo(204);
+        assertThat(blobStorage.get(t2Key)).isEmpty();
+
+        // FinalLog recorded logo.upload without raw bytes
+        List<String> finalLogs = Arrays.stream(output.getOut().split("\\R"))
+                .filter(l -> l.contains("\"logType\":\"final_log\"")).toList();
+        assertThat(finalLogs).anyMatch(l -> l.contains("req-lg-up1") && l.contains("logo.upload"));
+    }
+
     private List<HttpResponse<String>> runConcurrently(
             Callable<HttpResponse<String>> first,
             Callable<HttpResponse<String>> second) throws Exception {
@@ -366,20 +538,94 @@ class TeamComponentTest {
         return m.group(1);
     }
 
+    private HttpResponse<String> uploadLogo(
+            String path, String token, String requestId, String filename, String contentType, byte[] bytes)
+            throws Exception {
+        String boundary = "----TeamLogoBoundary123";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
+                + "Content-Type: " + contentType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(bytes);
+        out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpResponse<byte[]> raw = sendBytes(
+                "PUT", path, token, requestId, out.toByteArray(), "multipart/form-data; boundary=" + boundary);
+        return new StringResponseWrapper(raw);
+    }
+
+    private HttpResponse<String> sendMultipartNoFile(String path, String token, String requestId) throws Exception {
+        String boundary = "----TeamLogoBoundaryEmpty";
+        byte[] body = ("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"other\"\r\n\r\nvalue\r\n"
+                + "--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        HttpResponse<byte[]> raw = sendBytes(
+                "PUT", path, token, requestId, body, "multipart/form-data; boundary=" + boundary);
+        return new StringResponseWrapper(raw);
+    }
+
     private HttpResponse<String> send(String method, String path, String bearerToken, String requestId, String json)
+            throws Exception {
+        byte[] body = json == null ? null : json.getBytes(StandardCharsets.UTF_8);
+        String ct = json == null ? null : "application/json";
+        return new StringResponseWrapper(sendBytes(method, path, bearerToken, requestId, body, ct));
+    }
+
+    private HttpResponse<byte[]> sendBytes(
+            String method, String path, String bearerToken, String requestId, byte[] body, String contentType)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("X-Request-Id", requestId);
         if (bearerToken != null) {
             builder.header("Authorization", "Bearer " + bearerToken);
         }
-        if (json != null) {
-            builder.header("Content-Type", "application/json");
-            builder.method(method, HttpRequest.BodyPublishers.ofString(json));
-        } else {
-            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        if (contentType != null) {
+            builder.header("Content-Type", contentType);
         }
-        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofByteArray(body));
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private record StringResponseWrapper(HttpResponse<byte[]> delegate) implements HttpResponse<String> {
+        @Override
+        public int statusCode() {
+            return delegate.statusCode();
+        }
+
+        @Override
+        public HttpRequest request() {
+            return delegate.request();
+        }
+
+        @Override
+        public java.util.Optional<HttpResponse<String>> previousResponse() {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public java.net.http.HttpHeaders headers() {
+            return delegate.headers();
+        }
+
+        @Override
+        public String body() {
+            return new String(delegate.body(), StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public java.util.Optional<javax.net.ssl.SSLSession> sslSession() {
+            return delegate.sslSession();
+        }
+
+        @Override
+        public URI uri() {
+            return delegate.uri();
+        }
+
+        @Override
+        public HttpClient.Version version() {
+            return delegate.version();
+        }
     }
 
     private String token(long userId, List<String> roles) {

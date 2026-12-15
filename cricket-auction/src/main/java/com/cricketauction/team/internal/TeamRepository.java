@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -25,7 +26,11 @@ import org.springframework.stereotype.Repository;
 class TeamRepository {
 
     private static final String SELECT_COLUMNS =
-            "id, auction_id, name, owner_user_id, owner_status, owner_responded_at, version, created_at, updated_at";
+            "id, auction_id, name, owner_user_id, owner_status, owner_responded_at, "
+            + "logo_key, logo_content_type, version, created_at, updated_at";
+
+    record DeleteResult(boolean deleted, String logoKey) {
+    }
 
     private final JdbcClient jdbc;
 
@@ -185,19 +190,43 @@ class TeamRepository {
                 .list());
     }
 
-    int deleteByIdAndAuctionId(long id, long auctionId) {
-        return FinalLog.timed("db", "team.delete", () -> jdbc
-                .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId")
+    int updateLogo(long id, long auctionId, String logoKey, String contentType, Instant now) {
+        return FinalLog.timed("db", "team.updateLogo", () -> jdbc
+                .sql("UPDATE team_team "
+                        + "SET logo_key = :logoKey, logo_content_type = :contentType, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId")
+                .param("logoKey", logoKey)
+                .param("contentType", contentType)
+                .param("now", Timestamp.from(now))
                 .param("id", id)
                 .param("auctionId", auctionId)
                 .update());
     }
 
-    int deleteByAuctionId(long auctionId) {
-        return FinalLog.timed("db", "team.deleteByAuction", () -> jdbc
-                .sql("DELETE FROM team_team WHERE auction_id = :auctionId")
+    DeleteResult deleteByIdAndAuctionId(long id, long auctionId) {
+        return FinalLog.timed("db", "team.delete", () -> jdbc
+                .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId RETURNING logo_key")
+                .param("id", id)
                 .param("auctionId", auctionId)
-                .update());
+                .query((rs, n) -> new DeleteResult(true, rs.getString("logo_key")))
+                .optional()
+                .orElse(new DeleteResult(false, null)));
+    }
+
+    List<String> deleteByAuctionId(long auctionId) {
+        return FinalLog.timed("db", "team.deleteByAuction", () -> {
+            List<String> keys = new ArrayList<>();
+            jdbc.sql("DELETE FROM team_team WHERE auction_id = :auctionId RETURNING logo_key")
+                    .param("auctionId", auctionId)
+                    .query((rs, n) -> rs.getString("logo_key"))
+                    .list()
+                    .forEach(k -> {
+                        if (k != null) {
+                            keys.add(k);
+                        }
+                    });
+            return List.copyOf(keys);
+        });
     }
 
     OwnerStatusCounts ownerStatusCounts(long auctionId) {
@@ -256,6 +285,8 @@ class TeamRepository {
                 rs.getLong("owner_user_id"),
                 OwnerStatus.valueOf(rs.getString("owner_status")),
                 nullableInstant(rs.getTimestamp("owner_responded_at")),
+                rs.getString("logo_key"),
+                rs.getString("logo_content_type"),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());

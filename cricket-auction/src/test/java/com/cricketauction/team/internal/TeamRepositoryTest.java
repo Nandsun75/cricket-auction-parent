@@ -2,9 +2,13 @@ package com.cricketauction.team.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 import com.cricketauction.TestcontainersConfiguration;
+import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionParticipation;
+import com.cricketauction.auction.AuctionRef;
+import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.ParticipationRole;
 import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
 import com.cricketauction.auction.TeamParticipation;
@@ -13,6 +17,7 @@ import com.cricketauction.team.TeamSummary;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -22,6 +27,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -51,6 +57,9 @@ class TeamRepositoryTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @MockitoBean
+    AuctionDirectory auctionDirectory;
 
     @Test
     void enforcesUniqueOwnerPerAuctionAndAllowsSameOwnerAcrossAuctions() {
@@ -100,10 +109,70 @@ class TeamRepositoryTest {
         assertThat(updated.ownerRespondedAt()).isEqualTo(NOW.plusSeconds(5));
         assertThat(updated.version()).isEqualTo(1L);
 
-        // Delete by auction cleans only that auction
-        assertThat(repo.deleteByAuctionId(10L)).isEqualTo(2);
+        // Delete by auction cleans only that auction and returns non-null logo keys
+        repo.updateLogo(t1, 10L, "teams/10/" + t1 + "/a.jpg", "image/jpeg", NOW.plusSeconds(6));
+        assertThat(repo.deleteByAuctionId(10L)).containsExactly("teams/10/" + t1 + "/a.jpg");
         assertThat(repo.countByAuctionId(10L)).isZero();
         assertThat(repo.countByAuctionId(20L)).isEqualTo(1);
+    }
+
+    @Test
+    void updatesLogoPreservingVersionAndStatusEnforcesConstraintsAndPopulatesTeamDirectoryLogoUrl() {
+        long t1 = repo.insert(50L, "Royal Challengers", 501L, NOW);
+        long t2 = repo.insert(50L, "Chennai Super", 502L, NOW);
+        repo.updateOwnerResponse(t1, 50L, 501L, OwnerStatus.ACCEPTED, NOW.plusSeconds(1));
+
+        assertThat(repo.updateLogo(t1, 50L, "teams/50/" + t1 + "/logo.png", "image/png", NOW.plusSeconds(10)))
+                .isEqualTo(1);
+        TeamRow updated = repo.findByIdAndAuctionId(t1, 50L).orElseThrow();
+        assertThat(updated.version()).isEqualTo(1L);
+        assertThat(updated.ownerStatus()).isEqualTo(OwnerStatus.ACCEPTED);
+        assertThat(updated.logoKey()).isEqualTo("teams/50/" + t1 + "/logo.png");
+        assertThat(updated.logoContentType()).isEqualTo("image/png");
+
+        // Constraint on logo_content_type
+        assertThatThrownBy(() -> jdbc.sql(
+                "UPDATE team_team SET logo_content_type = 'image/gif' WHERE id = :id").param("id", t1).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void enforcesLogoKeyAndContentTypeConsistencyAndPopulatesTeamDirectoryLogoUrl() {
+        long t1 = repo.insert(51L, "Royal Challengers", 511L, NOW);
+        long t2 = repo.insert(51L, "Chennai Super", 512L, NOW);
+        repo.updateLogo(t1, 51L, "teams/51/" + t1 + "/logo.png", "image/png", NOW.plusSeconds(10));
+
+        assertThatThrownBy(() -> jdbc.sql(
+                "UPDATE team_team SET logo_key = 'only-key' WHERE id = :id").param("id", t2).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void populatesTeamDirectoryLogoUrlAndReturnsDeletedLogoKey() {
+        long t1 = repo.insert(52L, "Royal Challengers", 521L, NOW);
+        long t2 = repo.insert(52L, "Chennai Super", 522L, NOW);
+        repo.updateLogo(t1, 52L, "teams/52/" + t1 + "/logo.png", "image/png", NOW.plusSeconds(10));
+
+        when(auctionDirectory.findById(52L))
+                .thenReturn(new AuctionRef(52L, "aB3dE5fG7hJ9", 1L, AuctionStatus.DRAFT, 1_000L, 100_000L, 15));
+        when(auctionDirectory.findPublicIdsByIds(Set.of(52L))).thenReturn(Map.of(52L, "aB3dE5fG7hJ9"));
+
+        String expectedUrl = "/api/v1/auctions/aB3dE5fG7hJ9/teams/" + t1 + "/logo";
+        assertThat(directory.findById(52L, t1)).get().extracting(TeamSummary::logoUrl).isEqualTo(expectedUrl);
+        assertThat(directory.findById(52L, t2)).get().extracting(TeamSummary::logoUrl).isNull();
+        assertThat(directory.findByAuctionAndOwner(52L, 521L)).get()
+                .extracting(TeamSummary::logoUrl).isEqualTo(expectedUrl);
+        assertThat(directory.findByAuctionId(52L))
+                .extracting(TeamSummary::logoUrl)
+                .containsExactly(expectedUrl, null);
+        Map<Long, TeamSummary> byIds = directory.findByIds(List.of(t1, t2));
+        assertThat(byIds.get(t1).logoUrl()).isEqualTo(expectedUrl);
+        assertThat(byIds.get(t2).logoUrl()).isNull();
+
+        assertThat(repo.deleteByIdAndAuctionId(t1, 52L))
+                .isEqualTo(new TeamRepository.DeleteResult(true, "teams/52/" + t1 + "/logo.png"));
+        assertThat(repo.deleteByIdAndAuctionId(t1, 52L))
+                .isEqualTo(new TeamRepository.DeleteResult(false, null));
     }
 
     @Test
