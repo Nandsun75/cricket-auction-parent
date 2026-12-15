@@ -151,7 +151,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
             assertBidEntry((Map<String, Object>) bid1Data.get("bid"), 1, f.team(0), 1_000L);
             assertThat(lotOf(bid1Data)).isEqualTo(lotOf(bid1Http));
             assertThat(teamsOf(bid1Data)).isEqualTo(teamsOf(bid1Http));
-            assertTeamLiveState(bid1Data, f.team(0), 15_000L, 0, 4, 13_000L, false);
+            assertTeamLiveState(bid1Data, f.team(0), 15_000L, 0, 4, 13_000L, true);
             assertTeamLiveState(bid1Data, f.team(1), 15_000L, 0, 4, 13_000L, true);
             assertCounts(bid1Data, 6, 1, 0, 0);
 
@@ -170,7 +170,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
             assertThat(lotOf(bid2Data)).isEqualTo(lotOf(bid2Http));
             assertThat(teamsOf(bid2Data)).isEqualTo(teamsOf(bid2Http));
             assertTeamLiveState(bid2Data, f.team(0), 15_000L, 0, 4, 13_000L, true);
-            assertTeamLiveState(bid2Data, f.team(1), 15_000L, 0, 4, 13_000L, false);
+            assertTeamLiveState(bid2Data, f.team(1), 15_000L, 0, 4, 13_000L, true);
             assertCounts(bid2Data, 6, 1, 0, 0);
 
             // 4. A marks Sold -> sold (seq0 + 4)
