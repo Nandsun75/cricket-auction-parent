@@ -90,6 +90,7 @@ public class SecurityConfig {
                         "/api/v1/auctions/*/players").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
+                        "/api/v1/auctions/*/teams/*/logo",
                         "/api/v1/auctions/*/players/*", "/api/v1/auctions/*/players/*/photo").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
                         "/api/v1/auctions/*/players/*").hasRole("AUCTIONEER")

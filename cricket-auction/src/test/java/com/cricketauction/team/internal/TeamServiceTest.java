@@ -6,11 +6,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.cricketauction.auction.AuctionDeleting;
 import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionGuard;
 import com.cricketauction.auction.AuctionRef;
@@ -18,7 +20,10 @@ import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserSummary;
+import com.cricketauction.common.validation.ImageUpload;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.media.BlobStorage;
+import com.cricketauction.media.StoredBlob;
 import com.cricketauction.team.OwnerStatus;
 import java.time.Clock;
 import java.time.Instant;
@@ -37,6 +42,7 @@ import org.springframework.boot.context.properties.source.ConfigurationPropertyS
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class TeamServiceTest {
@@ -56,6 +62,8 @@ class TeamServiceTest {
     AuctionDirectory auctionDirectory;
     @Mock
     UserDirectory userDirectory;
+    @Mock
+    BlobStorage blobStorage;
 
     TeamService service;
 
@@ -66,6 +74,7 @@ class TeamServiceTest {
                 auctionGuard,
                 auctionDirectory,
                 userDirectory,
+                blobStorage,
                 new TeamProperties(100),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
@@ -87,7 +96,8 @@ class TeamServiceTest {
         when(repository.existsByAuctionIdAndNameIgnoreCase(AUCTION_ID, "Chennai Super")).thenReturn(false);
         when(repository.insert(AUCTION_ID, "Chennai Super", OWNER2_ID, NOW)).thenReturn(7L);
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
-                new TeamRow(7L, AUCTION_ID, "Chennai Super", OWNER2_ID, OwnerStatus.PENDING, null, 0L, NOW, NOW)));
+                new TeamRow(7L, AUCTION_ID, "Chennai Super", OWNER2_ID, OwnerStatus.PENDING, null,
+                        null, null, 0L, NOW, NOW)));
 
         TeamResponse created = service.create(
                 PUBLIC_ID, AUCTIONEER_ID, new TeamValidator.ValidTeam("Chennai Super", "9876543211"));
@@ -102,7 +112,7 @@ class TeamServiceTest {
     @Test
     void createChecksTeamCapBeforeOwnerLookup() {
         TeamService capped = new TeamService(
-                repository, auctionGuard, auctionDirectory, userDirectory,
+                repository, auctionGuard, auctionDirectory, userDirectory, blobStorage,
                 new TeamProperties(3), Clock.fixed(NOW, ZoneOffset.UTC));
         when(auctionGuard.lockForAdd(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.countByAuctionId(AUCTION_ID)).thenReturn(3);
@@ -180,7 +190,7 @@ class TeamServiceTest {
     void updateChecksStaleVersionBeforeOwnerLookup() {
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(Optional.of(
-                new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, 2L, NOW, NOW)));
+                new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 2L, NOW, NOW)));
 
         assertThatThrownBy(() -> service.update(
                 PUBLIC_ID, "7", AUCTIONEER_ID,
@@ -194,10 +204,10 @@ class TeamServiceTest {
         Instant respondedAt = NOW.minusSeconds(60);
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID)).thenReturn(
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 0L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 1L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, 1L, NOW, NOW)),
-                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, 2L, NOW, NOW)));
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 0L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER1_ID, OwnerStatus.ACCEPTED, respondedAt, null, null, 1L, NOW, NOW)),
+                Optional.of(new TeamRow(7L, AUCTION_ID, "Hyd Hawks", OWNER2_ID, OwnerStatus.PENDING, null, null, null, 2L, NOW, NOW)));
 
         when(userDirectory.findByPhone("+919876543210"))
                 .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
@@ -226,8 +236,8 @@ class TeamServiceTest {
     @Test
     void listRevealsPhoneMaskedOnlyToAuctioneerAndThatTeamsOwner() {
         when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draftAuction());
-        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, 0L, NOW, NOW);
-        TeamRow t2 = new TeamRow(2L, AUCTION_ID, "Kings", OWNER2_ID, OwnerStatus.ACCEPTED, NOW, 0L, NOW, NOW);
+        TeamRow t1 = new TeamRow(1L, AUCTION_ID, "Hawks", OWNER1_ID, OwnerStatus.PENDING, null, null, null, 0L, NOW, NOW);
+        TeamRow t2 = new TeamRow(2L, AUCTION_ID, "Kings", OWNER2_ID, OwnerStatus.ACCEPTED, NOW, null, null, 0L, NOW, NOW);
         when(repository.findByAuctionIdOrderByIdAsc(AUCTION_ID)).thenReturn(List.of(t1, t2));
         when(userDirectory.findByIds(Set.of(OWNER1_ID, OWNER2_ID))).thenReturn(Map.of(
                 OWNER1_ID, new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10"),
@@ -249,9 +259,94 @@ class TeamServiceTest {
     @Test
     void deleteThrowsNotFoundWhenNoRowDeleted() {
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
-        when(repository.deleteByIdAndAuctionId(99L, AUCTION_ID)).thenReturn(0);
+        when(repository.deleteByIdAndAuctionId(99L, AUCTION_ID))
+                .thenReturn(new TeamRepository.DeleteResult(false, null));
 
         assertApiError(() -> service.delete(PUBLIC_ID, "99", AUCTIONEER_ID), 404, "TEAM_NOT_FOUND");
+        verifyNoInteractions(blobStorage);
+    }
+
+    @Test
+    void deleteTeamAndAuctionDeletingRemoveLogoBlobs() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.deleteByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(new TeamRepository.DeleteResult(true, "teams/10/7/old.jpg"));
+
+        service.delete(PUBLIC_ID, "7", AUCTIONEER_ID);
+        verify(blobStorage).delete("teams/10/7/old.jpg");
+
+        when(repository.deleteByAuctionId(AUCTION_ID))
+                .thenReturn(List.of("teams/10/1/a.png", "teams/10/2/b.jpg"));
+        service.onAuctionDeleting(new AuctionDeleting(AUCTION_ID));
+        verify(blobStorage).delete("teams/10/1/a.png");
+        verify(blobStorage).delete("teams/10/2/b.jpg");
+    }
+
+    @Test
+    void uploadLogoFailingBlobPutLeavesDatabaseUnchanged() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(teamWithLogo("teams/10/7/old.jpg", "image/jpeg", 2L)));
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BLOB_STORAGE_UNAVAILABLE", "down"))
+                .when(blobStorage).put(anyString(), anyString(), any());
+
+        assertApiError(
+                () -> service.uploadLogo(PUBLIC_ID, "7", AUCTIONEER_ID,
+                        new ImageUpload.ValidatedImage("image/png", ".png", new byte[]{1, 2, 3})),
+                503, "BLOB_STORAGE_UNAVAILABLE");
+
+        verify(repository, never()).updateLogo(anyLong(), anyLong(), anyString(), anyString(), any());
+        verify(blobStorage, never()).delete(anyString());
+    }
+
+    @Test
+    void uploadLogoReplacesOldBlobAndKeepsVersionAndOwnerStatus() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(teamWithLogo("teams/10/7/old.jpg", "image/jpeg", 2L)))
+                .thenReturn(Optional.of(teamWithLogo("teams/10/7/new.png", "image/png", 2L)));
+        when(repository.updateLogo(eq(7L), eq(AUCTION_ID), anyString(), eq("image/png"), eq(NOW))).thenReturn(1);
+        when(userDirectory.findById(OWNER1_ID))
+                .thenReturn(Optional.of(new UserSummary(OWNER1_ID, "Ravi", "Kumar", "98******10")));
+
+        TeamResponse updated = service.uploadLogo(PUBLIC_ID, "7", AUCTIONEER_ID,
+                new ImageUpload.ValidatedImage("image/png", ".png", new byte[]{1, 2, 3}));
+
+        assertThat(updated.logoUrl()).isEqualTo("/api/v1/auctions/" + PUBLIC_ID + "/teams/7/logo");
+        assertThat(updated.version()).isEqualTo(2L);
+        assertThat(updated.owner().status()).isEqualTo(OwnerStatus.ACCEPTED);
+        verify(blobStorage).delete("teams/10/7/old.jpg");
+    }
+
+    @Test
+    void uploadAndReadLogoEnforceCheckOrderAndNotFound() {
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(99L, AUCTION_ID)).thenReturn(Optional.empty());
+
+        ImageUpload.ValidatedImage img = new ImageUpload.ValidatedImage("image/jpeg", ".jpg", new byte[]{1, 2});
+        assertApiError(() -> service.uploadLogo(PUBLIC_ID, "abc", AUCTIONEER_ID, img), 404, "TEAM_NOT_FOUND");
+        assertApiError(() -> service.uploadLogo(PUBLIC_ID, "0", AUCTIONEER_ID, img), 404, "TEAM_NOT_FOUND");
+        assertApiError(() -> service.uploadLogo(PUBLIC_ID, "99", AUCTIONEER_ID, img), 404, "TEAM_NOT_FOUND");
+        verifyNoInteractions(blobStorage);
+
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draftAuction());
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 0L)))
+                .thenReturn(Optional.of(teamWithLogo("teams/10/7/a.jpg", "image/jpeg", 0L)));
+        when(blobStorage.get("teams/10/7/a.jpg"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new StoredBlob("image/jpeg", new byte[]{9, 8})));
+
+        assertApiError(() -> service.getLogo(PUBLIC_ID, "abc"), 404, "TEAM_NOT_FOUND");
+        assertApiError(() -> service.getLogo(PUBLIC_ID, "99"), 404, "TEAM_NOT_FOUND");
+        assertApiError(() -> service.getLogo(PUBLIC_ID, "7"), 404, "LOGO_NOT_FOUND");
+        assertApiError(() -> service.getLogo(PUBLIC_ID, "7"), 404, "LOGO_NOT_FOUND");
+
+        when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
+                .thenReturn(Optional.of(teamWithLogo("teams/10/7/a.jpg", "image/jpeg", 0L)));
+        StoredBlob blob = service.getLogo(PUBLIC_ID, "7");
+        assertThat(blob.contentType()).isEqualTo("image/jpeg");
+        assertThat(blob.bytes()).containsExactly(9, 8);
     }
 
     @Test
@@ -317,7 +412,7 @@ class TeamServiceTest {
         when(auctionGuard.lockForChange(PUBLIC_ID, OWNER1_ID, ChangeScope.TEAM_OWNER_RESPONSE))
                 .thenReturn(draftAuction());
         TeamRow ownedByOwner2 = new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER2_ID, OwnerStatus.PENDING,
-                null, 2L, NOW, NOW);
+                null, null, null, 2L, NOW, NOW);
         when(repository.findByIdAndAuctionId(7L, AUCTION_ID))
                 .thenReturn(Optional.of(team(OwnerStatus.PENDING, null, 1L)))
                 .thenReturn(Optional.of(ownedByOwner2))
@@ -330,7 +425,13 @@ class TeamServiceTest {
     }
 
     private static TeamRow team(OwnerStatus status, Instant respondedAt, long version) {
-        return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, status, respondedAt, version, NOW, NOW);
+        return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, status, respondedAt,
+                null, null, version, NOW, NOW);
+    }
+
+    private static TeamRow teamWithLogo(String logoKey, String contentType, long version) {
+        return new TeamRow(7L, AUCTION_ID, "Royal Strikers", OWNER1_ID, OwnerStatus.ACCEPTED, NOW,
+                logoKey, contentType, version, NOW, NOW);
     }
 
     private static AuctionRef draftAuction() {

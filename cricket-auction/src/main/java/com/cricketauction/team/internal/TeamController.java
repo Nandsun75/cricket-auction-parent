@@ -1,9 +1,12 @@
 package com.cricketauction.team.internal;
 
+import com.cricketauction.common.validation.ImageUpload;
+import com.cricketauction.media.StoredBlob;
 import com.cricketauction.team.OwnerStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import java.net.URI;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,7 +19,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Team CRUD endpoints under an auction (FEAT-003) and the owner's accept / reject (FEAT-017).
@@ -84,6 +89,28 @@ class TeamController {
             @AuthenticationPrincipal Jwt jwt) {
         teams.delete(auctionId, teamId, userId(jwt));
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping(value = "/{teamId}/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('AUCTIONEER')")
+    @Operation(summary = "Upload or replace a team's logo in a DRAFT auction (JPEG/PNG, max 5 MB)")
+    TeamResponse uploadLogo(
+            @PathVariable("id") String auctionId,
+            @PathVariable String teamId,
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @AuthenticationPrincipal Jwt jwt) {
+        ImageUpload.ValidatedImage logo = TeamValidator.validateLogo(file);
+        return teams.uploadLogo(auctionId, teamId, userId(jwt), logo);
+    }
+
+    @GetMapping("/{teamId}/logo")
+    @Operation(summary = "Download a team's logo (public)")
+    ResponseEntity<byte[]> getLogo(@PathVariable("id") String auctionId, @PathVariable String teamId) {
+        StoredBlob blob = teams.getLogo(auctionId, teamId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(blob.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .body(blob.bytes());
     }
 
     @PostMapping("/{teamId}/accept")
