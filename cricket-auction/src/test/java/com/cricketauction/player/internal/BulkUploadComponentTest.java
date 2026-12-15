@@ -192,6 +192,53 @@ class BulkUploadComponentTest {
     }
 
     @Test
+    void refusesNamesThatAreTrueFalseOrNumbers() throws Exception {
+        String token = token(createUser("Gauri"));
+        String auctionId = createAuction(token, "Bulk Cup 19");
+
+        // AC-19
+        JsonNode done = uploadAndFinish(token, auctionId, "req-b-ac19", BulkXlsx.of(
+                List.of("firstName", "lastName", "role"),
+                Arrays.asList("TRUE", null, "Batsman"),
+                Arrays.asList("false", null, "Batsman"),
+                Arrays.asList(12345, null, "Batsman"),
+                Arrays.asList("007", null, "Batsman"),
+                Arrays.asList("1,000", null, "Batsman"),
+                List.of("Virat", "True", "Batsman"),
+                List.of("Virat", 18, "Batsman"),
+                List.of("Rohit2", "Sharma", "Batsman"),
+                Arrays.asList("Trueman", "", "Batsman"),
+                Arrays.asList(true, null, "Batsman")));
+        assertThat(done.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(done.get("totalRows").asInt()).isEqualTo(10);
+        assertThat(done.get("importedRows").asInt()).isEqualTo(2);
+        assertThat(done.get("failedRows").asInt()).isEqualTo(8);
+        assertThat(errors(done)).containsExactly("2:firstName", "3:firstName", "4:firstName", "5:firstName",
+                "6:firstName", "7:lastName", "8:lastName", "11:firstName");
+        assertThat(done.get("errors").valueStream().map(e -> e.get("message").asText()))
+                .containsOnly("must be a name, not TRUE, FALSE, a number or an error value");
+        assertThat(players(token, auctionId)).satisfiesExactly(
+                p -> {
+                    assertThat(p.get("firstName").asText()).isEqualTo("Rohit2");
+                    assertThat(p.get("lastName").asText()).isEqualTo("Sharma");
+                },
+                p -> {
+                    assertThat(p.get("firstName").asText()).isEqualTo("Trueman");
+                    assertThat(p.get("lastName").isNull()).isTrue();
+                });
+
+        JsonNode leading = uploadAndFinish(token, auctionId, "req-b-ac19b", BulkXlsx.of(
+                List.of("firstName", "lastName", "role"),
+                Arrays.asList("2Pac", null, "Batsman"),
+                List.of("Virat", "7Kohli", "Batsman"),
+                Arrays.asList("Rohit2", null, "Batsman")));
+        assertThat(leading.get("importedRows").asInt()).isEqualTo(1);
+        assertThat(errors(leading)).containsExactly("2:firstName", "3:lastName");
+        assertThat(leading.get("errors").valueStream().map(e -> e.get("message").asText()))
+                .containsOnly("must not start with a number");
+    }
+
+    @Test
     void readsPhoneAndBasePriceCells() throws Exception {
         String token = token(createUser("Chetan"));
         String auctionId = createAuction(token, "Bulk Cup 4");

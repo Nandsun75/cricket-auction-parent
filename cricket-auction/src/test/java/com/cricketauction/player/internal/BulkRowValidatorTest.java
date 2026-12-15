@@ -119,7 +119,6 @@ class BulkRowValidatorTest {
 
     @Test
     void refusesTrueFalseAndErrorCellsInNameColumns() {
-        String message = "must be text, not TRUE, FALSE or an error value";
         RowResult result = validate(row(4)
                 .cell(Column.FIRST_NAME, new CellValue("TRUE", false, true))
                 .cell(Column.LAST_NAME, new CellValue("FALSE", false, true))
@@ -127,23 +126,46 @@ class BulkRowValidatorTest {
 
         assertThat(result.player()).isNull();
         assertThat(result.errors()).containsExactly(
-                new BulkRowError(4, "firstName", message),
-                new BulkRowError(4, "lastName", message));
+                new BulkRowError(4, "firstName", BulkRowValidator.NOT_A_NAME),
+                new BulkRowError(4, "lastName", BulkRowValidator.NOT_A_NAME));
         assertThat(validate(row(5).cell(Column.FIRST_NAME, new CellValue("#N/A", false, true))
                 .text(Column.ROLE, "Bowler")).errors())
-                .containsExactly(new BulkRowError(5, "firstName", message));
+                .containsExactly(new BulkRowError(5, "firstName", BulkRowValidator.NOT_A_NAME));
     }
 
-    @Test
-    void acceptsTheWordTrueTypedAsText() {
-        assertThat(validate(row(2).text(Column.FIRST_NAME, "TRUE").text(Column.ROLE, "Bowler"))
-                .player().firstName()).isEqualTo("TRUE");
+    @ParameterizedTest
+    @ValueSource(strings = {"TRUE", "true", " False ", "12345", "007", "1,000", "12.5", "+91 98765", "-5", "1 2 3"})
+    void refusesTextThatIsNotAName(String raw) {
+        assertThat(validate(row(3).text(Column.FIRST_NAME, raw).text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(3, "firstName", BulkRowValidator.NOT_A_NAME));
+        assertThat(validate(row(3).text(Column.FIRST_NAME, "Virat").text(Column.LAST_NAME, raw)
+                .text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(3, "lastName", BulkRowValidator.NOT_A_NAME));
     }
 
-    @Test
-    void readsNumericNameCellsAsPlainText() {
-        assertThat(validate(row(2).number(Column.FIRST_NAME, "7.0").text(Column.ROLE, "Bowler"))
-                .player().firstName()).isEqualTo("7");
+    @ParameterizedTest
+    @ValueSource(strings = {"12345", "7.0", "45000"})
+    void refusesNumericNameCellsIncludingDates(String raw) {
+        assertThat(validate(row(2).number(Column.FIRST_NAME, raw).text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(2, "firstName", BulkRowValidator.NOT_A_NAME));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2Pac", "7 Sharma", "9th"})
+    void refusesTextStartingWithADigit(String raw) {
+        String message = "must not start with a number";
+        assertThat(validate(row(2).text(Column.FIRST_NAME, raw).text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(2, "firstName", message));
+        assertThat(validate(row(3).text(Column.FIRST_NAME, "Virat").text(Column.LAST_NAME, raw)
+                .text(Column.ROLE, "Bowler")).errors())
+                .containsExactly(new BulkRowError(3, "lastName", message));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Rohit2", "Trueman", "True Blue", "A", "O'Brien", "Jean-Luc"})
+    void acceptsNamesWithALetter(String raw) {
+        assertThat(validate(row(2).text(Column.FIRST_NAME, raw).text(Column.LAST_NAME, raw)
+                .text(Column.ROLE, "Bowler")).player().firstName()).isEqualTo(raw);
     }
 
     private static String phoneOf(CellValue phone) {

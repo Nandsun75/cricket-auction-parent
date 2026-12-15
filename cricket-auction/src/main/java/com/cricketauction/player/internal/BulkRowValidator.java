@@ -23,8 +23,8 @@ final class BulkRowValidator {
     private static final int MAX_NAME_LENGTH = PlayerValidator.MAX_NAME_LENGTH;
     private static final Pattern DIGITS = Pattern.compile("^[0-9]+$");
     private static final Pattern PHONE = Pattern.compile("^[0-9]{1,10}$");
-    /** BR-6: names are text; a TRUE/FALSE or error cell is not (defect 6). */
-    private static final String NOT_TEXT = "must be text, not TRUE, FALSE or an error value";
+    /** BR-6 "not a name" (user, 2026-12-15): the same message as a single add (FEAT-004 BR-4). */
+    static final String NOT_A_NAME = PlayerValidator.NOT_A_NAME;
 
     /** The outcome of one row: a valid player, or one or more errors. */
     record RowResult(int row, PlayerValidator.ValidPlayer player, List<BulkRowError> errors) {
@@ -45,16 +45,16 @@ final class BulkRowValidator {
         String firstName = text(firstNameCell);
         if (firstName == null) {
             errors.add(new BulkRowError(row, "firstName", "must not be blank"));
-        } else if (firstNameCell.notText()) {
-            errors.add(new BulkRowError(row, "firstName", NOT_TEXT));
+        } else if (nameProblem(firstNameCell, firstName) != null) {
+            errors.add(new BulkRowError(row, "firstName", nameProblem(firstNameCell, firstName)));
         } else if (length(firstName) > MAX_NAME_LENGTH) {
             errors.add(new BulkRowError(row, "firstName", "must be at most 30 characters"));
         }
 
         CellValue lastNameCell = sheetRow.cell(Column.LAST_NAME);
         String lastName = text(lastNameCell);
-        if (lastName != null && lastNameCell.notText()) {
-            errors.add(new BulkRowError(row, "lastName", NOT_TEXT));
+        if (lastName != null && nameProblem(lastNameCell, lastName) != null) {
+            errors.add(new BulkRowError(row, "lastName", nameProblem(lastNameCell, lastName)));
         } else if (lastName != null && length(lastName) > MAX_NAME_LENGTH) {
             errors.add(new BulkRowError(row, "lastName", "must be at most 30 characters"));
         }
@@ -166,6 +166,17 @@ final class BulkRowValidator {
             }
         }
         return raw;
+    }
+
+    /**
+     * BR-6: a TRUE/FALSE or error cell or a numeric cell (dates included) is not a name; a text cell follows the
+     * single-add rules (TRUE, FALSE, digits only, then a leading digit). Returns the message, or null.
+     */
+    private static String nameProblem(CellValue cell, String trimmed) {
+        if (cell.notText() || cell.numeric()) {
+            return NOT_A_NAME;
+        }
+        return PlayerValidator.nameProblem(trimmed);
     }
 
     private static int length(String s) {
