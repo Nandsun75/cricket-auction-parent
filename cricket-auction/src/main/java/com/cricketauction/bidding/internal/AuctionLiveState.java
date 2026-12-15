@@ -3,11 +3,17 @@ package com.cricketauction.bidding.internal;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.BidRules;
 import com.cricketauction.player.PlayerStatusCounts;
+import com.cricketauction.team.TeamPurse;
 import com.cricketauction.team.TeamPurseSummary;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * Per-auction in-memory live state (FEAT-007, ADR-0022).
+ * Per-auction in-memory live state (FEAT-007, FEAT-023, ADR-0022).
  * Only accessed while holding the auction's lock in {@link LiveAuctionStore}.
  */
 final class AuctionLiveState {
@@ -15,10 +21,13 @@ final class AuctionLiveState {
     private final long auctionId;
     private final String publicId;
     private final BidRules bidRules;
+    private final Map<String, SoldResponse> soldByLotId = new HashMap<>();
 
     private long seq;
     private InMemoryLot lot;
     private List<TeamPurseSummary> teams;
+    private Map<Long, TeamPurseSummary> teamsByOwnerUserId;
+    private Map<Long, TeamPurseSummary> teamsById;
     private PlayerStatusCounts counts;
 
     AuctionLiveState(
@@ -30,7 +39,7 @@ final class AuctionLiveState {
         this.auctionId = auctionId;
         this.publicId = publicId;
         this.bidRules = bidRules;
-        this.teams = List.copyOf(teams);
+        setTeams(teams);
         this.counts = counts;
     }
 
@@ -46,20 +55,66 @@ final class AuctionLiveState {
         return lot;
     }
 
+    TeamPurseSummary teamByOwner(long ownerUserId) {
+        return teamsByOwnerUserId.get(ownerUserId);
+    }
+
+    TeamPurseSummary teamById(long teamId) {
+        return teamsById.get(teamId);
+    }
+
+    SoldResponse soldByLotId(String lotId) {
+        return soldByLotId.get(lotId);
+    }
+
+    void recordSold(String lotId, SoldResponse soldResponse) {
+        soldByLotId.put(lotId, soldResponse);
+    }
+
     void openLot(InMemoryLot newLot) {
         this.lot = newLot;
         this.seq++;
     }
 
+    void recordBid(long teamId, long amount, Instant at) {
+        this.lot.recordBid(teamId, amount, at);
+        this.seq++;
+    }
+
     void closeLot(List<TeamPurseSummary> teams, PlayerStatusCounts counts) {
         this.lot = null;
-        this.teams = List.copyOf(teams);
+        setTeams(teams);
         this.counts = counts;
         this.seq++;
     }
 
+    void recordSale(
+            String lotId,
+            long buyerTeamId,
+            TeamPurse buyerPurse,
+            PlayerStatusCounts counts,
+            SoldResponse soldResponse) {
+        this.lot = null;
+        List<TeamPurseSummary> updatedTeams = this.teams.stream()
+                .map(t -> t.teamId() == buyerTeamId
+                        ? new TeamPurseSummary(
+                                t.teamId(),
+                                t.name(),
+                                t.logoUrl(),
+                                t.ownerUserId(),
+                                buyerPurse.remaining(),
+                                buyerPurse.squadSize(),
+                                buyerPurse.maxPlayers())
+                        : t)
+                .toList();
+        setTeams(updatedTeams);
+        this.counts = counts;
+        this.soldByLotId.put(lotId, soldResponse);
+        this.seq++;
+    }
+
     void updateTeamsAndCounts(List<TeamPurseSummary> teams, PlayerStatusCounts counts) {
-        this.teams = List.copyOf(teams);
+        setTeams(teams);
         this.counts = counts;
     }
 
@@ -92,6 +147,16 @@ final class AuctionLiveState {
             List<TeamPurseSummary> teams,
             PlayerStatusCounts counts) {
         return new LiveStateResponse(0L, status, null, toNoLotTeams(teams), counts);
+    }
+
+    private void setTeams(List<TeamPurseSummary> teams) {
+        this.teams = List.copyOf(teams);
+        this.teamsByOwnerUserId = this.teams.stream()
+                .collect(Collectors.toUnmodifiableMap(
+                        TeamPurseSummary::ownerUserId, Function.identity(), (first, second) -> first));
+        this.teamsById = this.teams.stream()
+                .collect(Collectors.toUnmodifiableMap(
+                        TeamPurseSummary::teamId, Function.identity(), (first, second) -> first));
     }
 
     private static List<LiveTeamResponse> toNoLotTeams(List<TeamPurseSummary> teams) {

@@ -4,30 +4,21 @@ import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionGuard;
 import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.AuctionStatus;
-import com.cricketauction.auction.BidRules;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.common.logging.FinalLog;
-import com.cricketauction.common.web.ApiException;
 import com.cricketauction.player.PlayerLot;
 import com.cricketauction.player.PlayerLots;
 import com.cricketauction.player.PlayerStatusCounts;
 import com.cricketauction.team.TeamPurseSummary;
 import com.cricketauction.team.TeamPurses;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Live lot lifecycle service: put up, unsold, live state read and restart recovery (FEAT-007, ADR-0021, ADR-0022).
+ * Live lot lifecycle service: put up, unsold and live state read (FEAT-007, ADR-0021, ADR-0022).
  */
 @Service
 class LiveLotService {
@@ -37,8 +28,8 @@ class LiveLotService {
     private final PlayerLots playerLots;
     private final TeamPurses teamPurses;
     private final LiveAuctionStore store;
+    private final LiveStateLoader stateLoader;
     private final TransactionTemplate tx;
-    private final Clock clock;
 
     private record PutUpDbResult(
             Optional<PlayerLot> player,
@@ -56,31 +47,31 @@ class LiveLotService {
             PlayerLots playerLots,
             TeamPurses teamPurses,
             LiveAuctionStore store,
-            TransactionTemplate tx,
-            Clock clock) {
+            LiveStateLoader stateLoader,
+            TransactionTemplate tx) {
         this.auctionDirectory = auctionDirectory;
         this.auctionGuard = auctionGuard;
         this.playerLots = playerLots;
         this.teamPurses = teamPurses;
         this.store = store;
+        this.stateLoader = stateLoader;
         this.tx = tx;
-        this.clock = clock;
     }
 
     LiveStateResponse putUp(String publicId, long actingUserId) {
-        AuctionRef auction = requireLiveOwnerAuction(publicId, actingUserId);
+        AuctionRef auction = stateLoader.requireLiveOwnerAuction(publicId, actingUserId);
 
         ReentrantLock lock = store.lockFor(auction.id());
         lock.lock();
         try {
-            AuctionLiveState live = ensureLiveLoaded(auction);
+            AuctionLiveState live = stateLoader.ensureLiveLoaded(auction);
             if (live.lot() != null) {
                 if (live.lot().state() != LotState.CLOSING) {
                     live.updateTeamsAndCounts(
                             teamPurses.pursesOf(auction.id()),
                             playerLots.statusCounts(auction.id()));
                 }
-                throw conflictWithState("LOT_ALREADY_OPEN",
+                throw stateLoader.conflictWithState("LOT_ALREADY_OPEN",
                         "A lot is already open for this auction.", live.snapshot());
             }
 
@@ -97,12 +88,13 @@ class LiveLotService {
 
             live.updateTeamsAndCounts(db.teams(), db.counts());
             if (db.player().isEmpty()) {
-                throw conflictWithState("NO_PLAYER_AVAILABLE",
+                throw stateLoader.conflictWithState("NO_PLAYER_AVAILABLE",
                         "No available player to put up.", live.snapshot());
             }
 
             PlayerLot player = db.player().get();
-            InMemoryLot opened = buildInMemoryLot(live.bidRules(), player, db.availableBasePrices(), db.teams());
+            InMemoryLot opened = stateLoader.buildInMemoryLot(
+                    live.bidRules(), player, db.availableBasePrices(), db.teams());
             live.openLot(opened);
             FinalLog.event("bidding", "lot.opened",
                     "auctionId=" + publicId + " playerId=" + player.id() + " lotId=" + opened.lotId());
@@ -113,14 +105,14 @@ class LiveLotService {
     }
 
     LiveStateResponse markUnsold(String publicId, long actingUserId, LotValidator.ValidUnsold request) {
-        AuctionRef auction = requireLiveOwnerAuction(publicId, actingUserId);
+        AuctionRef auction = stateLoader.requireLiveOwnerAuction(publicId, actingUserId);
 
         String closingLotId;
         long playerId;
         ReentrantLock lock = store.lockFor(auction.id());
         lock.lock();
         try {
-            AuctionLiveState live = ensureLiveLoaded(auction);
+            AuctionLiveState live = stateLoader.ensureLiveLoaded(auction);
             InMemoryLot lot = live.lot();
             if (lot == null || !lot.lotId().equals(request.lotId())) {
                 if (lot == null || lot.state() != LotState.CLOSING) {
@@ -128,17 +120,17 @@ class LiveLotService {
                             teamPurses.pursesOf(auction.id()),
                             playerLots.statusCounts(auction.id()));
                 }
-                throw conflictWithState("NO_OPEN_LOT", "No matching open lot.", live.snapshot());
+                throw stateLoader.conflictWithState("NO_OPEN_LOT", "No matching open lot.", live.snapshot());
             }
             if (lot.state() == LotState.CLOSING) {
-                throw conflictWithState("LOT_CLOSING", "Lot is currently closing.", live.snapshot());
+                throw stateLoader.conflictWithState("LOT_CLOSING", "Lot is currently closing.", live.snapshot());
             }
             if (!lot.bids().isEmpty()) {
-                throw conflictWithState("LOT_HAS_BIDS",
+                throw stateLoader.conflictWithState("LOT_HAS_BIDS",
                         "Cannot mark lot unsold after bids have been placed.", live.snapshot());
             }
             if (request.version() != lot.version()) {
-                throw conflictWithState("BID_OUTDATED", "Lot version does not match.", live.snapshot());
+                throw stateLoader.conflictWithState("BID_OUTDATED", "Lot version does not match.", live.snapshot());
             }
             lot.markClosing();
             closingLotId = lot.lotId();
@@ -190,7 +182,7 @@ class LiveLotService {
     LiveStateResponse getLiveState(String publicId) {
         AuctionRef auction = auctionDirectory.find(publicId);
         if (auction.status() != AuctionStatus.LIVE) {
-            return buildDbSnapshot(auction);
+            return stateLoader.buildDbSnapshot(auction);
         }
 
         ReentrantLock lock = store.lockFor(auction.id());
@@ -200,9 +192,9 @@ class LiveLotService {
             if (live == null) {
                 AuctionRef fresh = auctionDirectory.findById(auction.id());
                 if (fresh.status() != AuctionStatus.LIVE) {
-                    return buildDbSnapshot(fresh);
+                    return stateLoader.buildDbSnapshot(fresh);
                 }
-                live = loadAndRecoverLiveState(fresh);
+                live = stateLoader.loadAndRecoverLiveState(fresh);
                 store.put(fresh.id(), live);
                 return live.snapshot();
             }
@@ -215,93 +207,5 @@ class LiveLotService {
         } finally {
             lock.unlock();
         }
-    }
-
-    private AuctionRef requireLiveOwnerAuction(String publicId, long actingUserId) {
-        AuctionRef auction = auctionDirectory.find(publicId);
-        if (auction.ownerUserId() != actingUserId) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_AUCTION_OWNER",
-                    "Only the auction owner can perform this action.");
-        }
-        if (auction.status() != AuctionStatus.LIVE) {
-            throw auctionNotLive();
-        }
-        return auction;
-    }
-
-    private AuctionLiveState ensureLiveLoaded(AuctionRef auction) {
-        AuctionLiveState existing = store.get(auction.id());
-        if (existing != null) {
-            return existing;
-        }
-        AuctionRef fresh = auctionDirectory.findById(auction.id());
-        if (fresh.status() != AuctionStatus.LIVE) {
-            throw auctionNotLive();
-        }
-        AuctionLiveState loaded = loadAndRecoverLiveState(fresh);
-        store.put(fresh.id(), loaded);
-        return loaded;
-    }
-
-    private AuctionLiveState loadAndRecoverLiveState(AuctionRef auction) {
-        BidRules bidRules = auctionDirectory.bidRules(auction.id());
-        List<TeamPurseSummary> teams = teamPurses.pursesOf(auction.id());
-        PlayerStatusCounts counts = playerLots.statusCounts(auction.id());
-        AuctionLiveState state = new AuctionLiveState(auction.id(), auction.publicId(), bidRules, teams, counts);
-
-        Optional<PlayerLot> inBidding = playerLots.findInBidding(auction.id());
-        if (inBidding.isPresent()) {
-            PlayerLot player = inBidding.get();
-            List<Long> availablePrices = playerLots.availableBasePrices(auction.id());
-            InMemoryLot recovered = buildInMemoryLot(bidRules, player, availablePrices, teams);
-            state.openLot(recovered);
-            FinalLog.event("bidding", "lot.restarted",
-                    "auctionId=" + auction.publicId()
-                            + " playerId=" + player.id()
-                            + " lotId=" + recovered.lotId());
-        }
-        return state;
-    }
-
-    private InMemoryLot buildInMemoryLot(
-            BidRules bidRules,
-            PlayerLot player,
-            List<Long> availableBasePrices,
-            List<TeamPurseSummary> teams) {
-        long openingPrice = bidRules.openingBid(player.basePrice());
-        long[] pool = availableBasePrices.stream()
-                .mapToLong(bidRules::openingBid)
-                .sorted()
-                .toArray();
-        Map<Long, Long> maxBidByTeamId = new LinkedHashMap<>();
-        for (TeamPurseSummary team : teams) {
-            maxBidByTeamId.put(team.teamId(), bidRules.maxBid(team.remaining(), team.squadSize(), pool));
-        }
-        return new InMemoryLot(
-                UUID.randomUUID().toString(),
-                player,
-                openingPrice,
-                nowMicros(),
-                maxBidByTeamId);
-    }
-
-    private LiveStateResponse buildDbSnapshot(AuctionRef auction) {
-        List<TeamPurseSummary> teams = teamPurses.pursesOf(auction.id());
-        PlayerStatusCounts counts = playerLots.statusCounts(auction.id());
-        return AuctionLiveState.dbSnapshot(auction.status(), teams, counts);
-    }
-
-    private Instant nowMicros() {
-        return clock.instant().truncatedTo(ChronoUnit.MICROS);
-    }
-
-    private static ApiException auctionNotLive() {
-        return new ApiException(HttpStatus.CONFLICT, "AUCTION_NOT_LIVE",
-                "This action is only allowed while the auction is LIVE.");
-    }
-
-    private static ApiException conflictWithState(String errorCode, String message, LiveStateResponse state) {
-        return new ApiException(HttpStatus.CONFLICT, errorCode, message)
-                .withProperty("state", state);
     }
 }
