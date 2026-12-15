@@ -299,6 +299,54 @@ class PlayerRepositoryTest {
         assertThat(rOther.updatedAt()).isEqualTo(created);
     }
 
+    @Test
+    void makeAvailableTransitionsOnlyUnsoldInThatAuctionAndKeepsBasePrice() {
+        long auction = 6001L;
+        long otherAuction = 6002L;
+        Instant created = NOW;
+        Instant unsoldAt = NOW.plusSeconds(10);
+        Instant madeAvailableAt = NOW.plusSeconds(30);
+
+        long unsold = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Unsold", "Player", PlayerRole.ALL_ROUNDER, "9876543210", 3_000L), null, created);
+        long avail = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Avail", null, PlayerRole.BATSMAN, null, 2_000L), null, created);
+        long inBidding = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Bidding", null, PlayerRole.BOWLER, null, null), null, created);
+        long sold = repo.insert(auction, new PlayerValidator.ValidPlayer(
+                "Sold", null, PlayerRole.WICKET_KEEPER, null, 4_000L), null, created);
+        long foreignUnsold = repo.insert(otherAuction, new PlayerValidator.ValidPlayer(
+                "Foreign", null, PlayerRole.BATSMAN, null, 5_000L), null, created);
+
+        jdbc.sql("UPDATE player_player SET status = 'UNSOLD', version = 2, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(unsoldAt)).param("id", unsold).update();
+        jdbc.sql("UPDATE player_player SET status = 'IN_BIDDING', version = 1, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(unsoldAt)).param("id", inBidding).update();
+        jdbc.sql("UPDATE player_player SET status = 'SOLD', sold_price = 5000, sold_team_id = 88, "
+                        + "sold_at = :ts, version = 3, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(unsoldAt)).param("id", sold).update();
+        jdbc.sql("UPDATE player_player SET status = 'UNSOLD', version = 1, updated_at = :ts WHERE id = :id")
+                .param("ts", Timestamp.from(unsoldAt)).param("id", foreignUnsold).update();
+
+        assertThat(repo.makeAvailable(auction, unsold, madeAvailableAt)).isEqualTo(1);
+        PlayerRow restored = repo.findByAuctionAndId(auction, unsold).orElseThrow();
+        assertThat(restored.status()).isEqualTo(PlayerStatus.AVAILABLE);
+        assertThat(restored.version()).isEqualTo(3L);
+        assertThat(restored.updatedAt()).isEqualTo(madeAvailableAt);
+        assertThat(restored.basePrice()).isEqualTo(3_000L);
+        assertThat(restored.phone()).isEqualTo("9876543210");
+
+        // Second call and non-UNSOLD or foreign-auction rows update 0 rows
+        assertThat(repo.makeAvailable(auction, unsold, madeAvailableAt.plusSeconds(1))).isZero();
+        assertThat(repo.makeAvailable(auction, avail, madeAvailableAt)).isZero();
+        assertThat(repo.makeAvailable(auction, inBidding, madeAvailableAt)).isZero();
+        assertThat(repo.makeAvailable(auction, sold, madeAvailableAt)).isZero();
+        assertThat(repo.makeAvailable(auction, foreignUnsold, madeAvailableAt)).isZero();
+
+        assertThat(repo.findByAuctionAndId(otherAuction, foreignUnsold).orElseThrow().status())
+                .isEqualTo(PlayerStatus.UNSOLD);
+    }
+
     private Long userIdOf(long playerId) {
         return jdbc.sql("SELECT user_id FROM player_player WHERE id = :id")
                 .param("id", playerId)

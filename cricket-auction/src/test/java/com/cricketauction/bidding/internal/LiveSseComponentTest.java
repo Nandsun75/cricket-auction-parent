@@ -6,6 +6,7 @@ import com.cricketauction.TestcontainersConfiguration;
 import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.bidding.LiveEventPublisher;
 import com.cricketauction.common.security.JwtProperties;
+import com.cricketauction.player.PlayerMadeAvailable;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -35,6 +37,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -79,6 +82,12 @@ class LiveSseComponentTest {
 
     @Autowired
     LiveEventPublisher liveEventPublisher;
+
+    @Autowired
+    ApplicationEventPublisher events;
+
+    @Autowired
+    TransactionTemplate tx;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -177,10 +186,18 @@ class LiveSseComponentTest {
             assertThat(unsoldJson.get("teams").get(0).get("maxBid").isNull()).isTrue();
             assertThat(unsoldJson.get("teams").get(0).get("canBid").isNull()).isTrue();
 
-            // player-available broadcast hook -> seq=3 on A
-            jdbc.sql("UPDATE player_player SET status = 'AVAILABLE' WHERE id = :id")
-                    .param("id", playerA1).update();
-            liveEventPublisher.publishPlayerAvailable(a.auctionId(), playerA1);
+            // Rolled-back PlayerMadeAvailable must NOT emit any SSE frame
+            tx.executeWithoutResult(status -> {
+                events.publishEvent(new PlayerMadeAvailable(a.auctionId(), playerA1));
+                status.setRollbackOnly();
+            });
+
+            // Make unsold player available via real endpoint -> AFTER_COMMIT fires player-available (seq=3)
+            HttpResponse<String> makeAvailableRes = send("POST",
+                    "/api/v1/auctions/" + a.publicId() + "/players/" + playerA1 + "/make-available",
+                    a.auctioneerToken(), "req-sse-make-avail");
+            assertThat(makeAvailableRes.statusCode()).isEqualTo(200);
+            assertThat(jsonMapper.readTree(makeAvailableRes.body()).get("status").asString()).isEqualTo("AVAILABLE");
 
             SseTestClient.Frame availableFrame = streamA.nextEvent(5, TimeUnit.SECONDS);
             assertThat(availableFrame.event()).isEqualTo("player-available");
@@ -190,6 +207,14 @@ class LiveSseComponentTest {
             assertThat(availableJson.get("playerId").asLong()).isEqualTo(playerA1);
             assertThat(availableJson.get("counts").get("available").asInt()).isEqualTo(7);
             assertThat(availableJson.get("counts").get("unsold").asInt()).isZero();
+
+            // Live state is immediately consistent
+            HttpResponse<String> afterMakeAvailableState = send("GET",
+                    "/api/v1/auctions/" + a.publicId() + "/live/state", null, "req-sse-state-after-avail");
+            assertThat(afterMakeAvailableState.statusCode()).isEqualTo(200);
+            JsonNode stateCounts = jsonMapper.readTree(afterMakeAvailableState.body()).get("counts");
+            assertThat(stateCounts.get("available").asInt()).isEqualTo(7);
+            assertThat(stateCounts.get("unsold").asInt()).isZero();
 
             // Complete auction A -> receives auction-completed (seq=4) and closes stream cleanly
             HttpResponse<String> completeA = send("POST", "/api/v1/auctions/" + a.publicId() + "/complete",
