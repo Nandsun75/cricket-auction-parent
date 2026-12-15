@@ -84,10 +84,11 @@ public class SecurityConfig {
                         "/api/v1/auctions/*/live",
                         "/api/v1/auctions/*/live/state",
                         "/api/v1/auctions/*/results/**").permitAll()
-                // Auction management, team/player writes and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18, FEAT-003 BR-14, FEAT-004, FEAT-017 BR-1).
+                // Auction management, team/player/lot writes and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18, FEAT-003 BR-14, FEAT-004, FEAT-007 BR-5/BR-10, FEAT-017 BR-1).
                 .requestMatchers(HttpMethod.POST, "/api/v1/auctions", "/api/v1/auctions/*/teams",
                         "/api/v1/auctions/*/teams/*/accept", "/api/v1/auctions/*/teams/*/reject",
-                        "/api/v1/auctions/*/players").hasRole("AUCTIONEER")
+                        "/api/v1/auctions/*/players",
+                        "/api/v1/auctions/*/lots", "/api/v1/auctions/*/lots/current/unsold").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
                         "/api/v1/auctions/*/teams/*/logo",
