@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -150,15 +151,16 @@ final class LiveLotTestHelper {
                         + ",\"exp\":" + (now + 600) + "}");
     }
 
-    static String wrongRoleToken(String realToken, String role) throws Exception {
-        long now = System.currentTimeMillis() / 1000;
-        String iss = FunctionalTestSupport.jwtPayload(realToken).str("iss");
-        String sub = randomForgedSub();
-        String rolesJson = role == null ? "[]" : "[\"" + role + "\"]";
-        return signedJwt(
-                FunctionalTestSupport.JWT_SECRET,
-                "{\"sub\":\"" + sub + "\",\"roles\":" + rolesJson + ",\"iss\":\"" + iss + "\",\"iat\":" + now
-                        + ",\"exp\":" + (now + 600) + "}");
+    static String alteredPayloadToken(String realToken) {
+        String[] parts = realToken.split("\\.");
+        String sub = FunctionalTestSupport.jwtPayload(realToken).str("sub");
+        String alteredPayload = Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(FunctionalTestSupport.jwtPayload(realToken)
+                        .raw()
+                        .replace(sub, randomForgedSub())
+                        .getBytes(StandardCharsets.UTF_8));
+        return parts[0] + "." + alteredPayload + "." + parts[2];
     }
 
     // ------------------------------------------------------------------ fixtures

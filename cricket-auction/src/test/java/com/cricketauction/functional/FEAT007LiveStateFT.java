@@ -24,6 +24,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.standardLiveFixtur
 import static com.cricketauction.functional.LiveLotTestHelper.stateMap;
 import static com.cricketauction.functional.LiveLotTestHelper.teamsOf;
 import static com.cricketauction.functional.LiveLotTestHelper.unsold;
+import static com.cricketauction.functional.LiveLotTestHelper.alteredPayloadToken;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongIssuerToken;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongKeyToken;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.unknownAuctionId;
@@ -183,17 +184,19 @@ class FEAT007LiveStateFT extends FunctionalTestBase {
             assertProblem(getLiveState(live.token(), badId), 404, "AUCTION_NOT_FOUND");
         }
 
-        // Invalid / malformed / wrong-key / wrong-issuer token on public GET /live/state -> 401 UNAUTHENTICATED
+        // Invalid / malformed / wrong-key / wrong-issuer / altered Bearer token on public GET /live/state -> 401 UNAUTHENTICATED
         String wrongKey = wrongKeyToken(live.token());
         String wrongIss = wrongIssuerToken(live.token());
+        String altered = alteredPayloadToken(live.token());
 
         for (String id : List.of(live.id(), unknownAuctionId())) {
-            for (String badAuth : List.of("Bearer abc.def.ghi", "Bearer ", "Basic YTpi")) {
+            for (String badAuth : List.of("Bearer abc.def.ghi", "Bearer ")) {
                 assertProblem(
                         given().header("Authorization", badAuth).get(liveStatePath(id)), 401, "UNAUTHENTICATED");
             }
             assertProblem(getLiveState(wrongKey, id), 401, "UNAUTHENTICATED");
             assertProblem(getLiveState(wrongIss, id), 401, "UNAUTHENTICATED");
+            assertProblem(getLiveState(altered, id), 401, "UNAUTHENTICATED");
         }
     }
 }

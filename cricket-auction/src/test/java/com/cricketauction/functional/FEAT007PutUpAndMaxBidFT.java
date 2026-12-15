@@ -50,6 +50,7 @@ import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -308,7 +309,7 @@ class FEAT007PutUpAndMaxBidFT extends FunctionalTestBase {
     @Tag("EDGE")
     void maxBidSortsCheapestAvailablePoolExcludingOnTheBlockPlayer() {
         // Mixed base prices: null (=1000), 2000, and five players at 4000
-        List<Long> basePrices = List.of(null, 2_000L, 4_000L, 4_000L, 4_000L, 4_000L, 4_000L);
+        List<Long> basePrices = Arrays.asList(null, 2_000L, 4_000L, 4_000L, 4_000L, 4_000L, 4_000L);
         LiveFixture f = customLiveFixture(
                 freshAuctioneer(),
                 STANDARD_BUDGET,

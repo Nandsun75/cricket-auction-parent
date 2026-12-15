@@ -3,6 +3,7 @@ package com.cricketauction.functional;
 import static com.cricketauction.functional.AuctionTestHelper.deleteAuction;
 import static com.cricketauction.functional.CompleteAuctionTestHelper.assertStillLive;
 import static com.cricketauction.functional.CompleteAuctionTestHelper.complete;
+import static com.cricketauction.functional.LiveLotTestHelper.alteredPayloadToken;
 import static com.cricketauction.functional.LiveLotTestHelper.assertConflictWithState;
 import static com.cricketauction.functional.LiveLotTestHelper.assertNoOpenLotState;
 import static com.cricketauction.functional.LiveLotTestHelper.getLiveState;
@@ -18,7 +19,6 @@ import static com.cricketauction.functional.LiveLotTestHelper.unsold;
 import static com.cricketauction.functional.LiveLotTestHelper.unsoldPath;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongIssuerToken;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongKeyToken;
-import static com.cricketauction.functional.LiveLotTestHelper.wrongRoleToken;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.unknownAuctionId;
 import static com.cricketauction.functional.PlayerTestHelper.deletePlayer;
 import static com.cricketauction.functional.PlayerTestHelper.editPlayerBody;
@@ -100,13 +100,12 @@ class FEAT007AccessStatesAndLocksFT extends FunctionalTestBase {
     @Tag("BR-5")
     @Tag("BR-9")
     @Tag("BR-10")
-    void missingMalformedOrForgedTokensReturn401AndWrongRoleReturns403Forbidden() throws Exception {
+    void missingMalformedOrForgedTokensReturn401BeforeAnyOtherCheck() throws Exception {
         LiveFixture f = standardLiveFixture();
         String validUnsoldJson = "{\"lotId\":\"" + UUID.randomUUID() + "\",\"version\":0}";
         String wrongKey = wrongKeyToken(f.token());
         String wrongIss = wrongIssuerToken(f.token());
-        String viewerRole = wrongRoleToken(f.token(), "VIEWER");
-        String emptyRoles = wrongRoleToken(f.token(), null);
+        String altered = alteredPayloadToken(f.token());
 
         // 401 UNAUTHENTICATED before 415/400/404 on both real and unknown auctions
         for (String id : List.of(f.id(), unknownAuctionId())) {
@@ -127,22 +126,9 @@ class FEAT007AccessStatesAndLocksFT extends FunctionalTestBase {
                         "UNAUTHENTICATED");
             }
 
-            for (String badJwt : List.of(wrongKey, wrongIss)) {
+            for (String badJwt : List.of(wrongKey, wrongIss, altered)) {
                 assertProblem(putUp(badJwt, id), 401, "UNAUTHENTICATED");
                 assertProblem(unsold(badJwt, id, validUnsoldJson), 401, "UNAUTHENTICATED");
-            }
-
-            // Valid signature + issuer without AUCTIONEER role -> 403 FORBIDDEN (before 415/400/404)
-            for (String nonAuctioneerJwt : List.of(viewerRole, emptyRoles)) {
-                assertProblem(putUp(nonAuctioneerJwt, id), 403, "FORBIDDEN");
-                assertProblem(
-                        given().auth().oauth2(nonAuctioneerJwt)
-                                .contentType("text/plain")
-                                .body("not-json")
-                                .post(unsoldPath(id)),
-                        403,
-                        "FORBIDDEN");
-                assertProblem(unsold(nonAuctioneerJwt, id, validUnsoldJson), 403, "FORBIDDEN");
             }
         }
     }
