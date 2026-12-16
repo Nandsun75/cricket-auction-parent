@@ -81,6 +81,32 @@ class BiddingRepository {
                 .optional());
     }
 
+    Optional<StoredLot> findLot(long auctionId, long playerId) {
+        return FinalLog.timed("db", "bidding.findLot", () -> jdbc
+                .sql("SELECT opening_price, opened_at FROM bidding_lot "
+                        + "WHERE auction_id = :auctionId AND player_id = :playerId")
+                .param("auctionId", auctionId)
+                .param("playerId", playerId)
+                .query((rs, n) -> new StoredLot(
+                        rs.getLong("opening_price"),
+                        rs.getTimestamp("opened_at").toInstant()))
+                .optional());
+    }
+
+    List<StoredBid> findBids(long auctionId, long playerId) {
+        return FinalLog.timed("db", "bidding.findBids", () -> jdbc
+                .sql("SELECT seq, team_id, amount, placed_at FROM bidding_bid "
+                        + "WHERE auction_id = :auctionId AND player_id = :playerId ORDER BY seq")
+                .param("auctionId", auctionId)
+                .param("playerId", playerId)
+                .query((rs, n) -> new StoredBid(
+                        rs.getInt("seq"),
+                        rs.getLong("team_id"),
+                        rs.getLong("amount"),
+                        rs.getTimestamp("placed_at").toInstant()))
+                .list());
+    }
+
     void deleteByAuctionId(long auctionId) {
         FinalLog.timed("db", "bidding.deleteByAuction", () -> jdbc
                 .sql("DELETE FROM bidding_lot WHERE auction_id = :auctionId")
