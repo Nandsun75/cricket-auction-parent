@@ -1,6 +1,6 @@
 # ADR-0025: Push notifications with Firebase Cloud Messaging, App Links and a client version check
 
-- Status: Proposed (EPIC-003 design, phase B, awaiting the user's approval)
+- Status: Accepted (user approved the EPIC-003 design, 2026-12-16; phase B)
 - Date: 2026-12-16
 - Deciders: user (product owner), architect
 

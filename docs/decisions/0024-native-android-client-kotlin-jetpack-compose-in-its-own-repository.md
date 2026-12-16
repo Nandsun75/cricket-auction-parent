@@ -1,11 +1,11 @@
 # ADR-0024: Native Android client in Kotlin and Jetpack Compose, in its own repository
 
-- Status: Proposed (EPIC-003 design, awaiting the user's approval)
+- Status: Accepted (user approved the EPIC-003 design, 2026-12-16)
 - Date: 2026-12-16
 - Deciders: user (product owner), architect
 
 ## Context
-The user (2026-12-16) wants an Android application as the front end of CricketAuction, and asked for an approach first. After reading the suggestion ("native Kotlin + Compose, separate repo, keep the web app for shared links and the projector") the user said "Start the design".
+The user (2026-12-16) wants an Android application as the front end of CricketAuction, and asked for an approach first. After reading the suggestion ("native Kotlin + Compose, separate repo, keep the web app for shared links and the projector") the user said "Start the design". Reviewing the draft, the user asked about iOS later and a monorepo for web, Android and iOS, then set the priority: "live bidding and best user experience is our top priority", "I want best android experience for the user over our convenience", Kotlin + Jetpack Compose for now, and left the repository layout to the architect. A client monorepo with a shared Kotlin Multiplatform core was considered and not chosen: with Android as the only native client it would share only the API spec with the React web app, and it would trade the Android-only stack (Retrofit, okhttp-sse, Hilt) for cross-platform libraries without a gain for the user. The user approved this design on 2026-12-16.
 
 What the client has to handle, from the existing backend (develop `5089a81`):
 - **Auth:** phone + OTP (ADR-0019), a 15-minute HS256 access JWT and a rotating opaque refresh token with a 60 s grace window (ADR-0016). **One active session per user** (ADR-0016 amendment 2026-12-13, decided but not yet on `develop`): a login on a second device revokes the first one, which then gets 401 `SESSION_REPLACED`. Until it is built, refresh returns 401 `INVALID_REFRESH_TOKEN` in that case.
