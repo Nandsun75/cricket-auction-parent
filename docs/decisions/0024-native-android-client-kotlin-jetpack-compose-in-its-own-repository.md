@@ -24,8 +24,8 @@ Who uses which screen (PRODUCT notes of the web app, EPIC-001 rev6): team owners
 - (e) Finish the React web app as an installable Progressive Web App (and optionally ship it to Play as a Trusted Web Activity). Cheapest, one code base for phone, link viewers and projector. Rejected as the *only* front end: weaker OTP autofill, push and background behaviour on Android, and the user asked for an Android app. The web app stays for viewers and the projector (Decision 6).
 
 ## Decision
-1. **Technology.** Kotlin, Jetpack Compose with Material 3, one `:app` Android module plus pure-Kotlin modules; coroutines and `StateFlow`; unidirectional data flow (screen state + events) with one `ViewModel` per screen; Hilt for dependency injection; Navigation Compose with type-safe routes. Minimum and target SDK are set in the build (open question E3-Q4).
-2. **Repository.** A new GitHub repository `Nandsun75/cricket-auction-android` (name to confirm, E3-Q1), **not** a module of this Maven build: different toolchain (Gradle, Android SDK), different CI, different release cadence (Play). Layout:
+1. **Technology.** Kotlin, Jetpack Compose with Material 3, one `:app` Android module plus pure-Kotlin modules; coroutines and `StateFlow`; unidirectional data flow (screen state + events) with one `ViewModel` per screen; Hilt for dependency injection; Navigation Compose with type-safe routes. Minimum SDK 29 (Android 10, user's answer to E3-Q4); target SDK is the latest that Play requires.
+2. **Repository.** A new GitHub repository `Nandsun75/cricket-auction-android` (confirmed by the user, E3-Q1), **not** a module of this Maven build: different toolchain (Gradle, Android SDK), different CI, different release cadence (Play). Layout:
    ```
    app/                 Android entry point, navigation, DI wiring, theme
    core/api/            generated OpenAPI client + hand-written SSE client + error mapping (pure Kotlin/JVM)
