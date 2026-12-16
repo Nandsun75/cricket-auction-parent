@@ -7,13 +7,14 @@ An **Auctioneer** creates an auction (budget, squad limits, bid increment), adds
 
 ```mermaid
 flowchart LR
-    A[Auctioneer and team-owner apps] -->|HTTPS + JWT, bids| I[Ingress<br/>trusted proxy, X-Forwarded-For, SSE unbuffered]
-    V[Viewer with a link<br/>no login] -->|HTTPS, read-only GETs + SSE /live| I
+    A[Android app<br/>auctioneer and team owners, ADR-0024] -->|HTTPS + JWT, bids, SSE /live| I[Ingress<br/>trusted proxy, X-Forwarded-For, SSE unbuffered]
+    W[Web app<br/>viewers with a link, projector] -->|HTTPS, GETs + SSE /live, same-origin proxy| I
     I --> APP[cricket-auction<br/>one pod in v1: live lot in memory, ADR-0022]
     APP --> PG[(PostgreSQL)]
     APP --> S3[(MinIO / S3<br/>player photos, team logos)]
     APP -->|OTP via OtpSender port| SMS[SMS provider<br/>fake in local/test]
     APP -->|stdout JSON| L[Alloy -> Loki]
+    APP -.->|push, phase B, ADR-0025| FCM[Firebase Cloud Messaging] -.-> A
     P[Prometheus] -->|/actuator/prometheus| APP
     G[Grafana] --> P
     G --> L
@@ -35,6 +36,9 @@ flowchart TB
     bidding --> team
     bidding --> player
     media --> common
+    notification -.->|EPIC-003 phase B| auth
+    notification -.-> auction
+    notification -.-> team
 ```
 The arrows are the intended dependencies (to be confirmed story by story). `ModularityTest` rejects cycles and access to another module's internals. Each module owns its tables (prefixed) and Flyway scripts.
 
@@ -48,7 +52,10 @@ The arrows are the intended dependencies (to be confirmed story by story). `Modu
 | player | players (optionally linked to a registered user), bulk upload jobs, status AVAILABLE / IN_BIDDING / SOLD / UNSOLD, sale columns |
 | bidding | the current lot in memory (ADR-0022), bids, the SSE live hub, the sale transaction (player + team purse + `bidding_lot` + `bidding_bid`), the player card |
 | media | `BlobStorage` interface, player photos and team logos |
-| common | final_log, errors (RFC 7807), security config, executors |
+| common | final_log, errors (RFC 7807), security config, executors; client version config (ADR-0025, proposed) |
+| notification (proposed, EPIC-003 phase B, ADR-0025) | push tokens (one per user), FCM sender, listeners for `TeamOwnerInvited` and `AuctionStarted` |
+
+**Clients.** The Android app (Kotlin + Jetpack Compose, own repository, ADR-0024) is the main client for auctioneers and team owners. The web app (React, own repository) serves viewers with a shared link and the projector view. Both use only the public REST + SSE contract above.
 
 ## Cross-cutting
 - **Requests:** `/api/v1`, JWT bearer, RFC 7807 errors with `errorCode` + `requestId`.
