@@ -64,7 +64,7 @@ final class PlayerCardTestHelper {
             "history");
 
     static final List<String> SOLD_TEAM_KEYS = List.of("id", "name", "logoUrl");
-    /** BR-4: LOT_OPENED entry keys and BID entry keys (exact set pending the BA, see the story discussion). */
+    /** BR-4: LOT_OPENED entry keys, BID entry keys and history team keys (exactly these, BA 2026-12-16). */
     static final List<String> LOT_OPENED_KEYS = List.of("type", "at", "amount");
     static final List<String> BID_KEYS = List.of("type", "seq", "team", "amount", "at");
     static final List<String> HISTORY_TEAM_KEYS = List.of("id", "name");

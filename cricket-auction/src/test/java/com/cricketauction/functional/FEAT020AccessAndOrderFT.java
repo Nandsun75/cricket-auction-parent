@@ -149,7 +149,6 @@ class FEAT020AccessAndOrderFT extends FunctionalTestBase {
     @Test
     @Tag("AC-6")
     @Tag("BR-1")
-    @Tag("BA-PENDING")
     void idsThatAreNotPositiveWholeNumbersReturn404PlayerNotFound() {
         Fixture f = completedFixture();
         for (String bad : List.of("0", "-1", "1.5", "99999999999999999999", "1e3")) {

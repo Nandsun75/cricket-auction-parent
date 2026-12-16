@@ -96,8 +96,10 @@ class FEAT020PlayerCardFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-1")
+    @Tag("AC-4")
     @Tag("BR-3")
     @Tag("BR-4")
+    @Tag("BR-5")
     void soldPlayerCardShowsOpeningPriceBothBidsInSeqOrderFinalPriceAndBuyerWithLogo() {
         CardScenario s = s();
         SoldLot lot = s.pLot();
@@ -161,6 +163,7 @@ class FEAT020PlayerCardFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-2")
+    @Tag("AC-4")
     @Tag("BR-5")
     void unsoldPlayerCardHasEmptyHistoryZeroBidsNoPriceNoTeamAndMinBidAsOpeningPrice() {
         CardScenario s = s();
@@ -304,12 +307,12 @@ class FEAT020PlayerCardFT extends FunctionalTestBase {
         }
     }
 
-    // ------------------------------------------------------------------ BR-3 / BR-4 exact keys (pending the BA)
+    // ------------------------------------------------------------------ AC-1, BR-3 / BR-4 exact keys (BA answer 2026-12-16)
 
     @Test
     @Tag("BR-3")
     @Tag("BR-4")
-    @Tag("BA-PENDING")
+    @Tag("AC-1")
     void cardSoldTeamAndHistoryEntriesCarryExactlyTheListedKeys() {
         CardScenario s = s();
         for (long id : List.of(s.p(), s.base(), s.r(), s.q(), s.x())) {
