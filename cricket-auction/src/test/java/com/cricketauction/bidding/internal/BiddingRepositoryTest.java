@@ -82,4 +82,24 @@ class BiddingRepositoryTest {
                 10L, 41L, List.of(new LiveBidResponse(0L, 8L, 1_500L, OPENED.plusSeconds(8)))))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    void findsSavedLotAndBidsInSeqOrderScopedByAuctionAndPlayer() {
+        repo.insertLot(20L, 51L, "lot-card", 1_500L, OPENED, CLOSED);
+        repo.insertBids(20L, 51L, List.of(
+                new LiveBidResponse(2L, 8L, 2_000L, OPENED.plusSeconds(10)),
+                new LiveBidResponse(1L, 7L, 1_500L, OPENED.plusSeconds(5))));
+        repo.insertLot(20L, 52L, "lot-other-player", 1_000L, OPENED, CLOSED);
+        repo.insertBids(20L, 52L, List.of(new LiveBidResponse(1L, 7L, 1_000L, OPENED.plusSeconds(3))));
+
+        assertThat(repo.findLot(20L, 51L)).contains(new StoredLot(1_500L, OPENED));
+        assertThat(repo.findBids(20L, 51L)).containsExactly(
+                new StoredBid(1, 7L, 1_500L, OPENED.plusSeconds(5)),
+                new StoredBid(2, 8L, 2_000L, OPENED.plusSeconds(10)));
+
+        assertThat(repo.findLot(21L, 51L)).isEmpty();
+        assertThat(repo.findLot(20L, 53L)).isEmpty();
+        assertThat(repo.findBids(21L, 51L)).isEmpty();
+        assertThat(repo.findBids(20L, 53L)).isEmpty();
+    }
 }
