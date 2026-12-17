@@ -132,7 +132,7 @@ WRITE_HINTS = re.compile(
     r"Move-Item|Copy-Item|New-Item|\bpython\b|\bnode\b|\bawk\b)")
 
 KNOWN_ROOTS = ("cricket-auction/", "docker/", "k8s/", "docs/", ".claude/", ".github/", "scripts/", ".mvn/",
-               "src/", "CLAUDE.md", "pom.xml", "mvnw", ".worktrees/")
+               "src/", "CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", ".worktrees/", ".agents/")
 
 
 def path_tokens(cmd, cwd):
@@ -143,19 +143,22 @@ def path_tokens(cmd, cwd):
         tokens = cmd.replace("\\", "/").split()
     found = []
     for t in tokens:
+        if "://" in t:  # URLs (https://api.notion.com/...) are not paths; splitting on ':' made them UNC paths
+            continue
         for piece in re.split(r"[=:,;|&<>()]", t):
             piece = piece.strip("'\"")
             if piece.startswith("./"):
                 piece = piece[2:]
             if not piece or piece.startswith("-") or "://" in piece:
                 continue
-            if "/" in piece or piece in ("CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd"):
+            if "/" in piece or piece in ("CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", "mvnw.cmd"):
                 if os.path.isabs(piece) or re.match(r"^[A-Za-z]:/", piece):
                     rel, inside = rel_to_repo(piece, cwd)
                     if inside:
                         found.append(rel)
                 else:
-                    found.append(piece)
+                    # A path inside a git worktree is governed like the same path in the main checkout.
+                    found.append(re.sub(r"^\.worktrees/[^/]+/", "", piece))
     return found
 
 
@@ -182,7 +185,7 @@ def check_bash(cmd, cwd, policy, agent):
         if "/" in p and not can_read(p, policy, agent):
             deny(f"{agent} may not access '{p}'.")
         if writes and p.startswith(KNOWN_ROOTS) and not can_write(p, me):
-            if "/" in p or p in ("CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd"):
+            if "/" in p or p in ("CLAUDE.md", "AGENTS.md", "pom.xml", "mvnw", "mvnw.cmd"):
                 deny(f"{agent} may not modify '{p}' (the command looks like it writes there).")
 
     if agent == "functional-tester":
@@ -216,7 +219,33 @@ NOTION_FORBIDDEN_PROPS = {
     "developer": {"Tests Passed"},
     "functional-tester": {"Dev Done"},
     "ba-analyst": {"Dev Done", "Tests Passed"},
+    "architect": {"Dev Done", "Tests Passed"},
 }
+
+
+def is_row_append(updates):
+    """True when every update only adds dated table rows (e.g. a Change Log line) right after or right before
+    the matched text (e.g. before `</table>`), leaving the matched text itself unchanged."""
+    if not isinstance(updates, list) or not updates:
+        return False
+    for u in updates:
+        if not isinstance(u, dict) or u.get("replace_all_matches"):
+            return False
+        old, new = u.get("old_str") or "", u.get("new_str") or ""
+        if not old or len(new) <= len(old):
+            return False
+        if new.startswith(old):
+            added = new[len(old):].strip()
+        elif new.endswith(old):
+            added = new[:-len(old)].strip()
+        else:
+            return False
+        rows = re.findall(r"<tr\b.*?</tr>", added, re.S)
+        if not rows or re.sub(r"<tr\b.*?</tr>", "", added, flags=re.S).strip():
+            return False
+        if not all(re.search(r"\b20\d\d-\d\d-\d\d\b", r) for r in rows):
+            return False
+    return True
 
 
 def check_notion(tool, inp, agent):
@@ -230,6 +259,9 @@ def check_notion(tool, inp, agent):
         for name in NOTION_FORBIDDEN_PROPS.get(agent, set()):
             if name in pr:
                 deny(f"{agent} may not set '{name}' in Notion.")
+    if agent in ("developer", "functional-tester") and inp.get("command") == "update_content" \
+            and is_row_append(inp.get("content_updates")):
+        return
     if agent in ("developer", "functional-tester") and inp.get("command") in ("replace_content", "update_content"):
         deny(f"{agent} may not edit story or defect content. Append with insert_content (e.g. a Change Log line) "
              f"or use comments; requirement changes go to the BA.")

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify the OTP and open a session</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --color-paper: #f5f5f5; --color-ink: #2d3142; --color-muted: #4f5d75; --color-accent: #bf4520;
+      --font-sans: 'Geist', system-ui, sans-serif; --font-serif: 'Instrument Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace; }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh;
+      display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1216px; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+      letter-spacing: -0.02em; line-height: 1.15; color: var(--color-ink); margin-bottom: 1.5rem; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 1136px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">EPIC-002 · LLD · Sequence</p>
+    <h1>Verify the OTP and open a session</h1>
+    <div class="scroll">
+    <svg viewBox="0 0 1136 936" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="seq-verify-otp-title seq-verify-otp-desc">
+      <title id="seq-verify-otp-title">Verify the OTP and open a session</title>
+      <desc id="seq-verify-otp-desc">Sequence for POST /api/v1/auth/register/verify and /login/verify: the auth module counts the try, asks Twilio Verify to check the code (or compares a dev test code locally), answers 401 for an expired or wrong code, then creates the user if the number is new or updates the last login, opens a device session and returns the tokens with the stored first and last name.</desc>
+<defs>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+</defs>
+
+<rect x="0" y="0" width="1136" height="936" fill="#f5f5f5"/>
+<rect x="0" y="0" width="1136" height="936" fill="url(#dots)" opacity="0.55"/>
+<rect x="88" y="352" width="880" height="128" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<rect x="88" y="352" width="40" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+<text x="108" y="364" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<rect x="96" y="371" width="196" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="380" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[no live challenge, or Verify 404]</text>
+<line x1="96" y1="416" x2="960" y2="416" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="96" y="428" width="120" height="12" rx="2" fill="#f5f5f5"/>
+<text x="100" y="437" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[Verify: wrong code]</text>
+<line x1="112" y1="128" x2="112" y2="720" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="368" y1="128" x2="368" y2="720" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="624" y1="128" x2="624" y2="720" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="880" y1="128" x2="880" y2="720" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="364" y="164" width="8" height="524" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="224" width="8" height="32" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="520" width="8" height="32" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="620" y="584" width="8" height="8" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="876" y="296" width="8" height="32" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<path d="M 116,168 H 364" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="202" y="148" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="157" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">POST VERIFY</text>
+<path d="M 372,224 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="452" y="204" width="88" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="213" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">COUNT THE TRY</text>
+<path d="M 620,256 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="458" y="236" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="245" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ROW OR NONE</text>
+<path d="M 372,296 H 876" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<rect x="590" y="276" width="68" height="12" rx="2" fill="#f5f5f5"/>
+<text x="624" y="285" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CHECK CODE</text>
+<path d="M 876,328 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="602" y="308" width="44" height="12" rx="2" fill="#f5f5f5"/>
+<text x="624" y="317" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATUS</text>
+<path d="M 364,408 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="190" y="388" width="100" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="397" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">401 OTP_EXPIRED</text>
+<path d="M 364,464 H 116" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="190" y="444" width="100" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="453" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">401 INVALID_OTP</text>
+<path d="M 372,520 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="450" y="500" width="92" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="509" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CONSUME + USER</text>
+<path d="M 620,552 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="456" y="532" width="80" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER + NAMES</text>
+<path d="M 372,584 H 620" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="458" y="564" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="496" y="573" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">NEW SESSION</text>
+<path d="M 372,616 H 408 V 640 H 372" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="416" y="622" width="100" height="12" rx="2" fill="#f5f5f5"/>
+<text x="466" y="631" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SIGN ACCESS JWT</text>
+<path d="M 364,680 H 116" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<rect x="194" y="660" width="92" height="12" rx="2" fill="#f5f5f5"/>
+<text x="240" y="669" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TOKENS + NAMES</text>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="24" y="64" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="32" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+<text x="46" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="112" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Phone app</text>
+<text x="112" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">no token</text>
+<rect x="280" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="280" y="64" width="176" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="288" y="72" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+<text x="304" y="81" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+<text x="368" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">auth module</text>
+<text x="368" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">OtpService · SessionService</text>
+<rect x="536" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="536" y="64" width="176" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="544" y="72" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+<text x="556" y="81" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PG</text>
+<text x="624" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
+<text x="624" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">auth_otp_request · auth_user</text>
+<rect x="792" y="64" width="176" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="792" y="64" width="176" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+<rect x="800" y="72" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+<text x="814" y="81" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SMS</text>
+<text x="880" y="98" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Twilio Verify</text>
+<text x="880" y="113" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">VerificationCheck · fake</text>
+<text x="40" y="760" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">VERIFY THE OTP (ADR-0019, SESSIONS ADR-0016) · POST /API/V1/AUTH/REGISTER/VERIFY · POST /API/V1/AUTH/LOGIN/VERIFY · {CHALLENGEID, CODE} · PUBLIC</text>
+<text x="40" y="778" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Try counted first, in its own commit: UPDATE ... attempts + 1 WHERE id, this purpose, SENT or TEST_CODE, live, attempts &lt; max_attempts (3, fewer near the daily cap) RETURNING.</text>
+<text x="40" y="794" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Real numbers: Twilio VerificationCheck(+91 number, code), 5 s timeout. approved = right; pending = wrong: 401 INVALID_OTP with attemptsLeft; 404 = expired: 401 OTP_EXPIRED.</text>
+<text x="40" y="810" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Dev test numbers: compared locally with the fixed code (constant time), no Twilio call. Twilio error/timeout: 503 OTP_CHECK_FAILED; Twilio lock: 429 OTP_RATE_LIMITED.</text>
+<text x="40" y="826" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Right code, one transaction: consume (0 rows: 401 OTP_EXPIRED). Register: INSERT auth_user ON CONFLICT DO NOTHING, a known number keeps its names. Login: set last_login_at.</text>
+<text x="40" y="842" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Then a device session (ADR-0016) and the access JWT (sub = user id, roles; no city). 201 when an account was created, else 200: tokens + firstName, lastName.</text>
+<text x="40" y="858" fill="#2d3142" font-size="9.5" font-family="'Geist', sans-serif">Circuit breaker (ADR-0020): before the try is counted, a non-TEST_CODE challenge with the Twilio breaker OPEN gets 503 OTP_UNAVAILABLE + Retry-After; the try is kept.</text>
+<line x1="40" y1="872" x2="1096" y2="872" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="888" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="901" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="60" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Focal participant</text>
+<rect x="176" y="897" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<text x="192" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Activation</text>
+<path d="M 272,906 H 300" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="306" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">HTTP request</text>
+<path d="M 381,906 H 409" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="415" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<path d="M 453,906 H 481" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="487" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Return / error</text>
+<path d="M 571,906 H 599" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="605" y="909" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Success response</text>
+    </svg>
+    </div>
+  </div>
+</body>
+</html>

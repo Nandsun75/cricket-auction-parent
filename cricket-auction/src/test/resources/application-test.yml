@@ -3,3 +3,7 @@ app:
   security:
     jwt:
       secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtMzItYnl0ZXMtbG9uZyEhIQ==
+  sms:
+    provider: fake
+  blob:
+    provider: memory

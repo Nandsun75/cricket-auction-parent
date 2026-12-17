@@ -1,11 +1,53 @@
-# Placeholder: fill in when the prod environment exists (namespace, image tag, replicas, host, profile).
+# Placeholder: fill in when the prod environment exists (namespace, image tag, replicas, host).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: cricket-auction-prod
 resources:
   - ../../base
+patches:
+  # ADR-0022: v1 live bidding state is in-memory on one instance (no HPA).
+  - target: { kind: Deployment, name: cricket-auction }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: { kind: HorizontalPodAutoscaler, name: cricket-auction }
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: cricket-auction
+  - target: { kind: Deployment, name: cricket-auction }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: cricket-auction
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                env:
+                  - name: TWILIO_ACCOUNT_SID
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_ACCOUNT_SID
+                  - name: TWILIO_AUTH_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_AUTH_TOKEN
+                  - name: TWILIO_VERIFY_SERVICE_SID
+                    valueFrom:
+                      secretKeyRef:
+                        name: cricket-auction-secrets
+                        key: TWILIO_VERIFY_SERVICE_SID
 configMapGenerator:
   - name: cricket-auction-config
     behavior: merge
     literals:
       - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES=10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}

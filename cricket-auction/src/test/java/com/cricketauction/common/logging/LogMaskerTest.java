@@ -40,4 +40,34 @@ class LogMaskerTest {
     void truncatesLongText() {
         assertThat(LogMasker.truncate("x".repeat(20), 5)).startsWith("xxxxx...(truncated, 20 chars)");
     }
+
+    @Test
+    void keepsUuidsUnchangedEvenWhenTheyContainLongDigitRuns() {
+        // DEF-5: the phone masker used to eat 10+ digit-dash runs inside UUIDs (challengeId, requestId)
+        String line = "{\"requestId\":\"0628219f-4b49-467a-a89b-94c73666dc35\","
+                + "\"challengeId\":\"12345678-1234-1234-1234-123456789abc\"}";
+        assertThat(LogMasker.mask(line)).isEqualTo(line);
+    }
+
+    @Test
+    void stillMasksAPhoneNumberNextToAUuid() {
+        String masked = LogMasker.mask(
+                "id 12345678-1234-1234-1234-123456789abc phone 9876543210 done");
+        assertThat(masked).contains("12345678-1234-1234-1234-123456789abc")
+                .contains("phone **** done")
+                .doesNotContain("9876543210");
+    }
+
+    @Test
+    void masksOwnerPhoneFieldIncludingShortAndNumericValues() {
+        String shortVal = LogMasker.mask("{\"name\":\"Hawks\",\"ownerPhone\":\"987654321\"}");
+        assertThat(shortVal)
+                .contains("\"ownerPhone\":\"****\"")
+                .doesNotContain("987654321");
+
+        String numericVal = LogMasker.mask("{\"name\":\"Hawks\",\"ownerPhone\":9876543210}");
+        assertThat(numericVal)
+                .contains("\"ownerPhone\":\"****\"")
+                .doesNotContain("9876543210");
+    }
 }

@@ -12,3 +12,9 @@ Use `spring-boot-starter-security-oauth2-resource-server` with `NimbusJwtDecoder
 
 ## Consequences
 One shared secret per environment; moving to asymmetric keys or an external IdP later only changes the decoder/encoder beans.
+
+## Amendment (2026-12-12, EPIC-002, Proposed)
+The decision stands (HS256 through the resource server). What changes around it:
+- There is no password login. `POST /api/v1/auth/login` now requests an OTP for a registered phone number, and the `PasswordEncoder` / BCrypt bean is removed (ADR-0019).
+- Tokens are issued after an OTP is verified (`/auth/register/verify`, `/auth/login/verify`) and renewed through rotating refresh tokens (ADR-0016). The access-token lifetime default becomes 15 minutes.
+- Claims: `sub` = user id (never the phone number), `roles`, and `city` when the phone sent one.

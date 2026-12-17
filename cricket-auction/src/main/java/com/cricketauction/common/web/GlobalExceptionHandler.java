@@ -11,13 +11,17 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -30,25 +34,37 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ApiException.class)
-    ProblemDetail handleApi(ApiException e) {
-        return problem(e, e.status(), e.errorCode(), e.getMessage());
+    ResponseEntity<ProblemDetail> handleApi(ApiException e) {
+        ProblemDetail body = problem(e, e.status(), e.errorCode(), e.getMessage());
+        e.properties().forEach(body::setProperty);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(e.status())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+        if (e.retryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
-    ProblemDetail handleConcurrentUpdate(OptimisticLockingFailureException e) {
-        return problem(e, HttpStatus.CONFLICT, "CONCURRENT_UPDATE",
+    ResponseEntity<ProblemDetail> handleConcurrentUpdate(OptimisticLockingFailureException e) {
+        ProblemDetail body = problem(e, HttpStatus.CONFLICT, "CONCURRENT_UPDATE",
                 "The resource was changed by another request. Reload and try again.");
+        return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    ProblemDetail handleAccessDenied(AccessDeniedException e) {
-        return problem(e, HttpStatus.FORBIDDEN, "FORBIDDEN", "You are not allowed to do this.");
+    ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException e) {
+        ProblemDetail body = problem(e, HttpStatus.FORBIDDEN, "FORBIDDEN", "You are not allowed to do this.");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 
     @ExceptionHandler(Exception.class)
-    ProblemDetail handleUnexpected(Exception e) {
+    ResponseEntity<ProblemDetail> handleUnexpected(Exception e) {
         log.error("Unhandled error", e);
-        return problem(e, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected error.");
+        ProblemDetail body = problem(e, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected error.");
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(body);
     }
 
     @Override
@@ -60,6 +76,51 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .toList();
         body.setProperty("fieldErrors", fieldErrors);
         return ResponseEntity.badRequest().body(body);
+    }
+
+    /**
+     * An unreadable or non-object JSON body on any {@code /api/v1/} endpoint is a validation failure without
+     * field errors (EPIC-001 D-1, FEAT-001 BR-20, FEAT-002 BR-12).
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException e,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (request instanceof ServletWebRequest web && web.getRequest().getRequestURI().startsWith("/api/v1/")) {
+            return ResponseEntity.badRequest()
+                    .body(problem(e, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed."));
+        }
+        return super.handleHttpMessageNotReadable(e, headers, status, request);
+    }
+
+    /**
+     * Payloads exceeding Spring's multipart limit render with FEAT-004's {@code PHOTO_TOO_LARGE}, FEAT-014's
+     * {@code LOGO_TOO_LARGE}, or FEAT-005's {@code BULK_FILE_TOO_LARGE}.
+     */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        String uri = request instanceof ServletWebRequest web ? web.getRequest().getRequestURI() : null;
+        if (isBulkUpload(uri)) {
+            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                    .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "BULK_FILE_TOO_LARGE",
+                            "File must be at most 5 MB."));
+        }
+        if (isTeamLogo(uri)) {
+            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                    .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "LOGO_TOO_LARGE",
+                            "Logo must be at most 5 MB."));
+        }
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
+                        "Photo must be at most 5 MB."));
+    }
+
+    private static boolean isBulkUpload(String uri) {
+        return uri != null && uri.matches("^/api/v1/auctions/[^/]+/players/bulk/?$");
+    }
+
+    private static boolean isTeamLogo(String uri) {
+        return uri != null && uri.matches("^/api/v1/auctions/[^/]+/teams/[^/]+/logo/?$");
     }
 
     /** Framework errors (bad JSON, 404, 405, ...) keep Spring's status; we add our properties. */

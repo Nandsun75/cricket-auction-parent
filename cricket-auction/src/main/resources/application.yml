@@ -32,14 +32,56 @@ spring:
 server:
   port: 8080
   shutdown: graceful
-  forward-headers-strategy: framework
+  # Tomcat RemoteIpValve: the client IP is the first untrusted hop of X-Forwarded-For (ADR-0016, FEAT-001 BR-19).
+  # internal-proxies keeps Spring Boot's default (loopback and private ranges); dev/uat/prod set the ingress addresses.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: x-forwarded-for
 
 app:
   security:
     jwt:
       secret: ${APP_JWT_SECRET:}
       issuer: cricket-auction
-      ttl: ${APP_JWT_TTL:8h}
+      ttl: ${APP_JWT_TTL:15m}
+      clock-skew: ${APP_JWT_CLOCK_SKEW:60s}
+    refresh:
+      inactivity-lifetime: ${APP_REFRESH_INACTIVITY_LIFETIME:90d}
+      reuse-grace: ${APP_REFRESH_REUSE_GRACE:60s}
+    otp:
+      resend-wait: 30s
+      validity: 5m
+      max-attempts: 3
+      per-ip:
+        hourly: 20
+      per-number:
+        hourly: 5
+        daily: 10
+        daily-wrong-tries: 10
+      daily-sms-cap: 1000
+      # Dev test numbers and code: only allowed in the dev profile (startup check).
+      test-numbers: ${APP_OTP_TEST_NUMBERS:}
+      test-code: ${APP_OTP_TEST_CODE:}
+  sms:
+    provider: twilio-verify
+    real-sms-enabled: ${APP_SMS_REAL_SMS_ENABLED:true}
+    fake:
+      outbox-file: ''
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      verify-service-sid: ${TWILIO_VERIFY_SERVICE_SID:}
+      base-url: ${TWILIO_BASE_URL:https://verify.twilio.com}
+      call-timeout: 5s
+      health-check-timeout: 1m
+      health-recheck-interval: 120s
+      circuit-breaker:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        open-duration: 120s
+        permitted-calls-in-half-open-state: 3
   logging:
     max-body-chars: 1000
   executors:
@@ -48,10 +90,20 @@ app:
       max-pool-size: ${BULK_UPLOAD_POOL_MAX:8}
       queue-capacity: ${BULK_UPLOAD_QUEUE:100}
   blob:
+    provider: ${APP_BLOB_PROVIDER:s3}
     endpoint: ${BLOB_ENDPOINT:http://localhost:9000}
     bucket: ${BLOB_BUCKET:cricket-auction}
+    region: ${BLOB_REGION:us-east-1}
     access-key: ${BLOB_ACCESS_KEY:}
     secret-key: ${BLOB_SECRET_KEY:}
+  auction:
+    max-teams: ${APP_AUCTION_MAX_TEAMS:100}
+    max-players: ${APP_AUCTION_MAX_PLAYERS:1000}
+  bidding:
+    sse:
+      heartbeat-interval: ${APP_SSE_HEARTBEAT_INTERVAL:15s}
+      max-connections-per-auction: ${APP_SSE_MAX_CONNECTIONS_PER_AUCTION:1000}
+      max-connections-per-instance: ${APP_SSE_MAX_CONNECTIONS_PER_INSTANCE:5000}
 
 management:
   endpoints:
@@ -63,6 +115,17 @@ management:
       probes:
         enabled: true
       show-details: never
+      status:
+        order: down, out-of-service, up, degraded, unknown
+        http-mapping:
+          down: 503
+          out-of-service: 503
+          degraded: 503
+      group:
+        twilio:
+          include: twilioVerify
+          show-details: never
+          show-components: never
   metrics:
     tags:
       application: ${spring.application.name}

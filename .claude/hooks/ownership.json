@@ -5,6 +5,12 @@
     "cricket-auction/src/test/resources/functional/"
   ],
   "agents": {
+    "architect": {
+      "write": ["docs/", ".claude/agent-memory/architect/"],
+      "noWrite": [],
+      "noRead": [],
+      "readAllow": []
+    },
     "ba-analyst": {
       "write": [".claude/agent-memory/ba-analyst/"],
       "noWrite": [],
@@ -36,5 +42,5 @@
     }
   },
   "agentMemoryRoot": ".claude/agent-memory/",
-  "protected": [".claude/", ".github/", "scripts/", "CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd", ".mvn/", "docs/"]
+  "protected": [".claude/", ".agents/", "AGENTS.md", ".github/", "scripts/", "CLAUDE.md", "pom.xml", "mvnw", "mvnw.cmd", ".mvn/", "docs/"]
 }

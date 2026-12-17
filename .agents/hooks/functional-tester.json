@@ -1,0 +1,16 @@
+{
+  "cricketauction-guard-functional-tester": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .agents/hooks/guard_adapter.py --agent functional-tester",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

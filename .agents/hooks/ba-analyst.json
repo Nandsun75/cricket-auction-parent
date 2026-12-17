@@ -1,0 +1,16 @@
+{
+  "cricketauction-guard-ba-analyst": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .agents/hooks/guard_adapter.py --agent ba-analyst",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,5 +1,10 @@
 # Shared dev environment (Kubernetes overlay k8s/overlays/dev).
 # All connection settings and secrets come from the ConfigMap and the cricket-auction-secrets Secret.
+app:
+  security:
+    otp:
+      daily-sms-cap: 50
+
 management:
   endpoint:
     health:

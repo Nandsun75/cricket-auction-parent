@@ -1,0 +1,298 @@
+package com.cricketauction.bidding.internal;
+
+import com.cricketauction.common.web.ApiException;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * In-memory SSE channel registry, connection limiter, ordered per-auction dispatcher and heartbeat
+ * scheduler (FEAT-018, ADR-0022).
+ */
+@Component
+class LiveSseHub {
+
+    private final LiveSseProperties properties;
+    private final ConcurrentMap<Long, AuctionChannel> channels = new ConcurrentHashMap<>();
+    private final AtomicInteger totalConnections = new AtomicInteger(0);
+    private final ScheduledExecutorService heartbeatScheduler;
+
+    private record DispatchTask(
+            String eventName,
+            long seq,
+            Object payload,
+            List<SseSession> targets,
+            boolean completeAfterSend) {
+    }
+
+    private final class AuctionChannel {
+        private final List<SseSession> sessions = new ArrayList<>();
+        private final ConcurrentLinkedQueue<DispatchTask> queue = new ConcurrentLinkedQueue<>();
+        private final ReentrantLock drainLock = new ReentrantLock();
+        private final AtomicInteger activeConnections = new AtomicInteger(0);
+
+        void addSession(SseSession session) {
+            synchronized (sessions) {
+                sessions.add(session);
+            }
+        }
+
+        void removeSession(SseSession session) {
+            synchronized (sessions) {
+                sessions.remove(session);
+            }
+        }
+
+        List<SseSession> snapshotSessions() {
+            synchronized (sessions) {
+                return sessions.isEmpty() ? List.of() : List.copyOf(sessions);
+            }
+        }
+
+        List<SseSession> drainSessions() {
+            synchronized (sessions) {
+                if (sessions.isEmpty()) {
+                    return List.of();
+                }
+                List<SseSession> copy = List.copyOf(sessions);
+                sessions.clear();
+                return copy;
+            }
+        }
+    }
+
+    final class SseSession {
+        private final AuctionChannel channel;
+        private final SseEmitter emitter;
+        private final AtomicBoolean released = new AtomicBoolean(false);
+
+        private SseSession(AuctionChannel channel, SseEmitter emitter) {
+            this.channel = channel;
+            this.emitter = emitter;
+        }
+
+        SseEmitter emitter() {
+            return emitter;
+        }
+
+        boolean isReleased() {
+            return released.get();
+        }
+
+        void register() {
+            if (!released.get()) {
+                channel.addSession(this);
+            }
+        }
+
+        void releaseSlot() {
+            if (released.compareAndSet(false, true)) {
+                channel.removeSession(this);
+                channel.activeConnections.decrementAndGet();
+                totalConnections.decrementAndGet();
+            }
+        }
+    }
+
+    LiveSseHub(LiveSseProperties properties) {
+        this.properties = properties;
+        this.heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "sse-heartbeat");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    @PostConstruct
+    void startHeartbeat() {
+        long intervalMs = properties.heartbeatInterval().toMillis();
+        heartbeatScheduler.scheduleAtFixedRate(this::sendHeartbeatsSafe, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void destroy() {
+        heartbeatScheduler.shutdownNow();
+    }
+
+    SseSession acquireSession(long auctionId) {
+        AuctionChannel channel = channels.computeIfAbsent(auctionId, id -> new AuctionChannel());
+        reserveTotalConnection();
+        try {
+            reserveAuctionConnection(channel);
+        } catch (RuntimeException e) {
+            totalConnections.decrementAndGet();
+            throw e;
+        }
+
+        SseEmitter emitter = new SseEmitter(0L);
+        SseSession session = new SseSession(channel, emitter);
+        emitter.onCompletion(session::releaseSlot);
+        emitter.onTimeout(() -> {
+            session.releaseSlot();
+            completeQuietly(emitter);
+        });
+        emitter.onError(ex -> session.releaseSlot());
+        return session;
+    }
+
+    void sendSnapshotAndRegister(SseSession session, LiveStateResponse snapshot, boolean keepOpen) {
+        try {
+            session.emitter().send(SseEmitter.event()
+                    .id(String.valueOf(snapshot.seq()))
+                    .name("snapshot")
+                    .data(snapshot, MediaType.APPLICATION_JSON));
+            if (keepOpen) {
+                session.register();
+            } else {
+                session.emitter().complete();
+            }
+        } catch (IOException | RuntimeException e) {
+            session.releaseSlot();
+            completeQuietly(session.emitter());
+            if (e instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException("Failed to initialize SSE snapshot", e);
+        }
+    }
+
+    /** Enqueues an event while holding the per-auction lock so targets and {@code seq} order stay exact. */
+    void enqueue(long auctionId, String eventName, long seq, Object payload, boolean completeAfterSend) {
+        AuctionChannel channel = channels.get(auctionId);
+        if (channel == null) {
+            return;
+        }
+        List<SseSession> targets = completeAfterSend ? channel.drainSessions() : channel.snapshotSessions();
+        if (targets.isEmpty()) {
+            return;
+        }
+        channel.queue.add(new DispatchTask(eventName, seq, payload, targets, completeAfterSend));
+    }
+
+    /** Drains queued events outside the per-auction lock so slow clients never stall bidding. */
+    void drain(long auctionId) {
+        AuctionChannel channel = channels.get(auctionId);
+        if (channel == null || channel.queue.isEmpty()) {
+            return;
+        }
+        if (!channel.drainLock.tryLock()) {
+            return;
+        }
+        try {
+            while (true) {
+                DispatchTask task = channel.queue.poll();
+                if (task == null) {
+                    break;
+                }
+                sendTask(task);
+            }
+        } finally {
+            channel.drainLock.unlock();
+        }
+        if (!channel.queue.isEmpty()) {
+            drain(auctionId);
+        }
+    }
+
+    int totalConnections() {
+        return totalConnections.get();
+    }
+
+    int auctionConnections(long auctionId) {
+        AuctionChannel channel = channels.get(auctionId);
+        return channel == null ? 0 : channel.activeConnections.get();
+    }
+
+    private void reserveTotalConnection() {
+        while (true) {
+            int current = totalConnections.get();
+            if (current >= properties.maxConnectionsPerInstance()) {
+                throw connectionsFull();
+            }
+            if (totalConnections.compareAndSet(current, current + 1)) {
+                return;
+            }
+        }
+    }
+
+    private void reserveAuctionConnection(AuctionChannel channel) {
+        while (true) {
+            int current = channel.activeConnections.get();
+            if (current >= properties.maxConnectionsPerAuction()) {
+                throw connectionsFull();
+            }
+            if (channel.activeConnections.compareAndSet(current, current + 1)) {
+                return;
+            }
+        }
+    }
+
+    private static ApiException connectionsFull() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "LIVE_CONNECTIONS_FULL",
+                "Live updates connection limit reached; poll /live/state instead.");
+    }
+
+    private static void sendTask(DispatchTask task) {
+        for (SseSession session : task.targets()) {
+            if (session.isReleased()) {
+                continue;
+            }
+            try {
+                session.emitter().send(SseEmitter.event()
+                        .id(String.valueOf(task.seq()))
+                        .name(task.eventName())
+                        .data(task.payload(), MediaType.APPLICATION_JSON));
+                if (task.completeAfterSend()) {
+                    session.releaseSlot();
+                    completeQuietly(session.emitter());
+                }
+            } catch (IOException | IllegalStateException ignored) {
+                session.releaseSlot();
+                completeQuietly(session.emitter());
+            }
+        }
+    }
+
+    private void sendHeartbeatsSafe() {
+        try {
+            for (AuctionChannel channel : channels.values()) {
+                for (SseSession session : channel.snapshotSessions()) {
+                    if (session.isReleased()) {
+                        continue;
+                    }
+                    try {
+                        session.emitter().send(SseEmitter.event().comment("heartbeat"));
+                    } catch (IOException | IllegalStateException ignored) {
+                        session.releaseSlot();
+                        completeQuietly(session.emitter());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Keep daemon heartbeat scheduler alive across unexpected errors.
+        }
+    }
+
+    private static void completeQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ignored) {
+            // Emitter may already be completed or disconnected.
+        }
+    }
+}

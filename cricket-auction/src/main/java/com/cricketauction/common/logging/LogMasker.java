@@ -1,5 +1,7 @@
 package com.cricketauction.common.logging;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -9,7 +11,7 @@ public final class LogMasker {
     static final String MASK = "****";
 
     private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
-            "(\"(?:password|passwd|secret|token|accessToken|refreshToken|authorization|apiKey|phone|phoneNumber|mobile)\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^,}\\]\\s]+)",
+            "(\"(?:password|passwd|secret|token|accessToken|refreshToken|authorization|apiKey|phone|phoneNumber|ownerPhone|mobile|code)\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^,}\\]\\s]+)",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern SENSITIVE_QUERY_PARAM = Pattern.compile(
@@ -21,6 +23,10 @@ public final class LogMasker {
     /** 10 to 15 digits, optionally with a leading + and spaces or dashes between groups. */
     private static final Pattern PHONE = Pattern.compile("\\+?\\d[\\d -]{8,16}\\d");
 
+    /** challengeId and requestId are UUIDs and must survive every masker unchanged (DEF-5). */
+    private static final Pattern UUID = Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
     private LogMasker() {
     }
 
@@ -28,10 +34,24 @@ public final class LogMasker {
         if (text == null || text.isEmpty()) {
             return text;
         }
-        String masked = SENSITIVE_JSON_FIELD.matcher(text).replaceAll(m -> Matcher.quoteReplacement(m.group(1) + "\"" + MASK + "\""));
+        List<String> uuids = new ArrayList<>();
+        Matcher uuidMatcher = UUID.matcher(text);
+        StringBuilder shielded = new StringBuilder();
+        while (uuidMatcher.find()) {
+            uuids.add(uuidMatcher.group());
+            uuidMatcher.appendReplacement(shielded,
+                    Matcher.quoteReplacement("" + (uuids.size() - 1) + ""));
+        }
+        uuidMatcher.appendTail(shielded);
+
+        String masked = SENSITIVE_JSON_FIELD.matcher(shielded).replaceAll(m -> Matcher.quoteReplacement(m.group(1) + "\"" + MASK + "\""));
         masked = SENSITIVE_QUERY_PARAM.matcher(masked).replaceAll(m -> Matcher.quoteReplacement(m.group(1) + MASK));
         masked = BEARER.matcher(masked).replaceAll(m -> Matcher.quoteReplacement(m.group(1) + MASK));
         masked = PHONE.matcher(masked).replaceAll(m -> digitCount(m.group()) >= 10 ? MASK : Matcher.quoteReplacement(m.group()));
+
+        for (int i = 0; i < uuids.size(); i++) {
+            masked = masked.replace("" + i + "", uuids.get(i));
+        }
         return masked;
     }
 
