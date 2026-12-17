@@ -14,6 +14,8 @@ It runs in Docker on one machine (for now, your laptop) and is reachable from an
 | API on this machine | http://127.0.0.1:8180 |
 | Health (this machine only) | http://127.0.0.1:8181/actuator/health |
 | ngrok request log (this machine only) | http://127.0.0.1:4041 |
+| Grafana dashboards (this machine only, login `admin`) | http://127.0.0.1:3001 |
+| Prometheus (this machine only) | http://127.0.0.1:9091 |
 
 PostgreSQL and MinIO are not published at all. To look inside the database:
 `docker compose -f docker/docker-compose.uat.yml --env-file docker/.env.uat exec postgres psql -U cricket cricket_auction`.
@@ -32,6 +34,7 @@ PostgreSQL and MinIO are not published at all. To look inside the database:
    - `DB_PASSWORD`, `BLOB_SECRET_KEY`: any long random string.
    - `APP_JWT_SECRET`: PowerShell `[Convert]::ToBase64String((1..48 | % { Get-Random -Max 256 }))`, bash `openssl rand -base64 48`.
    - `NGROK_URL`: your dev domain with `https://` in front.
+   - `GRAFANA_ADMIN_PASSWORD`: any long random string; it is the Grafana login for user `admin`.
 
    `docker/.env.uat` is git-ignored. Never commit it or paste it anywhere.
 
@@ -49,6 +52,11 @@ Check it:
 2. On your phone, with wifi off, open `https://<your-dev-domain>.ngrok-free.app/v3/api-docs` in the browser.
    ngrok's free plan shows a one-time warning page to browsers; tap **Visit Site**. You should see JSON.
    (The app is not a browser, so it never sees that page.)
+
+3. Open http://127.0.0.1:3001 on this machine and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`. The home page is
+   the **CricketAuction app activity** dashboard: users, sign-ins, OTP texts, auctions, live bidding, error logs and
+   the final log of every request (the Search box filters the logs). The figures fill in within a minute of the app
+   starting.
 
 Day to day:
 
@@ -68,4 +76,7 @@ awake, online and running Docker.
 - OTP limits are the production ones: 5 per number per hour, 10 per day, 20 per IP address per hour.
 - ngrok free plan limits: 1 GB of data and 20,000 requests a month; past them ngrok returns 403 until the month resets.
 - The ngrok URL stays the same across restarts, so the app build does not change.
+- Grafana, Prometheus and Loki are not reachable from the internet or the tunnel (Loki is not published at all).
+  Prometheus keeps 30 days of metrics and Loki 30 days of logs, each in its own volume (`down -v` deletes them with
+  the rest). Logs are masked like everywhere else (no phone numbers, tokens or OTP codes).
 - Moving UAT to a cloud server later: the same compose file runs there unchanged.

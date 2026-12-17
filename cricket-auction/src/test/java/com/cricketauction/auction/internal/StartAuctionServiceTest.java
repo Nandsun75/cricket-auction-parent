@@ -16,6 +16,7 @@ import com.cricketauction.auction.PlayerCountProvider;
 import com.cricketauction.auction.TeamCountProvider;
 import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
 import com.cricketauction.common.web.ApiException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -37,6 +38,8 @@ class StartAuctionServiceTest {
     private static final long OTHER = 200L;
     private static final String ID = "aB3dE5fG7hJ9";
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     @Mock
     AuctionRepository repository;
     @Mock
@@ -51,7 +54,7 @@ class StartAuctionServiceTest {
     @BeforeEach
     void setUp() {
         service = new AuctionService(repository, playerCounts, teamCounts, List.of(), events,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new AuctionMetrics(meters));
     }
 
     @Test
@@ -116,6 +119,7 @@ class StartAuctionServiceTest {
                 new StartViolation.NotEnoughPlayers(3, 12, 14, 2, 2, null, null)));
         verify(repository, never()).markLive(anyLong(), any());
         verifyNoInteractions(events);
+        assertThat(meters.get(AuctionMetrics.LIFECYCLE).tag("event", "started").counter().count()).isZero();
     }
 
     @Test
@@ -136,6 +140,8 @@ class StartAuctionServiceTest {
         assertThat(response.startReadiness()).isNull();
         assertThat(response.actionItems()).isNull();
         verify(events).publishEvent(new AuctionStarted(1L, scheduled, NOW, true));
+        assertThat(meters.get(AuctionMetrics.LIFECYCLE).tag("event", "started").counter().count()).isEqualTo(1);
+        assertThat(meters.get(AuctionMetrics.STARTED_EARLY).counter().count()).isEqualTo(1);
     }
 
     @Test
@@ -148,6 +154,8 @@ class StartAuctionServiceTest {
 
         assertThat(service.start(ID, OWNER).startedEarly()).isFalse();
         verify(events).publishEvent(new AuctionStarted(1L, scheduled, NOW, false));
+        assertThat(meters.get(AuctionMetrics.LIFECYCLE).tag("event", "started").counter().count()).isEqualTo(1);
+        assertThat(meters.get(AuctionMetrics.STARTED_EARLY).counter().count()).isZero();
     }
 
     @Test

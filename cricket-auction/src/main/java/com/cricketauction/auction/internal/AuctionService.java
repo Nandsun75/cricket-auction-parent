@@ -16,6 +16,7 @@ import com.cricketauction.auction.TeamParticipation;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.web.ApiException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
@@ -48,6 +49,7 @@ class AuctionService {
     private final List<ParticipationProvider> participationProviders;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final AuctionMetrics metrics;
 
     AuctionService(
             AuctionRepository repository,
@@ -55,13 +57,15 @@ class AuctionService {
             TeamCountProvider teamCounts,
             List<ParticipationProvider> participationProviders,
             ApplicationEventPublisher events,
-            Clock clock) {
+            Clock clock,
+            AuctionMetrics metrics) {
         this.repository = repository;
         this.playerCounts = playerCounts;
         this.teamCounts = teamCounts;
         this.participationProviders = List.copyOf(participationProviders);
         this.events = events;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     @Transactional
@@ -74,6 +78,7 @@ class AuctionService {
 
         AuctionRow saved = repository.findById(id).orElseThrow();
         FinalLog.event("domain", "auction.created", "publicId=" + saved.publicId());
+        metrics.created();
         return AuctionResponse.from(saved, valid.bidSlabs(), true, now);
     }
 
@@ -214,6 +219,7 @@ class AuctionService {
         events.publishEvent(new AuctionDeleting(row.id()));
         repository.deleteById(row.id());
         FinalLog.event("domain", "auction.deleted", "publicId=" + row.publicId());
+        metrics.deleted();
     }
 
     /**
@@ -263,6 +269,7 @@ class AuctionService {
         }
         boolean startedEarly = startedAt.isBefore(row.scheduledStartAt());
         FinalLog.event("lifecycle", "auction.started", "startedEarly=" + startedEarly);
+        metrics.started(startedEarly);
         publishAfterCommit(new AuctionStarted(row.id(), row.scheduledStartAt(), startedAt, startedEarly));
 
         AuctionRow saved = repository.findById(row.id()).orElseThrow();
@@ -298,6 +305,7 @@ class AuctionService {
         repository.markCompleted(row.id(), completedAt);
         events.publishEvent(new AuctionCompleting(row.id(), completedAt));
         FinalLog.event("lifecycle", "auction.completed", "unsold=" + unsoldCount);
+        metrics.completed(row.startedAt() == null ? null : Duration.between(row.startedAt(), completedAt));
         publishAfterCommit(new AuctionCompleted(row.id(), row.startedAt(), completedAt));
 
         AuctionRow saved = repository.findById(row.id()).orElseThrow();

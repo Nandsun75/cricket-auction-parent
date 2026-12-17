@@ -13,6 +13,7 @@ import com.cricketauction.auth.internal.otp.OtpProvider.StartResult;
 import com.cricketauction.auth.internal.otp.OtpProviderException;
 import com.cricketauction.auth.internal.otp.TwilioCircuitBreaker;
 import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.metrics.BusinessMetrics;
 import com.cricketauction.common.web.ApiException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -59,10 +61,11 @@ class OtpService {
     private final TransactionTemplate tx;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final AuthMetrics metrics;
 
     OtpService(OtpRequestRepository requests, UserRepository users, TokenService tokens, OtpProvider provider,
                TwilioCircuitBreaker breaker, OtpProperties props, SmsProperties sms, TransactionTemplate tx,
-               ApplicationEventPublisher events, Clock clock) {
+               ApplicationEventPublisher events, Clock clock, AuthMetrics metrics) {
         this.requests = requests;
         this.users = users;
         this.tokens = tokens;
@@ -73,9 +76,14 @@ class OtpService {
         this.tx = tx;
         this.events = events;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     ChallengeResponse requestRegistration(ValidRegistration reg, String clientIp) {
+        return countRequest(REGISTER, () -> startRegistration(reg, clientIp));
+    }
+
+    private ChallengeResponse startRegistration(ValidRegistration reg, String clientIp) {
         boolean testNumber = checkRequestPreconditions(reg.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
@@ -95,11 +103,15 @@ class OtpService {
                     testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts);
         });
 
-        return finishRequest(challengeId, phone, testNumber);
+        return finishRequest(REGISTER, challengeId, phone, testNumber);
     }
 
     /** Login (FEAT-011): an unknown number is refused with a committed NOT_REGISTERED row and nothing is sent. */
     ChallengeResponse requestLogin(ValidLogin login, String clientIp) {
+        return countRequest(LOGIN, () -> startLogin(login, clientIp));
+    }
+
+    private ChallengeResponse startLogin(ValidLogin login, String clientIp) {
         boolean testNumber = checkRequestPreconditions(login.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
@@ -128,7 +140,17 @@ class OtpService {
             throw new ApiException(HttpStatus.NOT_FOUND, "PHONE_NOT_REGISTERED",
                     "This mobile number is not registered. Please register first.");
         }
-        return finishRequest(challengeId, phone, testNumber);
+        return finishRequest(LOGIN, challengeId, phone, testNumber);
+    }
+
+    /** Counts every refused request by its error code; {@link #finishRequest} counts the successful ones. */
+    private ChallengeResponse countRequest(String purpose, Supplier<ChallengeResponse> request) {
+        try {
+            return request.get();
+        } catch (ApiException e) {
+            metrics.otpRequested(purpose, BusinessMetrics.outcome(e.errorCode()));
+            throw e;
+        }
     }
 
     private boolean checkRequestPreconditions(String rawPhone) {
@@ -145,13 +167,16 @@ class OtpService {
         return false;
     }
 
-    private ChallengeResponse finishRequest(UUID challengeId, String phone, boolean testNumber) {
+    private ChallengeResponse finishRequest(String purpose, UUID challengeId, String phone, boolean testNumber) {
         if (testNumber) {
             FinalLog.event("auth", "otp.test-code");
+            metrics.otpRequested(purpose, "test_code");
             return new ChallengeResponse(challengeId.toString(), props.validity().toSeconds(),
                     props.resendWait().toSeconds());
         }
-        return sendCode(challengeId, phone);
+        ChallengeResponse response = sendCode(challengeId, phone);
+        metrics.otpRequested(purpose, "sent");
+        return response;
     }
 
     private ChallengeResponse sendCode(UUID challengeId, String phone) {
@@ -186,7 +211,25 @@ class OtpService {
         return verify(verification, LOGIN);
     }
 
+    /** Counts every check by outcome and, once the session is committed, the new account or the login. */
     private Verified verify(ValidVerification verification, String purpose) {
+        Verified verified;
+        try {
+            verified = check(verification, purpose);
+        } catch (ApiException e) {
+            metrics.otpVerified(purpose, BusinessMetrics.outcome(e.errorCode()));
+            throw e;
+        }
+        metrics.otpVerified(purpose, "approved");
+        if (verified.created()) {
+            metrics.registered();
+        } else {
+            metrics.loggedIn();
+        }
+        return verified;
+    }
+
+    private Verified check(ValidVerification verification, String purpose) {
         Instant now = clock.instant();
         String existingOutcome = requests.findOutcome(verification.challengeId()).orElse(null);
         if (!TEST_CODE.equals(existingOutcome)) {

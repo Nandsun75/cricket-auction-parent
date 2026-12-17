@@ -24,6 +24,7 @@ import com.cricketauction.player.PlayerStatus;
 import com.cricketauction.player.PlayerStatusCounts;
 import com.cricketauction.team.TeamPurseSummary;
 import com.cricketauction.team.TeamPurses;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -48,6 +49,8 @@ class LiveLotServiceTest {
     private static final long AUCTION_ID = 10L;
     private static final long OWNER_ID = 100L;
     private static final Instant NOW = Instant.parse("2026-12-20T13:45:00Z");
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     @Mock
     AuctionDirectory auctionDirectory;
@@ -97,7 +100,8 @@ class LiveLotServiceTest {
                 store,
                 stateLoader,
                 sseHub,
-                tx);
+                tx,
+                new BiddingMetrics(meters, sseHub));
 
         lenient().when(auctionDirectory.bidRules(AUCTION_ID))
                 .thenReturn(new BidRules(1_000L, 500L, 3, 4, List.of()));
@@ -174,6 +178,8 @@ class LiveLotServiceTest {
                     assertThat(state.teams().getFirst().maxBid()).isEqualTo(2_000L);
                     assertThat(state.teams().getFirst().canBid()).isFalse();
                 });
+        assertThat(meters.get(BiddingMetrics.LOTS).tag("event", "opened").counter().count()).isEqualTo(1);
+        assertThat(meters.get(BiddingMetrics.LOTS).tag("event", "unsold").counter().count()).isZero();
     }
 
     @Test

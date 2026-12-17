@@ -23,47 +23,61 @@ class SessionService {
     private final RefreshProperties refresh;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final AuthMetrics metrics;
 
     SessionService(SessionRepository sessions, TokenService tokens, RefreshProperties refresh,
-                   TransactionTemplate tx, Clock clock) {
+                   TransactionTemplate tx, Clock clock, AuthMetrics metrics) {
         this.sessions = sessions;
         this.tokens = tokens;
         this.refresh = refresh;
         this.tx = tx;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     /** BR-2 to BR-5: replaces the refresh token (rotation) and issues a new access token. */
     TokenService.Tokens refresh(String refreshToken) {
         Instant now = clock.instant();
         byte[] hash = TokenService.sha256(refreshToken);
-        Object outcome = tx.execute(status -> {
-            SessionRow row = sessions.findForUpdate(hash).orElseThrow(SessionService::invalidRefresh);
-            if (row.revokedAt() != null || !row.expiresAt().isAfter(now)) {
-                throw invalidRefresh();
-            }
-            boolean current = MessageDigest.isEqual(row.tokenHash(), hash);
-            // the token was already replaced: the grace works once only (BR-3)
-            boolean inGrace = !current && row.graceUsedAt() == null && row.rotatedAt() != null
-                    && row.rotatedAt().isAfter(now.minus(refresh.reuseGrace()));
-            if (current || inGrace) {
-                TokenService.Tokens issued = rotate(row, current ? row.tokenHash() : hash, now,
-                        current ? null : now);
-                FinalLog.event("auth", current ? "refresh.rotated" : "refresh.grace");
-                return issued;
-            }
-            return new Reuse(row.id());
-        });
+        Object outcome;
+        try {
+            outcome = tx.execute(status -> {
+                SessionRow row = sessions.findForUpdate(hash).orElseThrow(SessionService::invalidRefresh);
+                if (row.revokedAt() != null || !row.expiresAt().isAfter(now)) {
+                    throw invalidRefresh();
+                }
+                boolean current = MessageDigest.isEqual(row.tokenHash(), hash);
+                // the token was already replaced: the grace works once only (BR-3)
+                boolean inGrace = !current && row.graceUsedAt() == null && row.rotatedAt() != null
+                        && row.rotatedAt().isAfter(now.minus(refresh.reuseGrace()));
+                if (current || inGrace) {
+                    TokenService.Tokens issued = rotate(row, current ? row.tokenHash() : hash, now,
+                            current ? null : now);
+                    FinalLog.event("auth", current ? "refresh.rotated" : "refresh.grace");
+                    return new Rotated(issued, current ? "rotated" : "grace");
+                }
+                return new Reuse(row.id());
+            });
+        } catch (ApiException e) {
+            metrics.refreshed("invalid");
+            throw e;
+        }
         if (outcome instanceof Reuse reuse) {
             // outside the read transaction: the revocation commits even though the answer is a 401
             sessions.revoke(reuse.sessionId(), now);
             FinalLog.event("auth", "refresh.reuse");
+            metrics.refreshed("reuse");
             throw invalidRefresh();
         }
-        return (TokenService.Tokens) outcome;
+        Rotated rotated = (Rotated) outcome;
+        metrics.refreshed(rotated.outcome());
+        return rotated.tokens();
     }
 
     private record Reuse(long sessionId) {
+    }
+
+    private record Rotated(TokenService.Tokens tokens, String outcome) {
     }
 
     /** BR-6: ends only the session the token currently identifies; the access token stays valid until it expires. */
@@ -75,6 +89,7 @@ class SessionService {
             }
             FinalLog.event("auth", "logout");
         });
+        metrics.loggedOut();
     }
 
     /** {@code replacedHash} is the token this rotation retires: the old current one, or the grace-presented one. */

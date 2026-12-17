@@ -17,6 +17,7 @@ import com.cricketauction.auction.AuctionTiming;
 import com.cricketauction.auction.PlayerCountProvider;
 import com.cricketauction.auction.TeamCountProvider;
 import com.cricketauction.common.web.ApiException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -41,6 +42,8 @@ class CompleteAuctionServiceTest {
     private static final long OTHER = 200L;
     private static final String ID = "aB3dE5fG7hJ9";
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     @Mock
     AuctionRepository repository;
     @Mock
@@ -55,7 +58,7 @@ class CompleteAuctionServiceTest {
     @BeforeEach
     void setUp() {
         service = new AuctionService(repository, playerCounts, teamCounts, List.of(), events,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new AuctionMetrics(meters));
     }
 
     @Test
@@ -127,6 +130,9 @@ class CompleteAuctionServiceTest {
         order.verify(events).publishEvent(new AuctionCompleting(1L, NOW));
         order.verify(events).publishEvent(new AuctionCompleted(1L, STARTED, NOW));
         verifyNoInteractions(teamCounts);
+        assertThat(meters.get(AuctionMetrics.LIFECYCLE).tag("event", "completed").counter().count()).isEqualTo(1);
+        assertThat(meters.get(AuctionMetrics.DURATION).timer().totalTime(java.util.concurrent.TimeUnit.SECONDS))
+                .isEqualTo(java.time.Duration.between(STARTED, NOW).toSeconds());
     }
 
     private static AuctionRow row(AuctionStatus status, Instant startedAt, Instant completedAt, long version) {
