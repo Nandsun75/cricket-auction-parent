@@ -35,8 +35,11 @@ class LiveSseHubTest {
             assertThat(hub.totalConnections()).isEqualTo(2);
             assertThat(hub.auctionConnections(10L)).isEqualTo(2);
 
+            assertThat(hub.watchedAuctions()).isEqualTo(1);
+
             LiveSseHub.SseSession b1 = hub.acquireSession(20L);
             assertThat(hub.totalConnections()).isEqualTo(3);
+            assertThat(hub.watchedAuctions()).isEqualTo(2);
 
             assertThatThrownBy(() -> hub.acquireSession(30L))
                     .isInstanceOf(ApiException.class)
@@ -56,6 +59,7 @@ class LiveSseHubTest {
             b1.releaseSlot();
             c1.releaseSlot();
             assertThat(hub.totalConnections()).isZero();
+            assertThat(hub.watchedAuctions()).isZero();
         } finally {
             hub.destroy();
         }

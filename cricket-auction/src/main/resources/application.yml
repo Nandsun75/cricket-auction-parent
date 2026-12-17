@@ -104,6 +104,9 @@ app:
       heartbeat-interval: ${APP_SSE_HEARTBEAT_INTERVAL:15s}
       max-connections-per-auction: ${APP_SSE_MAX_CONNECTIONS_PER_AUCTION:1000}
       max-connections-per-instance: ${APP_SSE_MAX_CONNECTIONS_PER_INSTANCE:5000}
+  metrics:
+    # How often the database totals behind the business gauges (users, auctions, players, ...) are re-read.
+    db-refresh: ${APP_METRICS_DB_REFRESH:30s}
 
 management:
   endpoints:
@@ -129,6 +132,10 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      # Latency buckets for the p95/p99 panels in Grafana (http_server_requests_seconds_bucket).
+      percentiles-histogram:
+        http.server.requests: true
 
 logging:
   structured:

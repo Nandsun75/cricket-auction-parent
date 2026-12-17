@@ -24,6 +24,7 @@ import com.cricketauction.auth.internal.otp.OtpProvider.StartResult;
 import com.cricketauction.auth.internal.otp.OtpProviderException;
 import com.cricketauction.auth.internal.otp.TwilioCircuitBreaker;
 import com.cricketauction.common.web.ApiException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -66,6 +67,7 @@ class OtpServiceTest {
     @Mock TwilioCircuitBreaker breaker;
     @Mock ApplicationEventPublisher events;
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private TransactionTemplate tx;
     private OtpService service;
 
@@ -101,7 +103,7 @@ class OtpServiceTest {
         SmsProperties sms = new SmsProperties(providerName, realSmsEnabled, new SmsProperties.Fake(""),
                 SmsProperties.Twilio.defaults());
         return new OtpService(requests, users, tokens, provider, breaker, props, sms, tx, events,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new AuthMetrics(meters));
     }
 
     private static PhoneRow row(long secondsAgo, int attempts, boolean consumed) {
@@ -556,5 +558,101 @@ class OtpServiceTest {
             assertThat(e.retryAfterSeconds()).isEqualTo(120L);
         });
         verify(requests, never()).countTry(any(), any(), any());
+    }
+
+    // ------------------------------------------------------------ metrics (Grafana)
+
+    private double counted(String name, String... tags) {
+        var counter = meters.find(name).tags(tags).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    void sentCodeIsCountedByPurpose() {
+        service.requestRegistration(REG, IP);
+
+        assertThat(counted(AuthMetrics.OTP_REQUESTS, "purpose", "register", "outcome", "sent")).isEqualTo(1);
+    }
+
+    @Test
+    void refusedRequestIsCountedByItsErrorCode() {
+        when(requests.findPhoneRows(eq(PHONE), any())).thenReturn(List.of(row(10, 0, false)));
+        refusal();
+        when(users.existsByPhone(PHONE)).thenReturn(false);
+        catchThrowable(() -> service.requestLogin(LOGIN, IP));
+
+        assertThat(counted(AuthMetrics.OTP_REQUESTS, "purpose", "register", "outcome", "otp_rate_limited"))
+                .isEqualTo(1);
+        assertThat(counted(AuthMetrics.OTP_REQUESTS, "purpose", "login", "outcome", "phone_not_registered"))
+                .isEqualTo(1);
+        assertThat(counted(AuthMetrics.OTP_REQUESTS, "outcome", "sent")).isZero();
+    }
+
+    @Test
+    void providerFailureIsCountedAsSendFailed() {
+        when(provider.start(PHONE)).thenThrow(new OtpProviderException("down", null));
+
+        catchThrowable(() -> service.requestRegistration(REG, IP));
+
+        assertThat(counted(AuthMetrics.OTP_REQUESTS, "purpose", "register", "outcome", "otp_send_failed"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void newAccountCountsARegistrationAndNotALogin() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(PHONE, "Ravi", "Kumar", NOW)).thenReturn(Optional.of(new UserRow(7, "Ravi", "Kumar")));
+        when(tokens.openSession(7, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        service.verifyRegistration(VERIFICATION);
+
+        assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "purpose", "register", "outcome", "approved")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REGISTRATIONS)).isEqualTo(1);
+        assertThat(counted(AuthMetrics.LOGINS)).isZero();
+    }
+
+    @Test
+    void loginVerifyCountsALogin() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        service.verifyLogin(VERIFICATION);
+
+        assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "purpose", "login", "outcome", "approved")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.LOGINS)).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REGISTRATIONS)).isZero();
+    }
+
+    @Test
+    void wrongCodeIsCountedAndNothingElse() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.WRONG);
+
+        verifyFailure();
+
+        assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "purpose", "register", "outcome", "invalid_otp"))
+                .isEqualTo(1);
+        assertThat(counted(AuthMetrics.REGISTRATIONS)).isZero();
+        assertThat(counted(AuthMetrics.LOGINS)).isZero();
+    }
+
+    @Test
+    void failedSessionOpeningCountsNoRegistration() {
+        challengeLive(1);
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.insertIfAbsent(PHONE, "Ravi", "Kumar", NOW)).thenReturn(Optional.of(new UserRow(7, "Ravi", "Kumar")));
+        when(tokens.openSession(7, NOW)).thenThrow(new IllegalStateException("db down"));
+
+        catchThrowable(() -> service.verifyRegistration(VERIFICATION));
+
+        assertThat(counted(AuthMetrics.REGISTRATIONS)).isZero();
+        assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "outcome", "approved")).isZero();
     }
 }

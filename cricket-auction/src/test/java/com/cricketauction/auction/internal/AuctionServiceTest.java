@@ -21,6 +21,7 @@ import com.cricketauction.auction.PlayerCountProvider;
 import com.cricketauction.auction.TeamCountProvider;
 import com.cricketauction.auction.TeamCountProvider.OwnerStatusCounts;
 import com.cricketauction.auction.TeamParticipation;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -45,6 +46,8 @@ class AuctionServiceTest {
     private static final long AUCTIONEER = 100L;
     private static final long OWNER1 = 201L;
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     @Mock
     AuctionRepository repository;
     @Mock
@@ -61,7 +64,7 @@ class AuctionServiceTest {
     @BeforeEach
     void setUp() {
         service = new AuctionService(repository, playerCounts, teamCounts, List.of(participations), events,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new AuctionMetrics(meters));
     }
 
     @Test

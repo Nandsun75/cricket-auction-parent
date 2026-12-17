@@ -7,3 +7,8 @@ spring:
 logging:
   level:
     com.cricketauction: INFO
+
+# Same as prod: no Swagger UI. The OpenAPI document (/v3/api-docs) stays available, as in prod.
+springdoc:
+  swagger-ui:
+    enabled: false

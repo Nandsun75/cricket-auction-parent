@@ -31,6 +31,7 @@ import com.cricketauction.team.TeamPurse;
 import com.cricketauction.team.TeamPurseSummary;
 import com.cricketauction.team.TeamPurses;
 import com.cricketauction.team.TeamSummary;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -61,6 +62,8 @@ class LiveBiddingServiceTest {
     private static final long TEAM_1 = 1L;
     private static final long TEAM_2 = 2L;
     private static final Instant NOW = Instant.parse("2026-12-20T13:45:00Z");
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     @Mock
     AuctionDirectory auctionDirectory;
@@ -104,9 +107,10 @@ class LiveBiddingServiceTest {
             }
         });
         LiveSseHub sseHub = new LiveSseHub(new LiveSseProperties(null, 0, 0));
+        BiddingMetrics metrics = new BiddingMetrics(meters, sseHub);
         stateLoader = new LiveStateLoader(auctionDirectory, playerLots, teamPurses, store, sseHub, clock);
         lotService = new LiveLotService(
-                auctionDirectory, auctionGuard, playerLots, teamPurses, store, stateLoader, sseHub, tx);
+                auctionDirectory, auctionGuard, playerLots, teamPurses, store, stateLoader, sseHub, tx, metrics);
         biddingService = new LiveBiddingService(
                 auctionDirectory,
                 auctionGuard,
@@ -117,7 +121,8 @@ class LiveBiddingServiceTest {
                 store,
                 stateLoader,
                 sseHub,
-                tx);
+                tx,
+                metrics);
 
         lenient().when(auctionDirectory.bidRules(AUCTION_ID))
                 .thenReturn(new BidRules(1_000L, 500L, 3, 4, List.of()));
@@ -235,6 +240,19 @@ class LiveBiddingServiceTest {
                         assertThat(api.properties()).doesNotContainKey("state");
                     });
         }
+
+        assertThat(bids("accepted")).isEqualTo(1);
+        assertThat(bids("already_leading")).isEqualTo(2);
+        assertThat(bids("not_team_owner")).isEqualTo(1);
+        assertThat(bids("no_open_lot")).isEqualTo(1);
+        assertThat(bids("lot_closing")).isEqualTo(1);
+        assertThat(bids("bid_outdated")).isEqualTo(1);
+        assertThat(bids("invalid_bid_amount")).isEqualTo(3);
+        assertThat(meters.get(BiddingMetrics.LOTS).tag("event", "opened").counter().count()).isEqualTo(1);
+    }
+
+    private double bids(String outcome) {
+        return meters.get(BiddingMetrics.BIDS).tag("outcome", outcome).counter().count();
     }
 
     @Test
@@ -390,6 +408,11 @@ class LiveBiddingServiceTest {
         SoldResponse retryAfterRestart = biddingService.markSold(
                 PUBLIC_ID, AUCTIONEER_ID, new LotValidator.ValidSold(lotId, 1L));
         assertThat(retryAfterRestart).isEqualTo(sold);
+
+        // Only the one real sale is counted, never the failed attempts or the safe retries
+        assertThat(meters.get(BiddingMetrics.LOTS).tag("event", "sold").counter().count()).isEqualTo(1);
+        assertThat(meters.get(BiddingMetrics.SOLD_PRICE).summary().totalAmount()).isEqualTo(1_000);
+        assertThat(meters.get(BiddingMetrics.SOLD_BIDS).summary().totalAmount()).isEqualTo(1);
     }
 
     private String openSampleLot(BidRules rules, List<TeamPurseSummary> teams) {

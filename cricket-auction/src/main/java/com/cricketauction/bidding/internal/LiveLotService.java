@@ -31,6 +31,7 @@ class LiveLotService {
     private final LiveStateLoader stateLoader;
     private final LiveSseHub sseHub;
     private final TransactionTemplate tx;
+    private final BiddingMetrics metrics;
 
     private record PutUpDbResult(
             Optional<PlayerLot> player,
@@ -50,7 +51,8 @@ class LiveLotService {
             LiveAuctionStore store,
             LiveStateLoader stateLoader,
             LiveSseHub sseHub,
-            TransactionTemplate tx) {
+            TransactionTemplate tx,
+            BiddingMetrics metrics) {
         this.auctionDirectory = auctionDirectory;
         this.auctionGuard = auctionGuard;
         this.playerLots = playerLots;
@@ -59,6 +61,7 @@ class LiveLotService {
         this.stateLoader = stateLoader;
         this.sseHub = sseHub;
         this.tx = tx;
+        this.metrics = metrics;
     }
 
     LiveStateResponse putUp(String publicId, long actingUserId) {
@@ -97,6 +100,7 @@ class LiveLotService {
             live.openLot(opened);
             LotEventPayload openedEvent = live.lotEventPayload();
             sseHub.enqueue(auction.id(), "lot-opened", openedEvent.seq(), openedEvent, false);
+            metrics.lotOpened();
             FinalLog.event("bidding", "lot.opened",
                     "auctionId=" + publicId + " playerId=" + player.id() + " lotId=" + opened.lotId());
             return live.snapshot();
@@ -170,11 +174,13 @@ class LiveLotService {
                 UnsoldEventPayload payload = new UnsoldEventPayload(
                         1L, playerId, AuctionLiveState.toNoLotTeams(db.teams()), db.counts());
                 sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
+                metrics.lotUnsold();
                 return AuctionLiveState.dbSnapshot(AuctionStatus.LIVE, db.teams(), db.counts());
             }
             live.closeLot(db.teams(), db.counts());
             UnsoldEventPayload payload = live.unsoldEventPayload(playerId);
             sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
+            metrics.lotUnsold();
             FinalLog.event("bidding", "lot.unsold",
                     "auctionId=" + publicId + " playerId=" + playerId + " lotId=" + closingLotId);
             return live.snapshot();
