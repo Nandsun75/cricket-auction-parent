@@ -32,12 +32,16 @@ record PlayerRow(
 
     PlayerResponse toResponse(String auctionPublicId, boolean isOwner) {
         String photoUrl = photoUrl(auctionPublicId);
+        boolean sold = status == PlayerStatus.SOLD;
+        Long price = sold ? soldPrice : null;
+        Long teamId = sold ? soldTeamId : null;
+        Instant at = sold ? soldAt : null;
         if (isOwner) {
             return new PlayerResponse.Owner(id, auctionPublicId, firstName, lastName, role, phone,
-                    basePrice, status, photoUrl, version, createdAt, updatedAt);
+                    basePrice, status, photoUrl, price, teamId, at, version, createdAt, updatedAt);
         }
         return new PlayerResponse.Public(id, auctionPublicId, firstName, lastName, role,
-                basePrice, status, photoUrl, version, createdAt, updatedAt);
+                basePrice, status, photoUrl, price, teamId, at, version, createdAt, updatedAt);
     }
 
     PlayerLot toLot() {

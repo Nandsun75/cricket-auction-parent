@@ -1,7 +1,12 @@
 package com.cricketauction.player.internal;
 
 import com.cricketauction.media.StoredBlob;
+import com.cricketauction.player.PlayerStatus;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.List;
@@ -54,7 +59,12 @@ class PlayerController {
     }
 
     @GetMapping
-    @Operation(summary = "List players of an auction (public; bearer token optional)")
+    @Operation(summary = "List players of an auction (public; bearer token optional)",
+            description = "A SOLD player also carries soldPrice, soldTeamId and soldAt, so ?soldTeamId= gives a "
+                    + "team's squad with what each player cost, also while the auction is LIVE.")
+    @Parameter(name = "status", in = ParameterIn.QUERY, required = false,
+            description = "Repeat to match any of several statuses, e.g. ?status=SOLD&status=UNSOLD",
+            array = @ArraySchema(schema = @Schema(implementation = PlayerStatus.class)))
     List<PlayerResponse> list(
             @PathVariable String id,
             HttpServletRequest http,

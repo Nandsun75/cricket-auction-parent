@@ -444,7 +444,10 @@ class PlayerComponentTest {
         HttpResponse<String> soldList = sendJson("GET",
                 "/api/v1/auctions/" + auctionPublicId + "/players?soldTeamId=55", null, "req-sold-filter", null);
         assertThat(soldList.statusCode()).isEqualTo(200);
-        assertThat(soldList.body()).contains("\"id\":" + lot.id()).doesNotContain("\"soldPrice\"");
+        assertThat(soldList.body()).contains("\"id\":" + lot.id())
+                .contains("\"soldPrice\":10000")
+                .contains("\"soldTeamId\":55")
+                .contains("\"soldAt\":");
 
         // Put up another and mark UNSOLD -> 409 PLAYER_LOCKED (playerStatus=UNSOLD)
         PlayerLot lot2 = playerLots.putUp(internalAuctionId).orElseThrow();
