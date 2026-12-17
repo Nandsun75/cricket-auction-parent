@@ -6,7 +6,8 @@
 #   docker compose -f docker/docker-compose.uat.yml --env-file docker/.env.uat down        (keeps the data volumes)
 # Secrets live only in docker/.env.uat (git-ignored); copy docker/uat.env.example to create it.
 # Reachable from the internet only through the ngrok tunnel (https). PostgreSQL, MinIO and the management port are
-# not published to the internet; the app and management ports are bound to this machine's loopback only.
+# not published to the internet; the app, management, Prometheus and Grafana ports are bound to this machine's
+# loopback only.
 name: cricket-auction-uat
 
 services:
@@ -80,6 +81,42 @@ services:
       # ngrok's local inspector (request log), loopback only.
       - "127.0.0.1:${UAT_NGROK_INSPECT_PORT:-4041}:4040"
 
+  prometheus:
+    # Scrapes the management port inside the Docker network. Loopback only on this machine.
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./prometheus-uat.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on: [app]
+    ports:
+      - "127.0.0.1:${UAT_PROMETHEUS_PORT:-9091}:9090"
+
+  grafana:
+    # Dashboards: CricketAuction app activity, CricketAuction overview. Loopback only on this machine, and it asks for
+    # a login (user admin, password GRAFANA_ADMIN_PASSWORD), unlike the local stack's open Grafana.
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in docker/.env.uat}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cricket-auction-activity.json
+    volumes:
+      - ./grafana/provisioning-uat/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:${UAT_GRAFANA_PORT:-3001}:3000"
+
 volumes:
   postgres-data:
   minio-data:
+  prometheus-data:

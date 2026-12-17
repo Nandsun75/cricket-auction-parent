@@ -213,6 +213,17 @@ class LiveSseHub {
         return totalConnections.get();
     }
 
+    /** Auctions with at least one open stream. */
+    int watchedAuctions() {
+        int watched = 0;
+        for (AuctionChannel channel : channels.values()) {
+            if (channel.activeConnections.get() > 0) {
+                watched++;
+            }
+        }
+        return watched;
+    }
+
     int auctionConnections(long auctionId) {
         AuctionChannel channel = channels.get(auctionId);
         return channel == null ? 0 : channel.activeConnections.get();

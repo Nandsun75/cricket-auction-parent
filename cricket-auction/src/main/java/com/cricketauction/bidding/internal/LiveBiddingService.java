@@ -7,6 +7,7 @@ import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.metrics.BusinessMetrics;
 import com.cricketauction.common.web.ApiException;
 import com.cricketauction.player.PlayerLots;
 import com.cricketauction.player.PlayerStatusCounts;
@@ -42,6 +43,7 @@ class LiveBiddingService {
     private final LiveStateLoader stateLoader;
     private final LiveSseHub sseHub;
     private final TransactionTemplate tx;
+    private final BiddingMetrics metrics;
 
     private record SaleDbResult(TeamPurse purse, PlayerStatusCounts counts) {
     }
@@ -56,7 +58,8 @@ class LiveBiddingService {
             LiveAuctionStore store,
             LiveStateLoader stateLoader,
             LiveSseHub sseHub,
-            TransactionTemplate tx) {
+            TransactionTemplate tx,
+            BiddingMetrics metrics) {
         this.auctionDirectory = auctionDirectory;
         this.auctionGuard = auctionGuard;
         this.teamDirectory = teamDirectory;
@@ -67,9 +70,22 @@ class LiveBiddingService {
         this.stateLoader = stateLoader;
         this.sseHub = sseHub;
         this.tx = tx;
+        this.metrics = metrics;
     }
 
     BidResponse placeBid(String publicId, long actingUserId, LotValidator.ValidBid request) {
+        BidResponse response;
+        try {
+            response = bid(publicId, actingUserId, request);
+        } catch (ApiException e) {
+            metrics.bid(BusinessMetrics.outcome(e.errorCode()));
+            throw e;
+        }
+        metrics.bid(response.accepted() ? "accepted" : BusinessMetrics.outcome(response.reason()));
+        return response;
+    }
+
+    private BidResponse bid(String publicId, long actingUserId, LotValidator.ValidBid request) {
         AuctionRef auction = auctionDirectory.find(publicId);
         if (auction.status() != AuctionStatus.LIVE) {
             throw rejectNonLiveBid(auction.id(), publicId, actingUserId);
@@ -235,6 +251,7 @@ class LiveBiddingService {
         SoldResponse response = new SoldResponse(
                 new SaleSummary(playerId, winningTeamId, winningPrice, soldAt, bids.size()),
                 db.purse());
+        metrics.lotSold(winningPrice, bids.size());
 
         lock.lock();
         try {

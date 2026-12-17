@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.cricketauction.auth.internal.SessionRepository.SessionRow;
 import com.cricketauction.common.web.ApiException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +40,8 @@ class SessionServiceTest {
     private static final Duration LIFETIME = Duration.ofDays(90);
     private static final Duration GRACE = Duration.ofSeconds(60);
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     @Mock SessionRepository sessions;
     @Mock TokenService tokens;
 
@@ -50,7 +53,8 @@ class SessionServiceTest {
         when(tokens.accessToken(USER, NOW)).thenReturn("access");
         when(tokens.accessTtlSeconds()).thenReturn(900L);
         when(sessions.rotate(anyLong(), any(), any(), any(), any(), any())).thenReturn(true);
-        service = new SessionService(sessions, tokens, new RefreshProperties(LIFETIME, GRACE), tx(), clock());
+        service = new SessionService(sessions, tokens, new RefreshProperties(LIFETIME, GRACE), tx(), clock(),
+                new AuthMetrics(meters));
     }
 
     private static TransactionTemplate tx() {
@@ -198,11 +202,53 @@ class SessionServiceTest {
     void graceUsesTheConfiguredWindow() {
         byte[] previous = sha256("r1");
         SessionService custom = new SessionService(sessions, tokens, new RefreshProperties(LIFETIME,
-                Duration.ofSeconds(5)), tx(), clock());
+                Duration.ofSeconds(5)), tx(), clock(), new AuthMetrics(meters));
         when(sessions.findForUpdate(previous))
                 .thenReturn(java.util.Optional.of(row(sha256("r2"), NOW.minusSeconds(6), null)));
 
         assertInvalid(catchThrowable(() ->custom.refresh("r1")));
         verify(sessions).revoke(eq(1L), eq(NOW));
+    }
+
+    // ------------------------------------------------------------ metrics (Grafana)
+
+    private double counted(String name, String... tags) {
+        var counter = meters.find(name).tags(tags).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    void refreshesAreCountedByOutcome() {
+        byte[] current = sha256("current");
+        when(sessions.findForUpdate(current)).thenReturn(java.util.Optional.of(row(current, null, null)));
+        service.refresh("current");
+
+        byte[] previous = sha256("r1");
+        when(sessions.findForUpdate(previous))
+                .thenReturn(java.util.Optional.of(row(sha256("r2"), NOW.minusSeconds(10), null)));
+        service.refresh("r1");
+
+        when(sessions.findForUpdate(sha256("old")))
+                .thenReturn(java.util.Optional.of(row(sha256("r3"), NOW.minusSeconds(10), NOW.minusSeconds(5))));
+        catchThrowable(() -> service.refresh("old"));
+
+        when(sessions.findForUpdate(sha256("nobody"))).thenReturn(java.util.Optional.empty());
+        catchThrowable(() -> service.refresh("nobody"));
+
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "rotated")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "grace")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "reuse")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "invalid")).isEqualTo(1);
+    }
+
+    @Test
+    void onlyASuccessfulLogoutIsCounted() {
+        when(sessions.revokeActive(sha256("r1"), USER, NOW)).thenReturn(1);
+        when(sessions.revokeActive(sha256("foreign"), USER, NOW)).thenReturn(0);
+
+        service.logout(USER, "r1");
+        catchThrowable(() -> service.logout(USER, "foreign"));
+
+        assertThat(counted(AuthMetrics.LOGOUTS)).isEqualTo(1);
     }
 }

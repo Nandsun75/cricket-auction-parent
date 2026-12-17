@@ -21,7 +21,7 @@ docker compose -f docker/docker-compose.yml up -d postgres minio
 | Service | URL |
 |---|---|
 | API / Swagger UI | http://localhost:8080/swagger-ui.html |
-| Grafana (dashboard "CricketAuction overview") | http://localhost:3000 |
+| Grafana (dashboards "CricketAuction app activity" and "CricketAuction overview") | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
 | MinIO console | http://localhost:9001 |
 
