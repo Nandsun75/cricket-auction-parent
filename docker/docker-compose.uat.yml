@@ -67,6 +67,10 @@ services:
       # Loopback only: for checks from this machine. Phones use the ngrok https URL.
       - "127.0.0.1:${UAT_APP_PORT:-8180}:8080"
       - "127.0.0.1:${UAT_MANAGEMENT_PORT:-8181}:8081"
+    labels:
+      # Alloy ships this container's logs (JSON, including one final_log per request) to the UAT Loki.
+      logging: "alloy-uat"
+      service: "cricket-auction"
 
   ngrok:
     # Public https entry point: forwards only the API port (8080). Sends X-Forwarded-For, which Tomcat's RemoteIpValve
@@ -96,6 +100,25 @@ services:
     ports:
       - "127.0.0.1:${UAT_PROMETHEUS_PORT:-9091}:9090"
 
+  loki:
+    # Logs store. Not published: Grafana reads it inside the Docker network.
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki-uat.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+
+  alloy:
+    # Ships the UAT app's logs (containers labelled logging=alloy-uat) to Loki.
+    image: grafana/alloy:v1.22.1
+    restart: unless-stopped
+    command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    volumes:
+      - ./alloy/config-uat.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+
   grafana:
     # Dashboards: CricketAuction app activity, CricketAuction overview. Loopback only on this machine, and it asks for
     # a login (user admin, password GRAFANA_ADMIN_PASSWORD), unlike the local stack's open Grafana.
@@ -112,7 +135,7 @@ services:
       - ./grafana/provisioning-uat/datasources:/etc/grafana/provisioning/datasources:ro
       - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    depends_on: [prometheus]
+    depends_on: [prometheus, loki]
     ports:
       - "127.0.0.1:${UAT_GRAFANA_PORT:-3001}:3000"
 
@@ -120,3 +143,4 @@ volumes:
   postgres-data:
   minio-data:
   prometheus-data:
+  loki-data:

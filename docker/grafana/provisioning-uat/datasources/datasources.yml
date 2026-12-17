@@ -1,4 +1,4 @@
-# UAT has Prometheus only (no Loki), so only that data source is provisioned. The dashboards provider is shared with
+# UAT data sources (Prometheus metrics, Loki logs). The dashboards provider is shared with
 # the local stack (grafana/provisioning/dashboards).
 apiVersion: 1
 datasources:
@@ -8,3 +8,8 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100

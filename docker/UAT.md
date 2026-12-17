@@ -54,8 +54,9 @@ Check it:
    (The app is not a browser, so it never sees that page.)
 
 3. Open http://127.0.0.1:3001 on this machine and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`. The home page is
-   the **CricketAuction app activity** dashboard: users, sign-ins, OTP texts, auctions and live bidding. The figures
-   fill in within a minute of the app starting.
+   the **CricketAuction app activity** dashboard: users, sign-ins, OTP texts, auctions, live bidding, error logs and
+   the final log of every request (the Search box filters the logs). The figures fill in within a minute of the app
+   starting.
 
 Day to day:
 
@@ -75,6 +76,7 @@ awake, online and running Docker.
 - OTP limits are the production ones: 5 per number per hour, 10 per day, 20 per IP address per hour.
 - ngrok free plan limits: 1 GB of data and 20,000 requests a month; past them ngrok returns 403 until the month resets.
 - The ngrok URL stays the same across restarts, so the app build does not change.
-- Grafana and Prometheus are not reachable from the internet or the tunnel, only from this machine. Prometheus keeps
-  30 days of history in its own volume (`down -v` deletes it with the rest).
+- Grafana, Prometheus and Loki are not reachable from the internet or the tunnel (Loki is not published at all).
+  Prometheus keeps 30 days of metrics and Loki 30 days of logs, each in its own volume (`down -v` deletes them with
+  the rest). Logs are masked like everywhere else (no phone numbers, tokens or OTP codes).
 - Moving UAT to a cloud server later: the same compose file runs there unchanged.
