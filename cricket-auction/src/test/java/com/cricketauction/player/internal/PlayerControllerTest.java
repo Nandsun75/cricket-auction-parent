@@ -111,7 +111,7 @@ class PlayerControllerTest {
     void makeAvailableIgnoresBodyAndContentTypeAndPassesRawPlayerId() throws Exception {
         PlayerResponse.Owner response = new PlayerResponse.Owner(
                 11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, "9876543210", 2_000L,
-                PlayerStatus.AVAILABLE, null, 2L, NOW, NOW);
+                PlayerStatus.AVAILABLE, null, null, null, null, 2L, NOW, NOW);
         when(players.makeAvailable(AUCTION_ID, "11", 42L)).thenReturn(response);
 
         mvc.perform(post(BASE + "/11/make-available").with(auctioneer("42")))
@@ -145,7 +145,7 @@ class PlayerControllerTest {
     void createReturns201WithLocationHeaderAndOwnerPhone() throws Exception {
         when(players.create(eq(AUCTION_ID), eq(42L), any())).thenReturn(new PlayerResponse.Owner(
                 11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, null, 2_000L,
-                PlayerStatus.AVAILABLE, null, 0L, NOW, NOW));
+                PlayerStatus.AVAILABLE, null, null, null, null, 0L, NOW, NOW));
 
         mvc.perform(post(BASE).contentType(APPLICATION_JSON).content(VALID_JSON).with(auctioneer("42")))
                 .andExpect(status().isCreated())
@@ -159,12 +159,34 @@ class PlayerControllerTest {
     void publicGetOmitsPhoneKeyCompletely() throws Exception {
         when(players.get(eq(AUCTION_ID), eq("11"), isNull())).thenReturn(new PlayerResponse.Public(
                 11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, 2_000L,
-                PlayerStatus.AVAILABLE, null, 0L, NOW, NOW));
+                PlayerStatus.AVAILABLE, null, null, null, null, 0L, NOW, NOW));
 
         mvc.perform(get(BASE + "/11"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(11))
                 .andExpect(jsonPath("$.phone").doesNotExist());
+    }
+
+    @Test
+    void soldPlayerShowsSoldPriceTeamAndTimeAndOtherPlayersLeaveTheKeysOut() throws Exception {
+        when(players.get(eq(AUCTION_ID), eq("11"), isNull())).thenReturn(new PlayerResponse.Public(
+                11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, 2_000L,
+                PlayerStatus.SOLD, null, 7_500L, 5L, NOW, 3L, NOW, NOW));
+        when(players.get(eq(AUCTION_ID), eq("12"), isNull())).thenReturn(new PlayerResponse.Public(
+                12L, AUCTION_ID, "Virat", null, PlayerRole.BATSMAN, 2_000L,
+                PlayerStatus.AVAILABLE, null, null, null, null, 0L, NOW, NOW));
+
+        mvc.perform(get(BASE + "/11"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soldPrice").value(7_500))
+                .andExpect(jsonPath("$.soldTeamId").value(5))
+                .andExpect(jsonPath("$.soldAt").exists());
+
+        mvc.perform(get(BASE + "/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soldPrice").doesNotExist())
+                .andExpect(jsonPath("$.soldTeamId").doesNotExist())
+                .andExpect(jsonPath("$.soldAt").doesNotExist());
     }
 
     @Test
@@ -186,7 +208,7 @@ class PlayerControllerTest {
         byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3};
         when(players.uploadPhoto(eq(AUCTION_ID), eq("11"), eq(42L), any())).thenReturn(new PlayerResponse.Owner(
                 11L, AUCTION_ID, "Rohit", "Sharma", PlayerRole.BATSMAN, null, 2_000L,
-                PlayerStatus.AVAILABLE, BASE + "/11/photo", 0L, NOW, NOW));
+                PlayerStatus.AVAILABLE, BASE + "/11/photo", null, null, null, 0L, NOW, NOW));
 
         mvc.perform(multipart(BASE + "/11/photo")
                         .file(new MockMultipartFile("file", "p.jpg", "image/jpeg", jpeg))
