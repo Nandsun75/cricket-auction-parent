@@ -1,0 +1,85 @@
+# UAT stack (Spring profile "uat"): pre-production, run and tested like production. Setup steps: docker/UAT.md.
+# Separate from the local stack: own project name, network, volumes, image tag and ports, so both can run side by side.
+# From the repository root:
+#   docker compose -f docker/docker-compose.uat.yml --env-file docker/.env.uat up -d --build
+#   docker compose -f docker/docker-compose.uat.yml --env-file docker/.env.uat logs -f app
+#   docker compose -f docker/docker-compose.uat.yml --env-file docker/.env.uat down        (keeps the data volumes)
+# Secrets live only in docker/.env.uat (git-ignored); copy docker/uat.env.example to create it.
+# Reachable from the internet only through the ngrok tunnel (https). PostgreSQL, MinIO and the management port are
+# not published to the internet; the app and management ports are bound to this machine's loopback only.
+name: cricket-auction-uat
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cricket_auction
+      POSTGRES_USER: ${DB_USERNAME:-cricket}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in docker/.env.uat}
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d cricket_auction"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    # MinIO no longer publishes images on Docker Hub; Chainguard builds the MinIO server from source.
+    image: chainguard/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${BLOB_ACCESS_KEY:?Set BLOB_ACCESS_KEY in docker/.env.uat}
+      MINIO_ROOT_PASSWORD: ${BLOB_SECRET_KEY:?Set BLOB_SECRET_KEY in docker/.env.uat}
+    volumes: [minio-data:/data]
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: cricket-auction:uat
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: uat
+      DB_URL: jdbc:postgresql://postgres:5432/cricket_auction
+      DB_USERNAME: ${DB_USERNAME:-cricket}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in docker/.env.uat}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in docker/.env.uat}
+      APP_SMS_PROVIDER: twilio-verify
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:?Set TWILIO_ACCOUNT_SID in docker/.env.uat}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:?Set TWILIO_AUTH_TOKEN in docker/.env.uat}
+      TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:?Set TWILIO_VERIFY_SERVICE_SID in docker/.env.uat}
+      APP_BLOB_PROVIDER: s3
+      BLOB_ENDPOINT: http://minio:9000
+      BLOB_BUCKET: cricket-auction
+      BLOB_ACCESS_KEY: ${BLOB_ACCESS_KEY:?Set BLOB_ACCESS_KEY in docker/.env.uat}
+      BLOB_SECRET_KEY: ${BLOB_SECRET_KEY:?Set BLOB_SECRET_KEY in docker/.env.uat}
+      # Actuator (health, info, prometheus) on its own port, which the tunnel does not forward.
+      MANAGEMENT_SERVER_PORT: "8081"
+    ports:
+      # Loopback only: for checks from this machine. Phones use the ngrok https URL.
+      - "127.0.0.1:${UAT_APP_PORT:-8180}:8080"
+      - "127.0.0.1:${UAT_MANAGEMENT_PORT:-8181}:8081"
+
+  ngrok:
+    # Public https entry point: forwards only the API port (8080). Sends X-Forwarded-For, which Tomcat's RemoteIpValve
+    # reads (the ngrok container is on a private Docker network), so per-IP OTP limits see the phone's real address.
+    image: ngrok/ngrok:3-alpine
+    restart: unless-stopped
+    command: ["http", "app:8080", "--url", "${NGROK_URL:?Set NGROK_URL in docker/.env.uat}"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set NGROK_AUTHTOKEN in docker/.env.uat}
+    depends_on: [app]
+    ports:
+      # ngrok's local inspector (request log), loopback only.
+      - "127.0.0.1:${UAT_NGROK_INSPECT_PORT:-4041}:4040"
+
+volumes:
+  postgres-data:
+  minio-data:
