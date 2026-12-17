@@ -12,7 +12,7 @@
 
     <groupId>com.cricketauction</groupId>
     <artifactId>cricket-auction-parent</artifactId>
-    <version>0.0.2-uat</version>
+    <version>0.2.0-uat</version>
     <packaging>pom</packaging>
     <name>CricketAuction (parent)</name>
     <description>Parent build for CricketAuction. Each deployable service is a sibling module.</description>

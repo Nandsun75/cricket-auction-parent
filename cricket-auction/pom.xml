@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.cricketauction</groupId>
         <artifactId>cricket-auction-parent</artifactId>
-        <version>0.0.2-uat</version>
+        <version>0.2.0-uat</version>
     </parent>
 
     <artifactId>cricket-auction</artifactId>
