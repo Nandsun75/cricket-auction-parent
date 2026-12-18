@@ -59,9 +59,33 @@ class PlayerCardService {
         String photoUrl = player.hasPhoto()
                 ? "/api/v1/auctions/" + auction.publicId() + "/players/" + player.id() + "/photo"
                 : null;
-        return player.status() == PlayerStatus.SOLD
-                ? soldCard(auction, player, photoUrl)
-                : unsoldCard(auction, player, photoUrl);
+        if (player.status() == PlayerStatus.SOLD) {
+            return player.retained()
+                    ? retainedCard(auction, player, photoUrl)
+                    : soldCard(auction, player, photoUrl);
+        }
+        return unsoldCard(auction, player, photoUrl);
+    }
+
+    /** A retained player was sold before the auction started: no lot, no bids (FEAT-027 BR-10, ADR-0027). */
+    private PlayerCardResponse retainedCard(AuctionRef auction, PlayerLot player, String photoUrl) {
+        long openingPrice = auctionDirectory.bidRules(auction.id()).openingBid(player.basePrice());
+        TeamSummary soldTeam = team(teamDirectory.findAll(auction.id()), player.soldTeamId(), auction.id());
+        return new PlayerCardResponse(
+                player.id(),
+                player.firstName(),
+                player.lastName(),
+                player.role(),
+                photoUrl,
+                player.basePrice(),
+                openingPrice,
+                PlayerCardResponse.SOLD,
+                player.soldPrice(),
+                new PlayerCardResponse.SoldTeam(soldTeam.id(), soldTeam.name(), soldTeam.logoUrl()),
+                0,
+                List.of(),
+                true,
+                player.captaincy());
     }
 
     private PlayerCardResponse soldCard(AuctionRef auction, PlayerLot player, String photoUrl) {

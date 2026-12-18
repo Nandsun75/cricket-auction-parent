@@ -9,6 +9,7 @@ import com.cricketauction.common.web.ApiException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,15 @@ class DefaultAuctionDirectory implements AuctionDirectory {
                 .orElseThrow(DefaultAuctionDirectory::notFound);
         List<BidSlab> slabs = repository.findSlabs(auctionId);
         return new BidRules(row.minBid(), row.bidIncrement(), row.minPlayersPerTeam(), row.maxPlayersPerTeam(), slabs);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OptionalInt maxRetainedPerTeam(long auctionId) {
+        Integer max = repository.findById(auctionId)
+                .orElseThrow(DefaultAuctionDirectory::notFound)
+                .maxRetainedPerTeam();
+        return max == null ? OptionalInt.empty() : OptionalInt.of(max);
     }
 
     private static ApiException notFound() {

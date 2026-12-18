@@ -10,6 +10,7 @@ import java.util.List;
 /**
  * Single-auction response for create, view and edit (FEAT-002 API Contract). {@code startReadiness} and
  * {@code actionItems} are set on {@code GET} only (FEAT-017); {@code startedEarly} only on Start (FEAT-008).
+ * {@code maxRetainedPerTeam} is always present, {@code null} when retentions are off (FEAT-027 BR-1).
  */
 record AuctionResponse(
         String id,
@@ -28,7 +29,31 @@ record AuctionResponse(
         AuctionTiming timing,
         @JsonInclude(JsonInclude.Include.NON_NULL) StartReadiness startReadiness,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<ActionItem> actionItems,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean startedEarly) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean startedEarly,
+        @JsonInclude(JsonInclude.Include.ALWAYS) Integer maxRetainedPerTeam) {
+
+    /** Response without retentions ({@code maxRetainedPerTeam = null}). */
+    AuctionResponse(
+            String id,
+            String name,
+            AuctionStatus status,
+            long budgetPerTeam,
+            int minPlayersPerTeam,
+            int maxPlayersPerTeam,
+            long minBid,
+            long bidIncrement,
+            List<BidSlab> bidSlabs,
+            long version,
+            Instant createdAt,
+            Instant updatedAt,
+            boolean canManage,
+            AuctionTiming timing,
+            StartReadiness startReadiness,
+            List<ActionItem> actionItems,
+            Boolean startedEarly) {
+        this(id, name, status, budgetPerTeam, minPlayersPerTeam, maxPlayersPerTeam, minBid, bidIncrement, bidSlabs,
+                version, createdAt, updatedAt, canManage, timing, startReadiness, actionItems, startedEarly, null);
+    }
 
     static AuctionResponse from(AuctionRow row, List<BidSlab> slabs, boolean canManage, Instant now) {
         return new AuctionResponse(
@@ -48,7 +73,8 @@ record AuctionResponse(
                 AuctionTiming.of(row.status(), row.scheduledStartAt(), row.startedAt(), row.completedAt(), now),
                 null,
                 null,
-                null);
+                null,
+                row.maxRetainedPerTeam());
     }
 
     /**
@@ -58,13 +84,13 @@ record AuctionResponse(
     AuctionResponse withStart(StartReadiness readiness, List<ActionItem> items) {
         return new AuctionResponse(id, name, status, budgetPerTeam, minPlayersPerTeam, maxPlayersPerTeam, minBid,
                 bidIncrement, bidSlabs, version, createdAt, updatedAt, canManage, timing, readiness,
-                items == null ? null : List.copyOf(items), startedEarly);
+                items == null ? null : List.copyOf(items), startedEarly, maxRetainedPerTeam);
     }
 
     /** Adds {@code startedEarly}, present only in the Start response (FEAT-008 BR-6). */
     AuctionResponse withStartedEarly(boolean early) {
         return new AuctionResponse(id, name, status, budgetPerTeam, minPlayersPerTeam, maxPlayersPerTeam, minBid,
                 bidIncrement, bidSlabs, version, createdAt, updatedAt, canManage, timing, startReadiness,
-                actionItems, early);
+                actionItems, early, maxRetainedPerTeam);
     }
 }

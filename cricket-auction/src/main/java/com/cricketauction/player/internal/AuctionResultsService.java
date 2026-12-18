@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Read-only results views for completed auctions: MVP ranking and all-players results (FEAT-015).
+ * Retained players are in the all-players list with {@code retained: true} and left out of the MVP (FEAT-027 BR-10).
  */
 @Service
 class AuctionResultsService {
@@ -99,7 +100,9 @@ class AuctionResultsService {
                 row.photoUrl(auction.publicId()),
                 sold ? "SOLD" : "UNSOLD",
                 sold ? row.soldPrice() : null,
-                sold ? resolveTeam(teams, row.soldTeamId(), auction.id()) : null);
+                sold ? resolveTeam(teams, row.soldTeamId(), auction.id()) : null,
+                row.retained(),
+                row.captaincy());
     }
 
     private static SoldTeamItem resolveTeam(Map<Long, TeamSummary> teams, Long teamId, long auctionId) {

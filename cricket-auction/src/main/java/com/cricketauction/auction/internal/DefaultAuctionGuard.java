@@ -50,7 +50,7 @@ class DefaultAuctionGuard implements AuctionGuard {
         }
         AuctionStatus status = row.status();
         switch (scope) {
-            case AUCTION_SETTINGS, TEAMS, PLAYER_BULK_UPLOAD -> {
+            case AUCTION_SETTINGS, TEAMS, PLAYER_BULK_UPLOAD, RETENTIONS -> {
                 if (status != AuctionStatus.DRAFT) {
                     FinalLog.event("lifecycle", "edit.rejected", "scope=" + scope + " status=" + status);
                     throw new ApiException(HttpStatus.CONFLICT, "AUCTION_LOCKED",

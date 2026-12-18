@@ -5,7 +5,8 @@ import java.util.Map;
 
 /**
  * SPI implemented by the {@code player} module so {@code auction} can check player counts, running
- * bulk uploads, in-bidding state, and base-price range violations without a cycle (ADR-0015, ADR-0021).
+ * bulk uploads, in-bidding state, base-price range violations and retained players without a cycle (ADR-0015,
+ * ADR-0021, ADR-0027).
  */
 public interface PlayerCountProvider {
 
@@ -24,6 +25,21 @@ public interface PlayerCountProvider {
 
     default boolean hasPlayerInBidding(long auctionId) {
         return false;
+    }
+
+    /** Retained players of the auction (FEAT-027 BR-8, ADR-0027): the Start check needs that many fewer players. */
+    default int countRetainedPlayers(long auctionId) {
+        return 0;
+    }
+
+    /** Retained players per auction for a page of auctions; missing ids count 0 (FEAT-027 BR-8). */
+    default Map<Long, Integer> countRetainedPlayersByAuction(Collection<Long> auctionIds) {
+        return Map.of();
+    }
+
+    /** The largest number of players any one team of the auction has retained, 0 if none (FEAT-027 BR-9). */
+    default int highestRetainedCountPerTeam(long auctionId) {
+        return 0;
     }
 
     default BasePriceViolations basePriceViolations(long auctionId, long minBid, long budgetPerTeam) {

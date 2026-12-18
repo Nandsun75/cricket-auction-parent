@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -115,8 +116,9 @@ class AuctionService {
         OwnerStatusCounts owners = Objects.requireNonNullElse(
                 teamCounts.ownerStatusCounts(row.id()), OwnerStatusCounts.ZERO);
         int players = playerCounts.countAvailablePlayers(row.id());
+        int retained = playerCounts.countRetainedPlayers(row.id());
         StartReadiness readiness = StartEligibility.readiness(
-                players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+                players, retained, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
         List<ActionItem> items = canManage
                 ? StartEligibility.actionItems(readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam())
                 : null;
@@ -214,6 +216,8 @@ class AuctionService {
             }
         }
 
+        checkRetentionsStillFit(existing.id(), valid);
+
         repository.replaceSlabs(existing.id(), valid.bidSlabs());
         AuctionRow saved = repository.findById(existing.id()).orElseThrow();
         FinalLog.event("domain", "auction.updated", "publicId=" + saved.publicId() + " version=" + saved.version());
@@ -269,8 +273,9 @@ class AuctionService {
         OwnerStatusCounts owners = Objects.requireNonNullElse(
                 teamCounts.ownerStatusCounts(row.id()), OwnerStatusCounts.ZERO);
         int players = playerCounts.countAvailablePlayers(row.id());
+        int retained = playerCounts.countRetainedPlayers(row.id());
         StartReadiness readiness = StartEligibility.readiness(
-                players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+                players, retained, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
         List<StartViolation> violations = StartEligibility.violations(
                 readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam());
         if (!violations.isEmpty()) {
@@ -331,6 +336,44 @@ class AuctionService {
         return AuctionResponse.from(saved, repository.findSlabs(row.id()), true, completedAt);
     }
 
+    /**
+     * FEAT-027 BR-9 (ADR-0027): an edit must not drop the budget below a team's spend, or {@code maxPlayersPerTeam}
+     * / {@code maxRetainedPerTeam} below a team's retained count (turning retentions off counts as 0). Runs after
+     * the row update, so retentions (auction row locked FOR UPDATE / FOR SHARE) cannot change in between; a
+     * violation rolls the edit back with 409 {@code VALIDATION_FAILED}.
+     */
+    private void checkRetentionsStillFit(long auctionId, AuctionValidator.ValidAuction valid) {
+        List<Map<String, String>> errors = new ArrayList<>(3);
+        long highestSpend = teamCounts.highestTeamSpend(auctionId);
+        if (valid.budgetPerTeam() < highestSpend) {
+            errors.add(fieldError("budgetPerTeam",
+                    "must be at least " + highestSpend + ", the most a team has already spent on retained players"));
+        }
+        int highestRetained = playerCounts.highestRetainedCountPerTeam(auctionId);
+        if (highestRetained > 0) {
+            if (valid.maxPlayersPerTeam() < highestRetained) {
+                errors.add(fieldError("maxPlayersPerTeam",
+                        "must be at least " + highestRetained + ", the most players a team has retained"));
+            }
+            Integer maxRetained = valid.maxRetainedPerTeam();
+            if (maxRetained == null || maxRetained < highestRetained) {
+                errors.add(fieldError("maxRetainedPerTeam",
+                        "must be at least " + highestRetained + ", the most players a team has retained;"
+                                + " release retained players first"));
+            }
+        }
+        if (!errors.isEmpty()) {
+            FinalLog.event("lifecycle", "edit.rejected", "reason=RETAINED_PLAYERS");
+            throw new ApiException(HttpStatus.CONFLICT, "VALIDATION_FAILED",
+                    "The new settings do not fit the players already retained.")
+                    .withProperty("fieldErrors", List.copyOf(errors));
+        }
+    }
+
+    private static Map<String, String> fieldError(String field, String message) {
+        return Map.of("field", field, "message", message);
+    }
+
     private void publishAfterCommit(Object event) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             events.publishEvent(event);
@@ -378,12 +421,15 @@ class AuctionService {
                 teamCounts.ownerStatusCountsByAuction(ids), Map.of());
         Map<Long, Integer> playersById = Objects.requireNonNullElse(
                 playerCounts.countAvailablePlayersByAuction(ids), Map.of());
+        Map<Long, Integer> retainedById = Objects.requireNonNullElse(
+                playerCounts.countRetainedPlayersByAuction(ids), Map.of());
         Map<Long, List<ActionItem>> result = new HashMap<>();
         for (AuctionRow row : ownedDrafts) {
             OwnerStatusCounts owners = ownersById.getOrDefault(row.id(), OwnerStatusCounts.ZERO);
             int players = playersById.getOrDefault(row.id(), 0);
+            int retained = retainedById.getOrDefault(row.id(), 0);
             StartReadiness readiness = StartEligibility.readiness(
-                    players, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
+                    players, retained, row.minPlayersPerTeam(), row.maxPlayersPerTeam(), owners);
             result.put(row.id(), StartEligibility.actionItems(
                     readiness, row.minPlayersPerTeam(), row.maxPlayersPerTeam()));
         }
