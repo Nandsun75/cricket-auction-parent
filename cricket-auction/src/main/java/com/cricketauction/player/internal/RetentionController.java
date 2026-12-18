@@ -2,6 +2,7 @@ package com.cricketauction.player.internal;
 
 import io.swagger.v3.oas.annotations.Operation;
 import java.net.URI;
+import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -32,7 +33,8 @@ class RetentionController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
     @Operation(summary = "Retain an AVAILABLE player for a team (DRAFT only)",
-            description = "Body { playerId, price, captaincy: null }. The price is a round amount from the "
+            description = "Body { playerId, price, captaincy: CAPTAIN | VICE_CAPTAIN | null }. A team has at "
+                    + "most one of each (409 CAPTAINCY_TAKEN). The price is a round amount from the "
                     + "auction's minBid up to the team's remaining purse, and the team must still afford its "
                     + "minimum squad at minBid. The player becomes SOLD to the team with retained: true and the "
                     + "price is added to the team's spend. Needs maxRetainedPerTeam on the auction.")
@@ -49,16 +51,17 @@ class RetentionController {
 
     @PutMapping(value = "/{playerId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
-    @Operation(summary = "Change a retained player's price (DRAFT only)",
-            description = "Body { price, captaincy: null }. The difference is taken from or refunded to the "
+    @Operation(summary = "Change a retained player's price and captaincy (DRAFT only)",
+            description = "Body { price, captaincy }; captaincy replaces the current one, null clears it, a missing key keeps it "
+                    + "(409 CAPTAINCY_TAKEN if taken). The difference is taken from or refunded to the "
                     + "team's purse.")
     PlayerResponse change(
             @PathVariable String id,
             @PathVariable String teamId,
             @PathVariable String playerId,
-            @RequestBody ChangeRetainedRequest request,
+            @RequestBody Map<String, Object> body,
             @AuthenticationPrincipal Jwt jwt) {
-        RetentionValidator.ValidChange valid = RetentionValidator.validateChange(request);
+        RetentionValidator.ValidChange valid = RetentionValidator.validateChange(ChangeRetainedRequest.from(body));
         return retentions.change(id, teamId, playerId, userId(jwt), valid);
     }
 
