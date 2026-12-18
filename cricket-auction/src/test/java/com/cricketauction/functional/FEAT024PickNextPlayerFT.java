@@ -415,7 +415,9 @@ class FEAT024PickNextPlayerFT extends FunctionalTestBase {
     @Tag("AC-4")
     void playerDeletedBeforeTheStartIsNotFound() {
         LiveFixture f = standardDraftFixture();
-        long deleted = f.player(6);
+        // An extra player keeps the start readiness of the standard fixture once one player is deleted.
+        long deleted = createPlayerId(
+                f.token(), f.id(), validPlayerWithoutPhone("Gone" + letters(4), "Soon", "BATSMAN", null));
         deletePlayer(f.token(), f.id(), deleted).then().statusCode(204);
         start(f.token(), f.id()).then().statusCode(200);
 
@@ -509,12 +511,12 @@ class FEAT024PickNextPlayerFT extends FunctionalTestBase {
 
             // Rejected chosen picks emit nothing.
             assertProblem(putUpChosen(f.token(), f.id(), f.player(0)), 409, "LOT_ALREADY_OPEN");
-            assertProblem(putUpChosen(f.token(), f.id(), 99_999_999L), 404, "PLAYER_NOT_FOUND");
             anon.assertNoEventFor(Duration.ofMillis(300));
 
             unsold(f.token(), f.id(), lotIdOf(state), 0L).then().statusCode(200);
             assertUnsoldEvent(anon.nextEvent(), seq0 + 2, p, 6, 0, 0, 1);
             assertProblem(putUpChosen(f.token(), f.id(), p), 409, "PLAYER_NOT_AVAILABLE");
+            assertProblem(putUpChosen(f.token(), f.id(), 99_999_999L), 404, "PLAYER_NOT_FOUND");
             anon.assertNoEventFor(Duration.ofMillis(300));
 
             // A random pick produces the same event shape with the next seq (BR-5).
