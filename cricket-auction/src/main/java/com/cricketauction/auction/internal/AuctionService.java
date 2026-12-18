@@ -461,7 +461,8 @@ class AuctionService {
                 isOwner,
                 List.copyOf(roles),
                 teamByAuction.get(row.id()),
-                actionItemsByAuction.get(row.id()));
+                actionItemsByAuction.get(row.id()),
+                row.imageUrl());
     }
 
     private static boolean intersects(Set<ParticipationRole> left, Set<ParticipationRole> right) {

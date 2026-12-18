@@ -79,6 +79,7 @@ public class SecurityConfig {
                 // Public read-only auction views (ADR-0017, ADR-0022). A bad token still yields 401.
                 .requestMatchers(HttpMethod.GET,
                         "/api/v1/auctions/*",
+                        "/api/v1/auctions/*/image",
                         "/api/v1/auctions/*/teams",
                         "/api/v1/auctions/*/teams/**",
                         "/api/v1/auctions/*/players",
@@ -94,7 +95,7 @@ public class SecurityConfig {
                         "/api/v1/auctions/*/lots/current/bids", "/api/v1/auctions/*/lots/current/sold").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
-                        "/api/v1/auctions/*/teams/*/logo",
+                        "/api/v1/auctions/*/teams/*/logo", "/api/v1/auctions/*/image",
                         "/api/v1/auctions/*/players/*", "/api/v1/auctions/*/players/*/photo",
                         "/api/v1/auctions/*/teams/*/retained/*").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
