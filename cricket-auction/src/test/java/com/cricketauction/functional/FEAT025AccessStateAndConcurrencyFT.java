@@ -231,6 +231,19 @@ class FEAT025AccessStateAndConcurrencyFT extends FunctionalTestBase {
     }
 
     @Test
+    @Tag("BR-4")
+    @Tag("BR-2")
+    void anonymousDetailAndDownloadKeepTheImageWhileLive() {
+        Fixture f = liveFixture();
+        byte[] png = validPngOfExactSize(30_000);
+        String url = upload(f.token(), f.id(), png, "a.png", "image/png");
+
+        assertThat(view(null, f.id()).<String>path("status")).isEqualTo("LIVE");
+        assertThat(detailImageUrl(f.id())).isEqualTo(url);
+        assertServes(f.id(), "image/png", png);
+    }
+
+    @Test
     @Tag("BR-3")
     void imageCanBeUploadedAndReplacedWhenCompleted() {
         Fixture f = completedFixture();
