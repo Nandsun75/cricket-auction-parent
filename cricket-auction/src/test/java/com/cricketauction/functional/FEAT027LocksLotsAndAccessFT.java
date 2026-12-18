@@ -69,7 +69,7 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
 
     private static void assertLockedAndUnchanged(Fixture f) {
         assertProblem(retain(f.token(), f.id(), f.team(1), f.player(1), 1_000L), 409, "AUCTION_LOCKED");
-        assertProblem(changePrice(f.token(), f.id(), f.team(0), f.player(0), 25_000L), 409, "AUCTION_LOCKED");
+        assertProblem(changePrice(f.token(), f.id(), f.team(0), f.player(0), 30_000L), 409, "AUCTION_LOCKED");
         assertProblem(release(f.token(), f.id(), f.team(0), f.player(0)), 409, "AUCTION_LOCKED");
 
         assertRetainedPlayer(player(f, f.player(0)), f.player(0), f.team(0), 20_000L);
@@ -294,7 +294,7 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
         retain(f.token(), f.id(), f.team(0), f.player(0), 20_000L).then().statusCode(201);
 
         assertProblem(retain(null, f.id(), f.team(0), f.player(1), 1_000L), 401, "UNAUTHENTICATED");
-        assertProblem(changePrice(null, f.id(), f.team(0), f.player(0), 25_000L), 401, "UNAUTHENTICATED");
+        assertProblem(changePrice(null, f.id(), f.team(0), f.player(0), 30_000L), 401, "UNAUTHENTICATED");
         assertProblem(release(null, f.id(), f.team(0), f.player(0)), 401, "UNAUTHENTICATED");
 
         assertRetainedPlayer(player(f, f.player(0)), f.player(0), f.team(0), 20_000L);
@@ -310,7 +310,7 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
 
         for (String token : new String[] {otherAuctioneer.accessToken(), f.owner(0).accessToken()}) {
             assertProblem(retain(token, f.id(), f.team(0), f.player(1), 1_000L), 403, "NOT_AUCTION_OWNER");
-            assertProblem(changePrice(token, f.id(), f.team(0), f.player(0), 25_000L), 403, "NOT_AUCTION_OWNER");
+            assertProblem(changePrice(token, f.id(), f.team(0), f.player(0), 30_000L), 403, "NOT_AUCTION_OWNER");
             assertProblem(release(token, f.id(), f.team(0), f.player(0)), 403, "NOT_AUCTION_OWNER");
         }
         assertRetainedPlayer(player(f, f.player(0)), f.player(0), f.team(0), 20_000L);

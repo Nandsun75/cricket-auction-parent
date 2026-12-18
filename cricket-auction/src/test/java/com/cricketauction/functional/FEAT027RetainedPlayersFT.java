@@ -340,9 +340,9 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
         long a = f.team(0);
         long p = f.player(0);
         retain(f.token(), f.id(), a, p, 20_000L).then().statusCode(201);
-        changePrice(f.token(), f.id(), a, p, 25_000L).then().statusCode(200);
+        changePrice(f.token(), f.id(), a, p, 30_000L).then().statusCode(200);
 
-        // spent 25,000 -> remaining 75,000: 80,000 no longer fits
+        // spent 30,000 -> remaining 70,000: 80,000 no longer fits
         assertProblem(retain(f.token(), f.id(), a, f.player(1), 80_000L), 409, "PURSE_CHECK_FAILED");
 
         // lowered to 10,000 -> remaining 90,000 fits exactly
@@ -359,7 +359,7 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
         long a = f.team(0);
         long p = f.player(0);
         retain(f.token(), f.id(), a, p, 20_000L).then().statusCode(201);
-        changePrice(f.token(), f.id(), a, p, 25_000L).then().statusCode(200);
+        changePrice(f.token(), f.id(), a, p, 30_000L).then().statusCode(200);
 
         Response released = release(f.token(), f.id(), a, p);
         released.then().statusCode(204);
@@ -393,14 +393,14 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
         long a = f.team(0);
         long b = f.team(1);
         retain(f.token(), f.id(), a, f.player(0), 20_000L).then().statusCode(201);
-        changePrice(f.token(), f.id(), a, f.player(0), 25_000L).then().statusCode(200);
+        changePrice(f.token(), f.id(), a, f.player(0), 30_000L).then().statusCode(200);
         retain(f.token(), f.id(), b, f.player(1), 30_000L).then().statusCode(201);
         retain(f.token(), f.id(), b, f.player(2), 10_000L).then().statusCode(201);
         release(f.token(), f.id(), b, f.player(1)).then().statusCode(204);
 
         start(f.token(), f.id()).then().statusCode(200);
 
-        assertPurse(f, a, 25_000L, 75_000L, 1);
+        assertPurse(f, a, 30_000L, 70_000L, 1);
         assertPurse(f, b, 10_000L, 90_000L, 1);
         assertThat(player(f, f.player(1)).get("status")).isEqualTo("AVAILABLE");
     }
