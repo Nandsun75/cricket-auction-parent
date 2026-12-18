@@ -84,6 +84,17 @@ class AuctionImageControllerTest {
     }
 
     @Test
+    void payloadAboveTheMultipartLimitIs413ImageTooLarge() throws Exception {
+        when(images.upload(any(), eq(42L), any()))
+                .thenThrow(new org.springframework.web.multipart.MaxUploadSizeExceededException(10_485_760L));
+
+        mvc.perform(multipart(HttpMethod.PUT, URL).file(new MockMultipartFile("file", "b.png", "image/png", PNG))
+                        .with(auctioneer()))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.errorCode").value("IMAGE_TOO_LARGE"));
+    }
+
+    @Test
     void downloadIsPublicAndCarriesContentTypeAndCacheHeaders() throws Exception {
         when(images.download("aB3dE5fG7hJ9")).thenReturn(new StoredBlob("image/png", PNG));
 
