@@ -102,6 +102,30 @@ class DefaultTeamPursesTest {
                 new TeamPurseSummary(2L, "Kings", null, 202L, 100_000L, 0, 3));
     }
 
+    @Test
+    void refundPurchaseGivesThePriceAndTheSquadPlaceBack() {
+        // FEAT-027: changing or releasing a retained player refunds its price (ADR-0027).
+        when(auctionDirectory.findById(AUCTION_ID)).thenReturn(liveAuction(100_000L, 3));
+        when(repository.refundPurchase(AUCTION_ID, 7L, 20_000L, NOW))
+                .thenReturn(Optional.of(new TeamRepository.PurchaseResult(5_000L, 1)));
+
+        TeamPurse result = purses.refundPurchase(AUCTION_ID, 7L, 20_000L);
+
+        assertThat(result).isEqualTo(new TeamPurse(100_000L, 5_000L, 95_000L, 1, 3));
+    }
+
+    @Test
+    void refundPurchaseRejectsNegativePriceAndFailsLoudlyWhenNothingToRefund() {
+        assertThatThrownBy(() -> purses.refundPurchase(AUCTION_ID, 7L, -1L))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(auctionDirectory, repository);
+
+        when(auctionDirectory.findById(AUCTION_ID)).thenReturn(liveAuction(100_000L, 3));
+        when(repository.refundPurchase(AUCTION_ID, 7L, 20_000L, NOW)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> purses.refundPurchase(AUCTION_ID, 7L, 20_000L))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private static AuctionRef liveAuction(long budget, int maxPlayers) {
         return new AuctionRef(AUCTION_ID, PUBLIC_ID, 100L, AuctionStatus.LIVE, 1_000L, budget, maxPlayers);
     }
