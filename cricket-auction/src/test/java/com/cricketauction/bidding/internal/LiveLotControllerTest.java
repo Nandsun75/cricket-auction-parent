@@ -2,6 +2,8 @@ package com.cricketauction.bidding.internal;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -129,6 +131,87 @@ class LiveLotControllerTest {
                 .andExpect(jsonPath("$.lot.bidOptions[1]").value(1500))
                 .andExpect(jsonPath("$.lot.bidOptions[2]").value(2500))
                 .andExpect(jsonPath("$.lot.currentRaise").value(500));
+    }
+
+    @Test
+    void putUpPassesTheChosenPlayerIdFromAJsonBody() throws Exception {
+        LiveStateResponse state = sampleOpenState();
+        when(lots.putUp(AUCTION_ID, 42L, 41L)).thenReturn(state);
+
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{\"playerId\":41}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lot.lotId").value("lot-uuid-1"));
+
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{\"playerId\":\"41\"}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isCreated());
+
+        verify(lots, times(2)).putUp(AUCTION_ID, 42L, 41L);
+        verify(lots, never()).putUp(AUCTION_ID, 42L);
+    }
+
+    @Test
+    void putUpWithoutAPlayerIdInTheJsonBodyStaysARandomPick() throws Exception {
+        when(lots.putUp(AUCTION_ID, 42L)).thenReturn(sampleOpenState());
+
+        for (String body : List.of("", "null", "{}", "{\"playerId\":null}")) {
+            mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content(body).with(auctioneer("42")))
+                    .andExpect(status().isCreated());
+        }
+        mvc.perform(post(LOTS_URL).with(auctioneer("42"))).andExpect(status().isCreated());
+
+        verify(lots, times(5)).putUp(AUCTION_ID, 42L);
+        verify(lots, never()).putUp(eq(AUCTION_ID), eq(42L), any());
+    }
+
+    @Test
+    void putUpPassesAnUnknownPlayerIdOnSoTheServiceAnswers404AfterTheAuctionChecks() throws Exception {
+        when(lots.putUp(AUCTION_ID, 42L, LotValidator.NO_SUCH_PLAYER))
+                .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "PLAYER_NOT_FOUND", "Player not found."));
+
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{\"playerId\":\"0b6f-not-an-id\"}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errorCode").value("PLAYER_NOT_FOUND"));
+    }
+
+    @Test
+    void putUpRejectsMalformedJsonAndWrongPlayerIdTypesAfterTheRoleCheck() throws Exception {
+        RequestPostProcessor nonAuctioneer = jwt().jwt(j -> j.subject("42"))
+                .authorities(new SimpleGrantedAuthority("ROLE_TEAM_OWNER"));
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{bad").with(nonAuctioneer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        for (String badBody : List.of("{bad", "[]", "\"str\"")) {
+            mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content(badBody).with(auctioneer("42")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors").doesNotExist());
+        }
+
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{\"playerId\":true}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("playerId"));
+
+        verifyNoInteractions(lots);
+    }
+
+    @Test
+    void putUpRendersPlayerNotAvailableWithTheLiveState() throws Exception {
+        when(lots.putUp(AUCTION_ID, 42L, 41L)).thenThrow(
+                new ApiException(HttpStatus.CONFLICT, "PLAYER_NOT_AVAILABLE", "Not available.")
+                        .withProperty("state", sampleOpenState()));
+
+        mvc.perform(post(LOTS_URL).contentType(APPLICATION_JSON).content("{\"playerId\":41}")
+                        .with(auctioneer("42")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("PLAYER_NOT_AVAILABLE"))
+                .andExpect(jsonPath("$.state.lot.lotId").value("lot-uuid-1"));
     }
 
     @Test

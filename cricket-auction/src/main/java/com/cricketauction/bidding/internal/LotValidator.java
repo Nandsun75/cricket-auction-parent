@@ -4,7 +4,13 @@ import com.cricketauction.common.web.ApiException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Strict JSON type and value validator for lot and bid action payloads (FEAT-007 BR-9, FEAT-023 BR-1/BR-6). */
 final class LotValidator {
@@ -20,6 +26,11 @@ final class LotValidator {
 
     private record LotAndVersion(String lotId, Long version) {
     }
+
+    /** Chosen id that matches no player (ids are positive); the service answers 404 after the auction checks. */
+    static final long NO_SUCH_PLAYER = 0L;
+
+    private static final Pattern PLAYER_ID = Pattern.compile("[1-9][0-9]{0,17}");
 
     private LotValidator() {
     }
@@ -47,6 +58,63 @@ final class LotValidator {
         }
         throwIfErrors(errors);
         return new ValidBid(base.lotId(), base.version(), amount);
+    }
+
+    /**
+     * Reads the optional put-up body {@code {"playerId": ...}} (FEAT-024 BR-1). Returns {@code null} for a random pick:
+     * no body, a non-JSON Content-Type (ignored as before, FEAT-007), JSON {@code null}, or a missing/null
+     * {@code playerId}. A JSON integer or a string of digits is the chosen id; any other string, a non-positive or
+     * out-of-range id returns {@link #NO_SUCH_PLAYER} so the service answers 404 {@code PLAYER_NOT_FOUND} after the
+     * owner/LIVE/lot checks. Malformed JSON, a non-object body or another JSON type for {@code playerId} is 400.
+     */
+    static Long validatePutUp(JsonMapper mapper, String contentType, String body) {
+        if (body == null || body.isBlank() || !isJson(contentType)) {
+            return null;
+        }
+        JsonNode root;
+        try {
+            root = mapper.readTree(body);
+        } catch (JacksonException e) {
+            throw validationFailed();
+        }
+        if (root == null || root.isNull() || root.isMissingNode()) {
+            return null;
+        }
+        if (!root.isObject()) {
+            throw validationFailed();
+        }
+        JsonNode playerId = root.get("playerId");
+        if (playerId == null || playerId.isNull()) {
+            return null;
+        }
+        if (playerId.isIntegralNumber()) {
+            return playerId.canConvertToLong() && playerId.longValue() > 0 ? playerId.longValue() : NO_SUCH_PLAYER;
+        }
+        if (playerId.isString()) {
+            String raw = playerId.stringValue();
+            return PLAYER_ID.matcher(raw).matches() ? Long.parseLong(raw) : NO_SUCH_PLAYER;
+        }
+        List<Map<String, String>> errors = new ArrayList<>();
+        errors.add(Map.of("field", "playerId", "message", "must be an integer"));
+        throwIfErrors(errors);
+        return null;
+    }
+
+    private static boolean isJson(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return false;
+        }
+        try {
+            MediaType type = MediaType.parseMediaType(contentType);
+            return "application".equals(type.getType())
+                    && ("json".equals(type.getSubtype()) || "json".equals(type.getSubtypeSuffix()));
+        } catch (InvalidMediaTypeException e) {
+            return false;
+        }
+    }
+
+    private static ApiException validationFailed() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.");
     }
 
     private static LotAndVersion validateLotAndVersion(

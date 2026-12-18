@@ -309,6 +309,20 @@ class PlayerRepository {
                 .optional());
     }
 
+    /** Guarded AVAILABLE -> IN_BIDDING for one chosen player of the auction (FEAT-024 BR-4); empty if not matched. */
+    Optional<PlayerRow> putUpChosen(long auctionId, long playerId, Instant now) {
+        return FinalLog.timed("db", "player.putUpChosen", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'IN_BIDDING', version = version + 1, updated_at = :now "
+                        + "WHERE auction_id = :auctionId AND id = :playerId AND status = 'AVAILABLE' "
+                        + "RETURNING " + SELECT_COLUMNS)
+                .param("now", Timestamp.from(now))
+                .param("auctionId", auctionId)
+                .param("playerId", playerId)
+                .query(PlayerRepository::mapRow)
+                .optional());
+    }
+
     List<Long> findAvailableBasePrices(long auctionId) {
         return FinalLog.timed("db", "player.availableBasePrices", () -> {
             List<Long> prices = jdbc
