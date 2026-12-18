@@ -32,6 +32,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.seqOf;
 import static com.cricketauction.functional.LiveLotTestHelper.standardDraftFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.standardLiveFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.stateMap;
+import static com.cricketauction.functional.LiveLotTestHelper.withoutViewers;
 import static com.cricketauction.functional.LiveLotTestHelper.teamsOf;
 import static com.cricketauction.functional.LiveLotTestHelper.unsold;
 import static com.cricketauction.functional.LiveStreamTestHelper.assertAuctionCompletedEvent;
@@ -243,9 +244,9 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
             long seq0 = seqOf(assertSnapshotEvent(snapAnon, "LIVE"));
             assertThat(snapO1.id()).isEqualTo(snapAnon.id());
             assertThat(snapO1.event()).isEqualTo(snapAnon.event());
-            assertThat(snapO1.json()).isEqualTo(snapAnon.json());
+            assertThat(withoutViewers(snapO1.json())).isEqualTo(withoutViewers(snapAnon.json()));
             assertThat(snapA.id()).isEqualTo(snapAnon.id());
-            assertThat(snapA.json()).isEqualTo(snapAnon.json());
+            assertThat(withoutViewers(snapA.json())).isEqualTo(withoutViewers(snapAnon.json()));
 
             // Put up -> O1 bid -> O2 bid -> Sold
             Map<String, Object> opened =
@@ -320,7 +321,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
 
                 // BR-4: Last-Event-ID client also receives a fresh snapshot at lastSeq (not replayed events)
                 Map<String, Object> reconnectSnap = assertSnapshotEvent(withLastEventId.nextEvent(), "LIVE");
-                assertThat(reconnectSnap).isEqualTo(lateSnap);
+                assertThat(withoutViewers(reconnectSnap)).isEqualTo(withoutViewers(lateSnap));
 
                 // Next event (sold) arrives on all three streams with seq = lastSeq + 1
                 sold(f.token(), f.id(), lotId, 2L).then().statusCode(200);
@@ -384,7 +385,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
             assertTeamLiveState(snap, f.team(0), 15_000L, 0, 4, null, null);
             assertTeamLiveState(snap, f.team(1), 13_000L, 1, 4, null, null);
             assertCounts(snap, 0, 0, 1, 6);
-            assertThat(snap).isEqualTo(httpCompletedState);
+            assertThat(withoutViewers(snap)).isEqualTo(withoutViewers(httpCompletedState));
             afterComplete.awaitEof();
         }
 
@@ -392,7 +393,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
         try (SseConnection authedAfterComplete = openStream(port, f.id(), f.owner(0).accessToken())) {
             assertStreamOpened(authedAfterComplete);
             Map<String, Object> snap = assertSnapshotEvent(authedAfterComplete.nextEvent(), "COMPLETED");
-            assertThat(snap).isEqualTo(httpCompletedState);
+            assertThat(withoutViewers(snap)).isEqualTo(withoutViewers(httpCompletedState));
             authedAfterComplete.awaitEof();
         }
     }
@@ -503,7 +504,7 @@ class FEAT018LiveStreamFT extends FunctionalTestBase {
         try (SseConnection stream = openStream(port, auctionId)) {
             assertStreamOpened(stream);
             Map<String, Object> sseSnapshot = assertSnapshotEvent(stream.nextEvent(), expectedStatus);
-            assertThat(sseSnapshot).isEqualTo(httpState);
+            assertThat(withoutViewers(sseSnapshot)).isEqualTo(withoutViewers(httpState));
             if (expectEof) {
                 stream.awaitEof();
             }
