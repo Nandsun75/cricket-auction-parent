@@ -6,6 +6,7 @@ import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.player.Captaincy;
 import com.cricketauction.player.PlayerStatus;
 import com.cricketauction.team.PurseCheckFailedException;
 import com.cricketauction.team.TeamDirectory;
@@ -27,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Check order: guard (404 {@code AUCTION_NOT_FOUND} → 403 {@code NOT_AUCTION_OWNER} → 409 {@code AUCTION_LOCKED}
  * unless DRAFT) → 409 {@code RETENTION_NOT_ENABLED} (retain) → 404 {@code TEAM_NOT_FOUND} → 404
  * {@code PLAYER_NOT_FOUND} → 400 {@code VALIDATION_FAILED} (price below {@code minBid}) → 409
- * {@code PLAYER_NOT_AVAILABLE} → 409 {@code RETENTION_LIMIT_REACHED} → 409 {@code PURSE_CHECK_FAILED}.
+ * {@code PLAYER_NOT_AVAILABLE} → 409 {@code RETENTION_LIMIT_REACHED} → 409 {@code CAPTAINCY_TAKEN} (FEAT-028) →
+ * 409 {@code PURSE_CHECK_FAILED}. Change replaces the player's captaincy ({@code null} clears it).
  * Retain and change lock the auction row {@code FOR UPDATE}, so retentions of one auction run one at a time
  * and the per-team limit cannot be passed by concurrent requests.
  */
@@ -82,12 +84,17 @@ class RetentionService {
                     .withProperty("maxRetainedPerTeam", maxRetained.getAsInt());
         }
 
+        requireCaptaincyFree(auction, teamId, player.id(), valid.captaincy());
+
         TeamPurse purse = teamPurses.recordPurchase(auction.id(), teamId, valid.price());
         requireMinimumSquadAffordable(auction, teamId, purse);
         Instant now = nowMicros();
         if (repository.retain(auction.id(), player.id(), teamId, valid.price(), now) == 0) {
             // Not reachable while the auction row is locked FOR UPDATE; kept as a safety net.
             throw new ApiException(HttpStatus.CONFLICT, "PLAYER_NOT_AVAILABLE", "Player is no longer AVAILABLE.");
+        }
+        if (valid.captaincy() != null) {
+            repository.setCaptaincy(auction.id(), player.id(), teamId, valid.captaincy(), now);
         }
         FinalLog.event("domain", "player.retained",
                 "playerId=" + player.id() + " teamId=" + teamId + " price=" + valid.price());
@@ -101,12 +108,16 @@ class RetentionService {
         long teamId = requireTeam(auction, rawTeamId);
         PlayerRow player = requireRetainedBy(auction, teamId, rawPlayerId);
         RetentionValidator.validateAtLeastMinBid(valid.price(), auction.minBid());
+        requireCaptaincyFree(auction, teamId, player.id(), valid.captaincy());
 
         long oldPrice = player.soldPrice();
         teamPurses.refundPurchase(auction.id(), teamId, oldPrice);
         TeamPurse purse = teamPurses.recordPurchase(auction.id(), teamId, valid.price());
         requireMinimumSquadAffordable(auction, teamId, purse);
         repository.changeRetainedPrice(auction.id(), player.id(), teamId, valid.price(), nowMicros());
+        if (valid.captaincy() != player.captaincy()) {
+            repository.setCaptaincy(auction.id(), player.id(), teamId, valid.captaincy(), nowMicros());
+        }
         FinalLog.event("domain", "player.retained.changed",
                 "playerId=" + player.id() + " teamId=" + teamId + " oldPrice=" + oldPrice + " price=" + valid.price());
         return reload(auction, player.id());
@@ -124,6 +135,20 @@ class RetentionService {
         }
         FinalLog.event("domain", "player.released",
                 "playerId=" + player.id() + " teamId=" + teamId + " price=" + player.soldPrice());
+    }
+
+    /** FEAT-028 BR-3: a team has at most one captain and one vice-captain; the player itself does not count. */
+    private void requireCaptaincyFree(AuctionRef auction, long teamId, long playerId, Captaincy captaincy) {
+        if (captaincy == null) {
+            return;
+        }
+        repository.findCaptaincyHolder(auction.id(), teamId, captaincy)
+                .filter(holder -> holder != playerId)
+                .ifPresent(holder -> {
+                    throw new ApiException(HttpStatus.CONFLICT, "CAPTAINCY_TAKEN",
+                            "Team already has a " + (captaincy == Captaincy.CAPTAIN ? "captain" : "vice-captain")
+                                    + ".").withProperty("captaincy", captaincy.name());
+                });
     }
 
     /**
