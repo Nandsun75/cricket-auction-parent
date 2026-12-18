@@ -299,6 +299,22 @@ class RetentionServiceTest {
     }
 
     @Test
+    void changeWithoutTheCaptaincyKeyKeepsTheBadgeAndSkipsTheTakenCheck() {
+        when(guard.lockForAdd(PUBLIC_ID, OWNER, ChangeScope.RETENTIONS)).thenReturn(AUCTION);
+        when(teamDirectory.findById(AUCTION_ID, TEAM)).thenReturn(Optional.of(team()));
+        when(repository.findByAuctionAndId(AUCTION_ID, PLAYER))
+                .thenReturn(Optional.of(retainedAs(20_000L, Captaincy.CAPTAIN)));
+        when(teamPurses.recordPurchase(AUCTION_ID, TEAM, 30_000L))
+                .thenReturn(TeamPurse.of(100_000L, 30_000L, 1, 5));
+        when(auctionDirectory.bidRules(AUCTION_ID)).thenReturn(rules(3));
+
+        service.change(PUBLIC_ID, "7", "11", OWNER, new RetentionValidator.ValidChange(30_000L, null, false));
+
+        verify(repository, never()).setCaptaincy(anyLong(), anyLong(), anyLong(), any(), any());
+        verify(repository, never()).findCaptaincyHolder(anyLong(), anyLong(), any());
+    }
+
+    @Test
     void changeToNullClearsTheCaptaincy() {
         when(guard.lockForAdd(PUBLIC_ID, OWNER, ChangeScope.RETENTIONS)).thenReturn(AUCTION);
         when(teamDirectory.findById(AUCTION_ID, TEAM)).thenReturn(Optional.of(team()));

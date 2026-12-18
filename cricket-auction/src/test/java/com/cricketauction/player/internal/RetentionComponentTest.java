@@ -342,6 +342,15 @@ class RetentionComponentTest {
         assertThat(bad.statusCode()).isEqualTo(400);
         assertThat(errorCode(bad)).isEqualTo("VALIDATION_FAILED");
 
+        // Q44: a missing captaincy key keeps the badge; only an explicit null clears it
+        HttpResponse<String> priceOnly = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":4000}");
+        assertThat(priceOnly.statusCode()).as(priceOnly.body()).isEqualTo(200);
+        assertThat(json(priceOnly).get("captaincy").asString()).isEqualTo("CAPTAIN");
+        assertThat(captaincyOf(p1)).isEqualTo("CAPTAIN");
+        assertThat(send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000}").statusCode()).isEqualTo(200);
+
         // AC-3: clear the captain, then another player can take it
         HttpResponse<String> cleared = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
                 "{\"price\":3000,\"captaincy\":null}");

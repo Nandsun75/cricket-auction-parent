@@ -27,11 +27,15 @@ final class RetentionValidator {
         }
     }
 
-    /** {@code captaincy} replaces the player's current one: {@code null} clears it (FEAT-028 BR-2). */
-    record ValidChange(long price, Captaincy captaincy) {
+    /** {@code captaincy} replaces the current one when {@code captaincyPresent}; null clears it, a missing key keeps it (Q44). */
+    record ValidChange(long price, Captaincy captaincy, boolean captaincyPresent) {
+
+        ValidChange(long price, Captaincy captaincy) {
+            this(price, captaincy, true);
+        }
 
         ValidChange(long price) {
-            this(price, null);
+            this(price, null, true);
         }
     }
 
@@ -55,7 +59,7 @@ final class RetentionValidator {
         Long price = validatePrice(request.price(), errors);
         Captaincy captaincy = validateCaptaincy(request.captaincy(), errors);
         throwIfErrors(errors);
-        return new ValidChange(price, captaincy);
+        return new ValidChange(price, captaincy, request.captaincyPresent());
     }
 
     /** BR-3: the price is at least the auction's minimum bid; checked once the auction is known. */
