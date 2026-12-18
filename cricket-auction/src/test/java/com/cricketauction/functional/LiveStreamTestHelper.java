@@ -45,6 +45,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class LiveStreamTestHelper {
 
     static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(5);
+    /** FEAT-026 SSE event name for the live viewer count. */
+    static final String VIEWERS_EVENT = "viewers";
 
     static final List<String> LOT_OPENED_KEYS = List.of("seq", "lot", "teams", "counts");
     static final List<String> BID_EVENT_KEYS = List.of("seq", "bid", "lot", "teams", "counts");
@@ -109,6 +111,13 @@ final class LiveStreamTestHelper {
         private final InputStream bodyStream;
         private final String nonStreamBody;
         private final BlockingQueue<SseItem> queue = new LinkedBlockingQueue<>();
+        /**
+         * FEAT-026: {@code viewers} events arrive on the heartbeat tick whenever the viewer count changes, so they
+         * interleave with the FEAT-018 events in a way tests cannot predict. They are kept apart here: the
+         * methods above ({@link #nextEvent}, {@link #assertNoEventFor}, {@link #awaitEof}, ...) never see them, and
+         * the {@code *Viewers*} methods read only them.
+         */
+        private final BlockingQueue<SseEvent> viewersQueue = new LinkedBlockingQueue<>();
         private final AtomicBoolean closed = new AtomicBoolean(false);
         private final Thread readerThread;
 
@@ -278,6 +287,48 @@ final class LiveStreamTestHelper {
             }
         }
 
+        private void offerEvent(SseEvent event) {
+            if (VIEWERS_EVENT.equals(event.event())) {
+                viewersQueue.offer(event);
+            } else {
+                queue.offer(SseItem.ofEvent(event));
+            }
+        }
+
+        /** FEAT-026: waits for the next {@code viewers} event; fails on timeout. */
+        SseEvent nextViewersEvent(Duration timeout) {
+            SseEvent event = pollViewersEvent(timeout);
+            if (event == null) {
+                throw new AssertionError("Timed out after " + timeout + " waiting for a 'viewers' SSE event");
+            }
+            return event;
+        }
+
+        /** FEAT-026: the next {@code viewers} event, or {@code null} if none arrives within {@code timeout}. */
+        SseEvent pollViewersEvent(Duration timeout) {
+            try {
+                return viewersQueue.poll(timeout.toNanos(), TimeUnit.NANOSECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while waiting for a 'viewers' SSE event", e);
+            }
+        }
+
+        /** FEAT-026: removes and returns every {@code viewers} event received so far. */
+        List<SseEvent> drainViewersEvents() {
+            List<SseEvent> drained = new ArrayList<>();
+            viewersQueue.drainTo(drained);
+            return drained;
+        }
+
+        /** FEAT-026: verifies that no {@code viewers} event arrives within {@code window}. */
+        void assertNoViewersEventFor(Duration window) {
+            SseEvent event = pollViewersEvent(window);
+            if (event != null) {
+                throw new AssertionError("Expected no 'viewers' SSE event within " + window + ", but received: " + event);
+            }
+        }
+
         private void readLoop() {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(bodyStream, StandardCharsets.UTF_8))) {
                 String currentId = null;
@@ -290,7 +341,7 @@ final class LiveStreamTestHelper {
                     if (line.isEmpty()) {
                         if (hasFields) {
                             String dataStr = currentData == null ? "" : currentData.toString();
-                            queue.offer(SseItem.ofEvent(new SseEvent(currentId, currentEvent, dataStr)));
+                            offerEvent(new SseEvent(currentId, currentEvent, dataStr));
                             currentId = null;
                             currentEvent = null;
                             currentData = null;
@@ -333,7 +384,7 @@ final class LiveStreamTestHelper {
                 }
                 if (hasFields) {
                     String dataStr = currentData == null ? "" : currentData.toString();
-                    queue.offer(SseItem.ofEvent(new SseEvent(currentId, currentEvent, dataStr)));
+                    offerEvent(new SseEvent(currentId, currentEvent, dataStr));
                 }
                 queue.offer(SseItem.ofEof());
             } catch (IOException e) {
@@ -559,6 +610,24 @@ final class LiveStreamTestHelper {
         }
         assertCounts(data, available, inBidding, sold, unsold);
         return data;
+    }
+
+    /**
+     * FEAT-026 API Contract: SSE event {@code viewers} with data exactly {@code { "count": n }}, n an integer
+     * &gt;= 0 (BR-4). Returns the count.
+     */
+    static int assertViewersEvent(SseEvent ev) {
+        assertThat(ev.event()).isEqualTo(VIEWERS_EVENT);
+        Map<String, Object> data = ev.json();
+        assertThat(data).as("viewers event data %s", ev.data()).containsOnlyKeys("count");
+        assertThat(data.get("count")).as("viewers count must be an integer").isInstanceOfAny(Integer.class, Long.class);
+        int count = ((Number) data.get("count")).intValue();
+        assertThat(count).as("viewers count (BR-4: never negative)").isGreaterThanOrEqualTo(0);
+        return count;
+    }
+
+    static void assertViewersEvent(SseEvent ev, int expectedCount) {
+        assertThat(assertViewersEvent(ev)).as("viewers event count (data %s)", ev.data()).isEqualTo(expectedCount);
     }
 
     static void assertTeamKeys(List<Map<String, Object>> teams) {

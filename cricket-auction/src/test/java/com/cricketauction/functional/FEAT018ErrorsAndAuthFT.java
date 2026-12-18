@@ -6,6 +6,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.assertNoOpenLotSta
 import static com.cricketauction.functional.LiveLotTestHelper.standardDraftFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.standardLiveFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongIssuerToken;
+import static com.cricketauction.functional.LiveLotTestHelper.withoutViewers;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongKeyToken;
 import static com.cricketauction.functional.LiveStreamTestHelper.assertNoFullPhonesInRaw;
 import static com.cricketauction.functional.LiveStreamTestHelper.assertSnapshotEvent;
@@ -115,7 +116,7 @@ class FEAT018ErrorsAndAuthFT extends FunctionalTestBase {
                 if (expectedSnapshot == null) {
                     expectedSnapshot = snapshot;
                 } else {
-                    assertThat(snapshot).isEqualTo(expectedSnapshot);
+                    assertThat(withoutViewers(snapshot)).isEqualTo(withoutViewers(expectedSnapshot));
                 }
             }
         }

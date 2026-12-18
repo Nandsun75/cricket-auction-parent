@@ -53,7 +53,11 @@ final class LiveLotTestHelper {
     static final int STANDARD_TEAM_COUNT = 2;
     static final int STANDARD_PLAYER_COUNT = 7;
 
-    static final List<String> LIVE_STATE_KEYS = List.of("seq", "auctionStatus", "lot", "teams", "counts");
+    /** Live-state keys from FEAT-007 BR-6 (before FEAT-026). */
+    static final List<String> LIVE_STATE_BASE_KEYS = List.of("seq", "auctionStatus", "lot", "teams", "counts");
+    /** FEAT-026 API Contract: {@code LiveStateResponse} adds {@code viewers}. */
+    static final List<String> LIVE_STATE_KEYS =
+            List.of("seq", "auctionStatus", "lot", "teams", "counts", "viewers");
     static final List<String> LOT_KEYS = List.of(
             "lotId",
             "player",
@@ -354,6 +358,25 @@ final class LiveLotTestHelper {
         return ((Number) state.get("seq")).longValue();
     }
 
+    /** FEAT-026: the {@code viewers} count of a live state (GET /live/state or SSE snapshot). */
+    static int viewersOf(Map<String, Object> state) {
+        assertThat(state).containsKey("viewers");
+        Object viewers = state.get("viewers");
+        assertThat(viewers).as("viewers must be an integer").isInstanceOfAny(Integer.class, Long.class);
+        return ((Number) viewers).intValue();
+    }
+
+    /**
+     * FEAT-026: a copy of a live state without {@code viewers}. Two reads of the live state taken with a different
+     * number of open streams (e.g. GET /live/state before a stream opens and that stream's snapshot) legitimately
+     * differ only in {@code viewers}; everything else must still be identical.
+     */
+    static Map<String, Object> withoutViewers(Map<String, Object> state) {
+        Map<String, Object> copy = new LinkedHashMap<>(state);
+        copy.remove("viewers");
+        return copy;
+    }
+
     // ------------------------------------------------------------------ contract assertions
 
     static void assertValidUuid(String lotId) {
@@ -367,6 +390,7 @@ final class LiveLotTestHelper {
         assertThat(state.get("seq")).isInstanceOf(Number.class);
         assertThat(((Number) state.get("seq")).longValue()).isGreaterThanOrEqualTo(0L);
         assertThat(state.get("auctionStatus")).isEqualTo(expectedAuctionStatus);
+        assertThat(viewersOf(state)).as("viewers (FEAT-026 BR-4: never negative)").isGreaterThanOrEqualTo(0);
     }
 
     static void assertCounts(Map<String, Object> state, int available, int inBidding, int sold, int unsold) {
