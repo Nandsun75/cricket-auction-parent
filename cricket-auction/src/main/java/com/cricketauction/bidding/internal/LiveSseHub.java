@@ -130,10 +130,11 @@ class LiveSseHub {
 
     @PostConstruct
     void startHeartbeat() {
-        long intervalMs = properties.heartbeatInterval().toMillis();
-        heartbeatScheduler.scheduleAtFixedRate(this::sendHeartbeatsSafe, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
-        long viewersMs = properties.viewersInterval().toMillis();
-        heartbeatScheduler.scheduleAtFixedRate(this::sendViewerCountsSafe, viewersMs, viewersMs, TimeUnit.MILLISECONDS);
+        // One tick (every 5 s, or at the heartbeat interval when shorter) writes the heartbeat comment to every
+        // stream, so closed streams are noticed and released, then sends changed viewer counts (FEAT-018 BR-5,
+        // FEAT-026 BR-3). Comments therefore arrive at least as often as the configured heartbeat interval.
+        long tickMs = properties.viewersInterval().toMillis();
+        heartbeatScheduler.scheduleAtFixedRate(this::tickSafe, tickMs, tickMs, TimeUnit.MILLISECONDS);
     }
 
     @PreDestroy
@@ -171,6 +172,8 @@ class LiveSseHub {
             if (keepOpen) {
                 session.register(snapshot.viewers());
             } else {
+                // A snapshot-only stream (COMPLETED auction) frees its slot now, so it never stays in the count.
+                session.releaseSlot();
                 session.emitter().complete();
             }
         } catch (IOException | RuntimeException e) {
@@ -291,31 +294,33 @@ class LiveSseHub {
         }
     }
 
-    private void sendHeartbeatsSafe() {
+    private void tickSafe() {
         try {
-            for (AuctionChannel channel : channels.values()) {
-                for (SseSession session : channel.snapshotSessions()) {
-                    if (session.isReleased()) {
-                        continue;
-                    }
-                    try {
-                        session.emitter().send(SseEmitter.event().comment("heartbeat"));
-                    } catch (IOException | IllegalStateException ignored) {
-                        session.releaseSlot();
-                        completeQuietly(session.emitter());
-                    }
-                }
-            }
+            tick();
         } catch (Throwable ignored) {
             // Keep daemon heartbeat scheduler alive across unexpected errors.
         }
     }
 
-    private void sendViewerCountsSafe() {
-        try {
-            sendViewerCounts();
-        } catch (Throwable ignored) {
-            // Keep daemon scheduler alive across unexpected errors.
+    /** Heartbeat first: a write to a closed stream fails and releases its slot before the count is taken. */
+    void tick() {
+        sendHeartbeats();
+        sendViewerCounts();
+    }
+
+    private void sendHeartbeats() {
+        for (AuctionChannel channel : channels.values()) {
+            for (SseSession session : channel.snapshotSessions()) {
+                if (session.isReleased()) {
+                    continue;
+                }
+                try {
+                    session.emitter().send(SseEmitter.event().comment("heartbeat"));
+                } catch (IOException | IllegalStateException ignored) {
+                    session.releaseSlot();
+                    completeQuietly(session.emitter());
+                }
+            }
         }
     }
 
