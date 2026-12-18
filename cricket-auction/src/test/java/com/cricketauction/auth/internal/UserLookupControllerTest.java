@@ -3,10 +3,14 @@ package com.cricketauction.auth.internal;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +44,9 @@ class UserLookupControllerTest {
 
     @MockitoBean
     UserDirectoryService users;
+
+    @MockitoBean
+    GuestService guests;
 
     @Test
     void returns200WithOnlyFirstAndLastName() throws Exception {
@@ -131,5 +138,43 @@ class UserLookupControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
         verifyNoInteractions(users);
+    }
+
+    // ------------------------------------------------------------- FEAT-029 BR-4: guest lookup limit
+
+    @Test
+    void aGuestLookupIsCountedBeforeTheLookupAndARegisteredOneIsNot() throws Exception {
+        when(users.lookupByPhone("+919876500001")).thenReturn(new UserLookupResponse("Ravi", "Kumar"));
+
+        mvc.perform(get("/api/v1/users/lookup").param("phone", "9876500001")
+                        .with(jwt().jwt(j -> j.subject("41").claim("guest", true)).authorities(AUCTIONEER)))
+                .andExpect(status().isOk());
+        verify(guests).countGuestLookup(41L);
+
+        mvc.perform(get("/api/v1/users/lookup").param("phone", "9876500001")
+                        .with(jwt().jwt(j -> j.subject("7")).authorities(AUCTIONEER)))
+                .andExpect(status().isOk());
+        verify(guests, never()).countGuestLookup(7L);
+    }
+
+    @Test
+    void aGuestOverTheDailyLimitGets429LookupRateLimitedWithoutALookup() throws Exception {
+        doThrow(new ApiException(HttpStatus.TOO_MANY_REQUESTS, "LOOKUP_RATE_LIMITED", "Too many lookups today.")
+                .withRetryAfter(3600)).when(guests).countGuestLookup(41L);
+
+        mvc.perform(get("/api/v1/users/lookup").param("phone", "9876500001")
+                        .with(jwt().jwt(j -> j.subject("41").claim("guest", true)).authorities(AUCTIONEER)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "3600"))
+                .andExpect(jsonPath("$.errorCode").value("LOOKUP_RATE_LIMITED"));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void anInvalidPhoneFromAGuestIsNotCounted() throws Exception {
+        mvc.perform(get("/api/v1/users/lookup").param("phone", "abc")
+                        .with(jwt().jwt(j -> j.subject("41").claim("guest", true)).authorities(AUCTIONEER)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(guests, users);
     }
 }

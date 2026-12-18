@@ -70,6 +70,25 @@ class AuctionService {
 
     @Transactional
     AuctionResponse create(long ownerUserId, AuctionValidator.ValidAuction valid) {
+        return insertAuction(ownerUserId, valid);
+    }
+
+    /**
+     * Create for a guest (FEAT-029 BR-3, ADR-0026): a guest owns at most one auction that is not COMPLETED, else
+     * 409 GUEST_AUCTION_LIMIT. The check runs under a per-owner lock so concurrent creates cannot both pass.
+     */
+    @Transactional
+    AuctionResponse createAsGuest(long ownerUserId, AuctionValidator.ValidAuction valid) {
+        repository.lockOwnerForCreate(ownerUserId);
+        if (repository.countNotCompletedByOwner(ownerUserId) > 0) {
+            FinalLog.event("domain", "auction.guest-limit");
+            throw new ApiException(HttpStatus.CONFLICT, "GUEST_AUCTION_LIMIT",
+                    "A guest can have one auction at a time. Complete it, or register to create more.");
+        }
+        return insertAuction(ownerUserId, valid);
+    }
+
+    private AuctionResponse insertAuction(long ownerUserId, AuctionValidator.ValidAuction valid) {
         Instant now = nowMicros();
         AuctionValidator.validateStartTimeRange(valid.scheduledStartAt(), now);
 

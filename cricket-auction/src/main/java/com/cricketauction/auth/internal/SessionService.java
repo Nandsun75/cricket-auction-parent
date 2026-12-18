@@ -99,8 +99,9 @@ class SessionService {
                 now.plus(refresh.inactivityLifetime()), graceUsedAt)) {
             throw invalidRefresh();
         }
-        return new TokenService.Tokens(tokens.accessToken(row.userId(), now), tokens.accessTtlSeconds(),
-                refreshToken);
+        String accessToken = row.guest() ? tokens.accessToken(row.userId(), true, now)
+                : tokens.accessToken(row.userId(), now);
+        return new TokenService.Tokens(accessToken, tokens.accessTtlSeconds(), refreshToken);
     }
 
     private static ApiException invalidRefresh() {

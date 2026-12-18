@@ -1,6 +1,7 @@
 package com.cricketauction.player.internal;
 
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.player.ChosenPutUp;
 import com.cricketauction.player.PlayerLot;
 import com.cricketauction.player.PlayerLots;
 import com.cricketauction.player.PlayerStatusCounts;
@@ -35,6 +36,27 @@ class DefaultPlayerLots implements PlayerLots {
             throw new ApiException(HttpStatus.CONFLICT, "LOT_ALREADY_OPEN",
                     "Another player is already in bidding for this auction.");
         }
+    }
+
+    @Override
+    @Transactional
+    public ChosenPutUp putUp(long auctionId, long playerId) {
+        if (playerId <= 0) {
+            return new ChosenPutUp.NotFound();
+        }
+        Optional<PlayerRow> putUp;
+        try {
+            putUp = repository.putUpChosen(auctionId, playerId, nowMicros());
+        } catch (DuplicateKeyException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "LOT_ALREADY_OPEN",
+                    "Another player is already in bidding for this auction.");
+        }
+        if (putUp.isPresent()) {
+            return new ChosenPutUp.PutUp(putUp.get().toLot());
+        }
+        return repository.findByAuctionAndId(auctionId, playerId)
+                .<ChosenPutUp>map(row -> new ChosenPutUp.NotAvailable(row.status()))
+                .orElseGet(ChosenPutUp.NotFound::new);
     }
 
     @Override
