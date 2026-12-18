@@ -10,8 +10,11 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.json.JsonMapper;
 
 class LotValidatorTest {
 
@@ -105,6 +108,82 @@ class LotValidatorTest {
                     @SuppressWarnings("unchecked")
                     List<Map<String, String>> errors = (List<Map<String, String>>) api.properties().get("fieldErrors");
                     assertThat(errors).hasSize(3);
+                });
+    }
+
+    // ------------------------------------------------------------------ FEAT-024: optional put-up body
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String JSON_TYPE = "application/json";
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+        // no body or no JSON Content-Type -> random pick, body ignored (FEAT-007 behaviour)
+        "application/json, NULL",
+        "application/json, '   '",
+        "NULL, '{\"playerId\":5}'",
+        "text/plain, '{\"playerId\":5}'",
+        "text/plain, 'arbitrary non-json body'",
+        "not a media type, '{\"playerId\":5}'",
+        // JSON without a playerId -> random pick
+        "application/json, 'null'",
+        "application/json, '{}'",
+        "application/json, '{\"playerId\":null}'",
+        "application/json, '{\"openingPrice\":999999,\"extra\":\"ignored\"}'"
+    })
+    void putUpWithoutAChoiceIsARandomPick(String contentType, String body) {
+        assertThat(LotValidator.validatePutUp(JSON, contentType, body)).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "application/json, '{\"playerId\":41}', 41",
+        "application/json;charset=UTF-8, '{\"playerId\":41,\"extra\":true}', 41",
+        "application/problem+json, '{\"playerId\":41}', 41",
+        "application/json, '{\"playerId\":\"41\"}', 41",
+        "application/json, '{\"playerId\":9223372036854775807}', 9223372036854775807"
+    })
+    void putUpReadsTheChosenPlayerId(String contentType, String body, long expected) {
+        assertThat(LotValidator.validatePutUp(JSON, contentType, body)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"playerId\":0}",
+        "{\"playerId\":-3}",
+        "{\"playerId\":92233720368547758070}",
+        "{\"playerId\":\"0b6f2c1e-9d7a-4f1b-8f3e-2a1c5d6e7f80\"}",
+        "{\"playerId\":\"\"}",
+        "{\"playerId\":\"041\"}",
+        "{\"playerId\":\"-41\"}"
+    })
+    void putUpTreatsUnknownIdsAsAPlayerThatDoesNotExist(String body) {
+        assertThat(LotValidator.validatePutUp(JSON, JSON_TYPE, body)).isEqualTo(LotValidator.NO_SUCH_PLAYER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{bad", "[]", "\"str\"", "41", "{\"playerId\":41"})
+    void putUpRejectsMalformedOrNonObjectJson(String body) {
+        assertThatThrownBy(() -> LotValidator.validatePutUp(JSON, JSON_TYPE, body))
+                .isInstanceOfSatisfying(ApiException.class, api -> {
+                    assertThat(api.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(api.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(api.properties()).doesNotContainKey("fieldErrors");
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"playerId\":41.5}", "{\"playerId\":41.0}", "{\"playerId\":true}",
+        "{\"playerId\":[41]}", "{\"playerId\":{\"id\":41}}"
+    })
+    void putUpRejectsAPlayerIdOfTheWrongJsonType(String body) {
+        assertThatThrownBy(() -> LotValidator.validatePutUp(JSON, JSON_TYPE, body))
+                .isInstanceOfSatisfying(ApiException.class, api -> {
+                    assertThat(api.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(api.errorCode()).isEqualTo("VALIDATION_FAILED");
+                    assertThat(api.properties().get("fieldErrors")).isEqualTo(
+                            List.of(Map.of("field", "playerId", "message", "must be an integer")));
                 });
     }
 }

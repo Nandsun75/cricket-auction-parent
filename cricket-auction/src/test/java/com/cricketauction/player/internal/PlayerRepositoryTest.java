@@ -170,6 +170,47 @@ class PlayerRepositoryTest {
     }
 
     @Test
+    void putsUpOnlyTheChosenAvailablePlayerOfTheAuction() {
+        long auction = 4101L;
+        long otherAuction = 4102L;
+        long chosen = repo.insert(auction, player("Rohit", 2_000L), null, NOW);
+        long sold = repo.insert(auction, player("Virat", 3_000L), null, NOW);
+        long next = repo.insert(auction, player("Shubman", null), null, NOW);
+        long spare = repo.insert(auction, player("Rishabh", null), null, NOW);
+        long foreign = repo.insert(otherAuction, player("Jasprit", null), null, NOW);
+
+        // FEAT-024 AC-4: a player of another auction is never matched
+        assertThat(repo.putUpChosen(auction, foreign, NOW.plusSeconds(1))).isEmpty();
+        assertThat(repo.findByAuctionAndId(otherAuction, foreign).orElseThrow().status())
+                .isEqualTo(PlayerStatus.AVAILABLE);
+
+        // AC-1: the chosen AVAILABLE player goes IN_BIDDING, version bumped, the others untouched
+        PlayerRow put = repo.putUpChosen(auction, chosen, NOW.plusSeconds(2)).orElseThrow();
+        assertThat(put.id()).isEqualTo(chosen);
+        assertThat(put.status()).isEqualTo(PlayerStatus.IN_BIDDING);
+        assertThat(put.version()).isEqualTo(1L);
+        assertThat(repo.statusCounts(auction)).isEqualTo(new PlayerStatusCounts(3, 1, 0, 0));
+
+        // BR-4 / AC-3: guarded by status = 'AVAILABLE' -> IN_BIDDING, UNSOLD and SOLD players are not matched
+        assertThat(repo.putUpChosen(auction, chosen, NOW.plusSeconds(3))).isEmpty();
+        assertThat(repo.markUnsold(auction, chosen, NOW.plusSeconds(4))).isEqualTo(1);
+        assertThat(repo.putUpChosen(auction, chosen, NOW.plusSeconds(5))).isEmpty();
+        markSold(sold, 77L, 3_000L, NOW.plusSeconds(6));
+        assertThat(repo.putUpChosen(auction, sold, NOW.plusSeconds(7))).isEmpty();
+
+        // One IN_BIDDING per auction (unique partial index): a second chosen player is refused by the database.
+        // Last statement on purpose: the failed insert aborts this test's transaction.
+        assertThat(repo.putUpChosen(auction, next, NOW.plusSeconds(8))).isPresent();
+        assertThat(repo.statusCounts(auction)).isEqualTo(new PlayerStatusCounts(1, 1, 1, 1));
+        assertThatThrownBy(() -> repo.putUpChosen(auction, spare, NOW.plusSeconds(9)))
+                .isInstanceOf(DuplicateKeyException.class);
+    }
+
+    private static PlayerValidator.ValidPlayer player(String firstName, Long basePrice) {
+        return new PlayerValidator.ValidPlayer(firstName, null, PlayerRole.BATSMAN, null, basePrice);
+    }
+
+    @Test
     void storesUserLinksAndReportsTheLinkedUsersAuctions() {
         long auction = 4001L;
         long otherAuction = 4002L;
