@@ -100,6 +100,7 @@ class RetentionComponentTest {
         long p1 = players.get(0);
         long p2 = players.get(1);
         long p3 = players.get(2);
+        long p4 = players.get(3);
 
         // Ownership and validation
         HttpResponse<String> notOwner = send("POST", retainedPath(auction, teamA), otherToken,
@@ -156,12 +157,16 @@ class RetentionComponentTest {
                 "{\"playerId\":" + p3 + ",\"price\":20000}");
         assertThat(overBudget.statusCode()).isEqualTo(409);
         assertThat(errorCode(overBudget)).isEqualTo("PURSE_CHECK_FAILED");
+        assertThat(purse(teamB)).containsEntry("spent", 0L).containsEntry("squadSize", 0L);
+        assertThat(send("POST", retainedPath(auction, teamB), token,
+                "{\"playerId\":" + p3 + ",\"price\":10000}").statusCode()).isEqualTo(201);
+        // 5,000 more leaves 0 for the one player team B still needs at min bid 1,000 (BR-4)
         HttpResponse<String> squadShort = send("POST", retainedPath(auction, teamB), token,
-                "{\"playerId\":" + p3 + ",\"price\":14000}");
+                "{\"playerId\":" + p4 + ",\"price\":5000}");
         assertThat(squadShort.statusCode()).isEqualTo(409);
         assertThat(errorCode(squadShort)).isEqualTo("PURSE_CHECK_FAILED");
-        assertThat(purse(teamB)).containsEntry("spent", 0L).containsEntry("squadSize", 0L);
-        assertThat(playerStatus(p3)).isEqualTo("AVAILABLE");
+        assertThat(purse(teamB)).containsEntry("spent", 10_000L).containsEntry("squadSize", 1L);
+        assertThat(playerStatus(p4)).isEqualTo("AVAILABLE");
 
         // Change: old price given back, new price taken
         HttpResponse<String> changed = send("PUT", retainedPath(auction, teamA) + "/" + p2, token,
@@ -210,16 +215,16 @@ class RetentionComponentTest {
         assertThat(rejectedByDatabase(() -> jdbc.sql("UPDATE auction_auction SET max_retained_per_team = 5 "
                 + "WHERE id = :id").param("id", auctionId).update())).isTrue();
 
-        // Start: R = (T − 1) × M + m − r = 1 × 4 + 3 − 1 = 6; 8 players are not SOLD
+        // Start: R = (T − 1) × M + m − r = 1 × 4 + 3 − 2 = 5; 7 players are not SOLD
         JsonNode readiness = json(send("GET", "/api/v1/auctions/" + auction, token, null)).get("startReadiness");
-        assertThat(readiness.get("minPlayersToStart").asInt()).isEqualTo(6);
-        assertThat(readiness.get("players").asInt()).isEqualTo(8);
+        assertThat(readiness.get("minPlayersToStart").asInt()).isEqualTo(5);
+        assertThat(readiness.get("players").asInt()).isEqualTo(7);
         assertThat(readiness.get("eligible").asBoolean()).isTrue();
         HttpResponse<String> started = send("POST", "/api/v1/auctions/" + auction + "/start", token, null);
         assertThat(started.statusCode()).as(started.body()).isEqualTo(200);
 
         HttpResponse<String> lateRetain = send("POST", retainedPath(auction, teamB), token,
-                "{\"playerId\":" + p3 + ",\"price\":2000}");
+                "{\"playerId\":" + p4 + ",\"price\":2000}");
         assertThat(lateRetain.statusCode()).isEqualTo(409);
         assertThat(errorCode(lateRetain)).isEqualTo("AUCTION_LOCKED");
         HttpResponse<String> lateRelease = send("DELETE", retainedPath(auction, teamA) + "/" + p2, token, null);
@@ -238,11 +243,11 @@ class RetentionComponentTest {
         assertThat(teamAJson.get("purse").get("squadSize").asInt()).isEqualTo(1);
 
         // LIVE lots never pick the retained player
-        for (int i = 0; i < 7; i++) { // one player stays AVAILABLE so the pool never runs dry
+        for (int i = 0; i < 6; i++) { // one player stays AVAILABLE so the pool never runs dry
             HttpResponse<String> putUp = send("POST", "/api/v1/auctions/" + auction + "/lots", token, null);
             assertThat(putUp.statusCode()).as(putUp.body()).isEqualTo(201);
             JsonNode lot = json(putUp).get("lot");
-            assertThat(lot.get("player").get("id").asLong()).isNotEqualTo(p2);
+            assertThat(lot.get("player").get("id").asLong()).isNotIn(p2, p3);
             HttpResponse<String> unsold = send("POST", "/api/v1/auctions/" + auction + "/lots/current/unsold",
                     token, "{\"lotId\":\"" + lot.get("lotId").asString() + "\",\"version\":0}");
             assertThat(unsold.statusCode()).as(unsold.body()).isEqualTo(200);
@@ -256,20 +261,21 @@ class RetentionComponentTest {
         for (JsonNode item : results.get("items")) {
             if (item.get("playerId").asLong() == p2) {
                 p2Result = item;
+            } else if (item.get("playerId").asLong() == p3) {
+                assertThat(item.get("retained").asBoolean()).isTrue();
             } else {
-                assertThat(item.get("retained").asBoolean()).isFalse();
+                assertThat(item.has("retained")).as("retained is shown only on retained players").isFalse();
             }
         }
         assertThat(p2Result).isNotNull();
         assertThat(p2Result.get("result").asString()).isEqualTo("SOLD");
         assertThat(p2Result.get("retained").asBoolean()).isTrue();
         assertThat(p2Result.get("soldPrice").asLong()).isEqualTo(5_000L);
-        assertThat(p2Result.has("captaincy")).isTrue();
-        assertThat(p2Result.get("captaincy").isNull()).isTrue();
+        assertThat(p2Result.has("captaincy")).as("captaincy null until FEAT-028").isFalse();
 
         JsonNode mvp = json(send("GET", "/api/v1/auctions/" + auction + "/results/mvp?size=50", token, null));
         for (JsonNode item : mvp.get("items")) {
-            assertThat(item.get("playerId").asLong()).isNotEqualTo(p2);
+            assertThat(item.get("playerId").asLong()).isNotIn(p2, p3);
         }
 
         HttpResponse<String> card = send("GET", "/api/v1/auctions/" + auction + "/results/players/" + p2, null, null);

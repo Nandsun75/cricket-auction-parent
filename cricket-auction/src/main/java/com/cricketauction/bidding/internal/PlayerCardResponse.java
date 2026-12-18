@@ -9,6 +9,8 @@ import java.util.List;
 /**
  * Player card of a completed auction (FEAT-020 BR-3, BR-4). Never carries the player's phone (BR-6).
  * A retained player (FEAT-027 BR-10, ADR-0027) is SOLD with {@code retained: true}, no bids and an empty history.
+ * {@code retained} and {@code captaincy} appear only on a retained player's card, so every other card keeps exactly
+ * the FEAT-020 BR-3 keys.
  */
 record PlayerCardResponse(
         long playerId,
@@ -23,8 +25,8 @@ record PlayerCardResponse(
         SoldTeam soldTeam,
         int bidCount,
         List<HistoryEntry> history,
-        boolean retained,
-        @JsonInclude(JsonInclude.Include.ALWAYS) Captaincy captaincy) {
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean retained,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Captaincy captaincy) {
 
     static final String SOLD = "SOLD";
     static final String UNSOLD = "UNSOLD";
