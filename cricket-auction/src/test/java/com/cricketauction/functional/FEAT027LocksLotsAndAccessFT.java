@@ -142,7 +142,8 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
         retain(f.token(), f.id(), f.team(0), f.player(1), 1_000L).then().statusCode(201);
         retain(f.token(), f.id(), f.team(1), f.player(2), 1_000L).then().statusCode(201);
 
-        assertValidationFailed(setMaxRetained(f, 1));
+        // AC-9 gives 409 (VALIDATION_FAILED) for this case
+        assertProblem(setMaxRetained(f, 1), 409, "VALIDATION_FAILED");
         assertThat(((Number) getAuction(f.token(), f.id()).path("maxRetainedPerTeam")).intValue()).isEqualTo(3);
 
         // equal to the largest count is fine
@@ -257,7 +258,8 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
                 assertThat(team).isEqualTo(id == f.player(0) ? a : b);
                 assertThat(((Number) item.get("soldPrice")).longValue()).isEqualTo(id == f.player(0) ? 50_000L : 30_000L);
             } else {
-                assertThat(item.get("retained")).as("retained of %d", id).isEqualTo(false);
+                // the card omits the key when false (DEF-11 undecided): only require that it is not true
+                assertThat(item.get("retained")).as("retained of %d", id).isNotEqualTo(true);
             }
         }
 

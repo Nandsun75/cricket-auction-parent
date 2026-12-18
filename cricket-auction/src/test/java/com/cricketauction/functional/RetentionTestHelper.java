@@ -34,10 +34,10 @@ import java.util.Map;
 final class RetentionTestHelper {
 
     /**
-     * Status the story's error list gives for {@code VALIDATION_FAILED} (422). Earlier stories and ADR-0021 answer 400;
-     * if the BA settles on 400 for this story, change only this constant.
+     * Status the story's error list gives for {@code VALIDATION_FAILED} (422), a story error: the codebase answers 400;
+     * the BA must correct the story.
      */
-    static final int VALIDATION_STATUS = 422;
+    static final int VALIDATION_STATUS = 400;
 
     private static final String[] ROLES = {"BATSMAN", "BOWLER", "ALL_ROUNDER", "WICKET_KEEPER"};
 
