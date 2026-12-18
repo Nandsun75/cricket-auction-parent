@@ -32,6 +32,22 @@ public final class ImageUpload {
             String tooLargeMessage,
             String invalidTypeCode,
             String invalidTypeMessage) {
+        return validate(file, tooLargeCode, tooLargeMessage, invalidTypeCode, invalidTypeMessage,
+                HttpStatus.BAD_REQUEST, false);
+    }
+
+    /**
+     * Same checks with a chosen status for the invalid-type error and optional WebP acceptance
+     * (auction image, FEAT-025: 415 {@code IMAGE_INVALID_TYPE}, PNG / JPEG / WebP).
+     */
+    public static ValidatedImage validate(
+            MultipartFile file,
+            String tooLargeCode,
+            String tooLargeMessage,
+            String invalidTypeCode,
+            String invalidTypeMessage,
+            HttpStatus invalidTypeStatus,
+            boolean allowWebp) {
         if (file == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.")
                     .withProperty("fieldErrors", List.of(Map.of("field", "file", "message", "is required")));
@@ -43,7 +59,7 @@ public final class ImageUpload {
         try {
             bytes = file.getBytes();
         } catch (IOException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, invalidTypeCode, invalidTypeMessage);
+            throw new ApiException(invalidTypeStatus, invalidTypeCode, invalidTypeMessage);
         }
         if (bytes.length > MAX_BYTES) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, tooLargeCode, tooLargeMessage);
@@ -54,7 +70,16 @@ public final class ImageUpload {
         if (isPng(bytes)) {
             return new ValidatedImage("image/png", ".png", bytes);
         }
-        throw new ApiException(HttpStatus.BAD_REQUEST, invalidTypeCode, invalidTypeMessage);
+        if (allowWebp && isWebp(bytes)) {
+            return new ValidatedImage("image/webp", ".webp", bytes);
+        }
+        throw new ApiException(invalidTypeStatus, invalidTypeCode, invalidTypeMessage);
+    }
+
+    private static boolean isWebp(byte[] bytes) {
+        return bytes.length >= 12
+                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
     }
 
     private static boolean isJpeg(byte[] bytes) {

@@ -64,6 +64,25 @@ class AuctionRepositoryTest {
     }
 
     @Test
+    void imageIsSetReplacedAndKeepsVersionAndUrlChanges() {
+        long id = repo.insert(301L, "ImageAuc0001", sample("Image League", NOW.plusSeconds(3600)), NOW);
+        assertThat(repo.findByPublicId("ImageAuc0001").orElseThrow().imageUrl()).isNull();
+        assertThat(repo.findImage("ImageAuc0001").orElseThrow().key()).isNull();
+        assertThat(repo.findImageKey(id)).isEmpty();
+
+        assertThat(repo.updateImage(id, "auctions/1/image/first.png", "image/png", NOW.plusSeconds(1))).isEqualTo(1);
+        AuctionRow first = repo.findByPublicId("ImageAuc0001").orElseThrow();
+        assertThat(first.imageUrl()).isEqualTo("/api/v1/auctions/ImageAuc0001/image?v=first");
+        assertThat(first.version()).isEqualTo(0L);
+
+        repo.updateImage(id, "auctions/1/image/second.webp", "image/webp", NOW.plusSeconds(2));
+        assertThat(repo.findByPublicId("ImageAuc0001").orElseThrow().imageUrl())
+                .isEqualTo("/api/v1/auctions/ImageAuc0001/image?v=second");
+        assertThat(repo.findImageKey(id)).contains("auctions/1/image/second.webp");
+        assertThat(repo.findImage("not-a-public-id")).isEmpty();
+    }
+
+    @Test
     void listOrdersLiveThenDraftThenCompletedWithTiesByIdAndSupportsParticipationAndStatusFilters() {
         long owner = 202L;
         long otherOwner = 203L;
