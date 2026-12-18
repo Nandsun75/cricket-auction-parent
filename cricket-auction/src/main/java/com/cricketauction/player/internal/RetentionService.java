@@ -108,14 +108,16 @@ class RetentionService {
         long teamId = requireTeam(auction, rawTeamId);
         PlayerRow player = requireRetainedBy(auction, teamId, rawPlayerId);
         RetentionValidator.validateAtLeastMinBid(valid.price(), auction.minBid());
-        requireCaptaincyFree(auction, teamId, player.id(), valid.captaincy());
+        if (valid.captaincyPresent()) {
+            requireCaptaincyFree(auction, teamId, player.id(), valid.captaincy());
+        }
 
         long oldPrice = player.soldPrice();
         teamPurses.refundPurchase(auction.id(), teamId, oldPrice);
         TeamPurse purse = teamPurses.recordPurchase(auction.id(), teamId, valid.price());
         requireMinimumSquadAffordable(auction, teamId, purse);
         repository.changeRetainedPrice(auction.id(), player.id(), teamId, valid.price(), nowMicros());
-        if (valid.captaincy() != player.captaincy()) {
+        if (valid.captaincyPresent() && valid.captaincy() != player.captaincy()) {
             repository.setCaptaincy(auction.id(), player.id(), teamId, valid.captaincy(), nowMicros());
         }
         FinalLog.event("domain", "player.retained.changed",

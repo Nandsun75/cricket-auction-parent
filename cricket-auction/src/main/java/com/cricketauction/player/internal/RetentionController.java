@@ -2,6 +2,7 @@ package com.cricketauction.player.internal;
 
 import io.swagger.v3.oas.annotations.Operation;
 import java.net.URI;
+import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -51,16 +52,16 @@ class RetentionController {
     @PutMapping(value = "/{playerId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
     @Operation(summary = "Change a retained player's price and captaincy (DRAFT only)",
-            description = "Body { price, captaincy }; captaincy replaces the current one and null clears it "
+            description = "Body { price, captaincy }; captaincy replaces the current one, null clears it, a missing key keeps it "
                     + "(409 CAPTAINCY_TAKEN if taken). The difference is taken from or refunded to the "
                     + "team's purse.")
     PlayerResponse change(
             @PathVariable String id,
             @PathVariable String teamId,
             @PathVariable String playerId,
-            @RequestBody ChangeRetainedRequest request,
+            @RequestBody Map<String, Object> body,
             @AuthenticationPrincipal Jwt jwt) {
-        RetentionValidator.ValidChange valid = RetentionValidator.validateChange(request);
+        RetentionValidator.ValidChange valid = RetentionValidator.validateChange(ChangeRetainedRequest.from(body));
         return retentions.change(id, teamId, playerId, userId(jwt), valid);
     }
 

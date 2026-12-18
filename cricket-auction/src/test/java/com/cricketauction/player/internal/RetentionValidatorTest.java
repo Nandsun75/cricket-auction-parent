@@ -48,6 +48,17 @@ class RetentionValidatorTest {
     }
 
     @Test
+    void aMissingCaptaincyKeyIsNotTheSameAsAnExplicitNull() {
+        assertThat(RetentionValidator.validateChange(ChangeRetainedRequest.from(Map.of("price", 20_000)))
+                .captaincyPresent()).isFalse();
+        Map<String, Object> explicitNull = new java.util.HashMap<>();
+        explicitNull.put("price", 20_000);
+        explicitNull.put("captaincy", null);
+        assertThat(RetentionValidator.validateChange(ChangeRetainedRequest.from(explicitNull)).captaincyPresent())
+                .isTrue();
+    }
+
+    @Test
     void priceMustBeAJsonIntegerFrom1To1BillionAndRound() {
         for (Object bad : List.of("20000", 20_000.5, 0, -1_000, 2_000_000_000L, 1_500, 12_000,
                 new BigInteger("99999999999999999999"), true)) {
