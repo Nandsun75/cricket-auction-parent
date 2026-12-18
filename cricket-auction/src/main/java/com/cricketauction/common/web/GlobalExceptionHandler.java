@@ -110,6 +110,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                     .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "LOGO_TOO_LARGE",
                             "Logo must be at most 5 MB."));
         }
+        if (isAuctionImage(uri)) {
+            return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                    .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "IMAGE_TOO_LARGE",
+                            "The image must be at most 5 MB."));
+        }
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                 .body(problem(e, HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE",
                         "Photo must be at most 5 MB."));
@@ -117,6 +122,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static boolean isBulkUpload(String uri) {
         return uri != null && uri.matches("^/api/v1/auctions/[^/]+/players/bulk/?$");
+    }
+
+    private static boolean isAuctionImage(String uri) {
+        return uri != null && uri.matches("^/api/v1/auctions/[^/]+/image/?$");
     }
 
     private static boolean isTeamLogo(String uri) {
