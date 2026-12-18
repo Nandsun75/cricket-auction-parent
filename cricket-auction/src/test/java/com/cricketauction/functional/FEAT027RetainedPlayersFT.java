@@ -324,7 +324,7 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
         long p = f.player(0);
         retain(f.token(), f.id(), a, p, 20_000L).then().statusCode(201);
 
-        assertRetainedPlayer(changePrice(f.token(), f.id(), a, p, 30_000L), 200, p, a, 25_000L);
+        assertRetainedPlayer(changePrice(f.token(), f.id(), a, p, 30_000L), 200, p, a, 30_000L);
         assertRetainedPlayer(player(f, p), p, a, 30_000L);
         List<Map<String, Object>> squad = listPlayersBySoldTeamId(f.token(), f.id(), a).path("$");
         assertThat(squad).hasSize(1);
