@@ -8,8 +8,10 @@ import static com.cricketauction.functional.AuctionImageTestHelper.imagePath;
 import static com.cricketauction.functional.AuctionImageTestHelper.putImage;
 import static com.cricketauction.functional.AuctionImageTestHelper.upload;
 import static com.cricketauction.functional.AuctionImageTestHelper.view;
+import static com.cricketauction.functional.AuctionTestHelper.createAuction;
 import static com.cricketauction.functional.AuctionTestHelper.randomForgedSub;
 import static com.cricketauction.functional.AuctionTestHelper.signedJwt;
+import static com.cricketauction.functional.AuctionTestHelper.validCreateBody;
 import static com.cricketauction.functional.CompleteAuctionTestHelper.complete;
 import static com.cricketauction.functional.CompleteAuctionTestHelper.completedFixture;
 import static com.cricketauction.functional.CompleteAuctionTestHelper.draftFixture;
@@ -138,6 +140,43 @@ class FEAT025AccessStateAndConcurrencyFT extends FunctionalTestBase {
         assertServes(id, "image/png", png); // anonymous
         assertProblem(
                 given().header("Authorization", "Bearer abc.def.ghi").get(imagePath(id)), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
+    @Tag("AC-5")
+    @Tag("BR-2")
+    void nonOwnerWithAnInvalidOrOversizedFileGets403Not415Or413() {
+        TestUser a = registerUserAccount("Asha", "Rao");
+        TestUser b = registerUserAccount("Bala", "Nair");
+        String id = draftAuction(a);
+
+        assertProblem(
+                putImage(b.accessToken(), id, PlayerTestHelper.samplePdf(), "a.png", "image/png"),
+                403,
+                "NOT_AUCTION_OWNER");
+        assertProblem(
+                putImage(b.accessToken(), id, validPngOfExactSize(6 * 1024 * 1024), "big.png", "image/png"),
+                403,
+                "NOT_AUCTION_OWNER");
+        assertProblem(
+                putImage(b.accessToken(), id, new byte[0], "e.png", "image/png"), 403, "NOT_AUCTION_OWNER");
+        assertNoImage(id);
+    }
+
+    @Test
+    @Tag("AC-5")
+    @Tag("BR-2")
+    void aGuestWhoOwnsTheAuctionCanUploadAndAnotherGuestCannot() {
+        TestUser owner = GuestTestHelper.freshGuest();
+        TestUser otherGuest = GuestTestHelper.freshGuest();
+        String id = createAuction(owner.accessToken(), validCreateBody()).path("id");
+        byte[] png = validPngOfExactSize(30_000);
+
+        assertProblem(putImage(otherGuest.accessToken(), id, png, "a.png", "image/png"), 403, "NOT_AUCTION_OWNER");
+        assertNoImage(id);
+
+        upload(owner.accessToken(), id, png, "a.png", "image/png");
+        assertServes(id, "image/png", png);
     }
 
     // ------------------------------------------------------------------ AC-6 and not found
@@ -275,11 +314,10 @@ class FEAT025AccessStateAndConcurrencyFT extends FunctionalTestBase {
                 () -> putImage(a.accessToken(), id, png, "a.png", "image/png"),
                 () -> putImage(a.accessToken(), id, jpeg, "b.jpg", "image/jpeg"));
 
-        // no server error; at least one upload wins (the other may also win, last write wins, or lose with 409)
+        // Q55: both uploads succeed, last one wins
         for (Response r : rs) {
-            assertThat(r.statusCode()).as(r.asString()).isIn(200, 409);
+            assertThat(r.statusCode()).as(r.asString()).isEqualTo(200);
         }
-        assertThat(rs.stream().filter(r -> r.statusCode() == 200).count()).isGreaterThanOrEqualTo(1);
 
         // the stored image is exactly one of the two uploads (never a mix), served with its own content type,
         // and the detail imageUrl matches the image that is served
