@@ -324,12 +324,14 @@ class LiveLotControllerTest {
                 AuctionStatus.DRAFT,
                 null,
                 List.of(new LiveTeamResponse(7L, "Hawks", null, 15_000L, 0, 4, null, null)),
-                new PlayerStatusCounts(7, 0, 0, 0));
+                new PlayerStatusCounts(7, 0, 0, 0),
+                0);
         when(lots.getLiveState(AUCTION_ID)).thenReturn(state);
 
         mvc.perform(get(STATE_URL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.auctionStatus").value("DRAFT"))
+                .andExpect(jsonPath("$.viewers").value(0))
                 .andExpect(jsonPath("$.lot").value((Object) null))
                 .andExpect(jsonPath("$.teams[0].maxBid").value((Object) null))
                 .andExpect(jsonPath("$.teams[0].canBid").value((Object) null));
@@ -395,6 +397,7 @@ class LiveLotControllerTest {
                         List.of(1000L, 1500L, 2500L),
                         500L),
                 List.of(new LiveTeamResponse(7L, "Hawks", null, 15_000L, 0, 4, 13_000L, true)),
-                new PlayerStatusCounts(6, 1, 0, 0));
+                new PlayerStatusCounts(6, 1, 0, 0),
+                2);
     }
 }
