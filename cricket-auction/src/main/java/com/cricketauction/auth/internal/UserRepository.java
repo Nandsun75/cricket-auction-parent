@@ -21,6 +21,10 @@ class UserRepository {
     record UserRow(long id, String firstName, String lastName) {
     }
 
+    /** The caller's own account for {@code GET /me}: the raw phone is {@code null} for a guest (ADR-0026). */
+    record ProfileRow(long id, String firstName, String lastName, String phoneE164, boolean guest) {
+    }
+
     private final JdbcClient jdbc;
 
     UserRepository(JdbcClient jdbc) {
@@ -37,6 +41,55 @@ class UserRepository {
                 .param("phone", phoneE164).param("first", firstName).param("last", lastName)
                 .param("now", Timestamp.from(now))
                 .query(USER_MAPPER).optional());
+    }
+
+    /** A guest account: no phone, kind GUEST (FEAT-029, ADR-0026). */
+    UserRow insertGuest(String firstName, String lastName, Instant now) {
+        return FinalLog.timed("db", "auth.user.insertGuest", () -> jdbc
+                .sql("insert into auth_user(kind, phone_e164, first_name, last_name, created_at, last_login_at) "
+                        + "values ('GUEST', null, :first, :last, :now, :now) "
+                        + "returning id, first_name, last_name")
+                .param("first", firstName).param("last", lastName)
+                .param("now", Timestamp.from(now))
+                .query(USER_MAPPER).single());
+    }
+
+    Optional<ProfileRow> findProfile(long id) {
+        return FinalLog.timed("db", "auth.user.findProfile", () -> jdbc
+                .sql("select id, first_name, last_name, phone_e164, kind = 'GUEST' as guest from auth_user "
+                        + "where id = :id")
+                .param("id", id)
+                .query((rs, n) -> new ProfileRow(rs.getLong("id"), rs.getString("first_name"),
+                        rs.getString("last_name"), rs.getString("phone_e164"), rs.getBoolean("guest")))
+                .optional());
+    }
+
+    /**
+     * Guests with no activity since {@code inactiveSince}: neither their creation nor the last use of any of
+     * their sessions (a refresh or logout) is newer (BR-6). Ids above {@code afterId}, ascending, at most
+     * {@code limit} (keyset paging, so guests kept for their auctions do not come back in the next page).
+     */
+    List<Long> findInactiveGuestIds(Instant inactiveSince, long afterId, int limit) {
+        return FinalLog.timed("db", "auth.user.findInactiveGuests", () -> jdbc
+                .sql("select u.id from auth_user u where u.kind = 'GUEST' and u.id > :afterId "
+                        + "and u.last_login_at < :since and not exists (select 1 from auth_refresh_token t "
+                        + "where t.user_id = u.id and t.last_used_at >= :since) "
+                        + "order by u.id limit :limit")
+                .param("since", Timestamp.from(inactiveSince)).param("afterId", afterId).param("limit", limit)
+                .query(Long.class).list());
+    }
+
+    /** Deletes the given guests if they are still inactive; sessions and lookup counters go with them. */
+    int deleteInactiveGuests(Collection<Long> ids, Instant inactiveSince) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return FinalLog.timed("db", "auth.user.deleteGuests", () -> jdbc
+                .sql("delete from auth_user u where u.id in (:ids) and u.kind = 'GUEST' "
+                        + "and u.last_login_at < :since and not exists (select 1 from auth_refresh_token t "
+                        + "where t.user_id = u.id and t.last_used_at >= :since)")
+                .param("ids", ids).param("since", Timestamp.from(inactiveSince))
+                .update());
     }
 
     boolean existsByPhone(String phoneE164) {

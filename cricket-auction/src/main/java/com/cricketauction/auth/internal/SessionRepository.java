@@ -13,7 +13,13 @@ class SessionRepository {
 
     /** A session row locked for a refresh or logout; the hashes are never logged. */
     record SessionRow(long id, long userId, byte[] tokenHash, Instant rotatedAt, Instant graceUsedAt,
-                      Instant expiresAt, Instant revokedAt) {
+                      Instant expiresAt, Instant revokedAt, boolean guest) {
+
+        /** A registered user's session. */
+        SessionRow(long id, long userId, byte[] tokenHash, Instant rotatedAt, Instant graceUsedAt,
+                   Instant expiresAt, Instant revokedAt) {
+            this(id, userId, tokenHash, rotatedAt, graceUsedAt, expiresAt, revokedAt, false);
+        }
     }
 
     private final JdbcClient jdbc;
@@ -46,15 +52,18 @@ class SessionRepository {
      */
     Optional<SessionRow> findForUpdate(byte[] hash) {
         return FinalLog.timed("db", "auth.session.findForRefresh", () -> jdbc
-                .sql("select id, user_id, token_hash, rotated_at, grace_used_at, expires_at, revoked_at "
-                        + "from auth_refresh_token where token_hash = :hash or previous_token_hash = :hash "
-                        + "order by expires_at desc limit 1 for update")
+                .sql("select t.id, t.user_id, t.token_hash, t.rotated_at, t.grace_used_at, t.expires_at, "
+                        + "t.revoked_at, u.kind = 'GUEST' as guest "
+                        + "from auth_refresh_token t join auth_user u on u.id = t.user_id "
+                        + "where t.token_hash = :hash or t.previous_token_hash = :hash "
+                        + "order by t.expires_at desc limit 1 for update of t")
                 .param("hash", hash)
                 .query((rs, n) -> new SessionRow(rs.getLong("id"), rs.getLong("user_id"), rs.getBytes("token_hash"),
                         rs.getTimestamp("rotated_at") == null ? null : rs.getTimestamp("rotated_at").toInstant(),
                         rs.getTimestamp("grace_used_at") == null ? null : rs.getTimestamp("grace_used_at").toInstant(),
                         rs.getTimestamp("expires_at").toInstant(),
-                        rs.getTimestamp("revoked_at") == null ? null : rs.getTimestamp("revoked_at").toInstant()))
+                        rs.getTimestamp("revoked_at") == null ? null : rs.getTimestamp("revoked_at").toInstant(),
+                        rs.getBoolean("guest")))
                 .optional());
     }
 

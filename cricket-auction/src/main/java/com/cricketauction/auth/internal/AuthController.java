@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Register with a mobile number and confirm it with an OTP (FEAT-001), log in (FEAT-011), refresh and
- * logout (FEAT-012). All endpoints here are public except {@code /logout}.
+ * logout (FEAT-012), guest session (FEAT-029). All endpoints here are public except {@code /logout}.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -22,10 +22,12 @@ class AuthController {
 
     private final OtpService otp;
     private final SessionService sessions;
+    private final GuestService guests;
 
-    AuthController(OtpService otp, SessionService sessions) {
+    AuthController(OtpService otp, SessionService sessions, GuestService guests) {
         this.otp = otp;
         this.sessions = sessions;
+        this.guests = guests;
     }
 
     @PostMapping("/register")
@@ -55,6 +57,20 @@ class AuthController {
     @PostMapping("/login/verify")
     ResponseEntity<SessionResponse> loginVerify(@RequestBody VerifyRequest request) {
         return ResponseEntity.ok(otp.verifyLogin(InputValidator.verification(request)).session());
+    }
+
+    @PostMapping("/guest")
+    @Operation(summary = "Start a guest auctioneer session without a phone number",
+            description = "Public. Creates a guest user from a first name (last name optional) and returns a session "
+                    + "like a verify, with guest = true; the access token carries the claim guest = true. At most "
+                    + "app.auth.guest.max-per-ip-per-day (default 5) per client IP in 24 hours, else 429 "
+                    + "GUEST_RATE_LIMITED with Retry-After. A guest owns at most one auction that is not COMPLETED "
+                    + "and makes at most app.auth.guest.lookups-per-day (default 50) phone lookups a day "
+                    + "(FEAT-029, ADR-0026).")
+    ResponseEntity<GuestSessionResponse> guest(@RequestBody(required = false) GuestRequest request,
+                                               HttpServletRequest http) {
+        var valid = InputValidator.guest(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(guests.start(valid, clientIp(http)));
     }
 
     @PostMapping("/refresh")

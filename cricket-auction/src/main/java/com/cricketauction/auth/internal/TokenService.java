@@ -2,6 +2,7 @@ package com.cricketauction.auth.internal;
 
 import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.common.security.Roles;
+import com.cricketauction.common.security.TokenClaims;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -36,12 +37,17 @@ class TokenService {
         this.sessions = sessions;
     }
 
-    /** Opens a new device session for the user and returns its tokens. */
+    /** Opens a new device session for the (registered) user and returns its tokens. */
     Tokens openSession(long userId, Instant now) {
+        return openSession(userId, false, now);
+    }
+
+    /** Opens a new device session; a guest's access token carries {@code guest = true} (ADR-0026). */
+    Tokens openSession(long userId, boolean guest, Instant now) {
         String refreshToken = newRefreshToken();
         sessions.deleteDeadSessions(userId, now);
         sessions.insert(userId, sha256(refreshToken), now, now.plus(refresh.inactivityLifetime()));
-        return new Tokens(accessToken(userId, now), accessTtlSeconds(), refreshToken);
+        return new Tokens(accessToken(userId, guest, now), accessTtlSeconds(), refreshToken);
     }
 
     /** A fresh opaque refresh token; only its hash is ever stored. */
@@ -56,13 +62,21 @@ class TokenService {
     }
 
     String accessToken(long userId, Instant now) {
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        return accessToken(userId, false, now);
+    }
+
+    /** The {@code guest} claim is only present (and {@code true}) for a guest; registered tokens are unchanged. */
+    String accessToken(long userId, boolean guest, Instant now) {
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(jwt.issuer())
                 .subject(Long.toString(userId))
                 .issuedAt(now)
                 .expiresAt(now.plus(jwt.ttl()))
-                .claim("roles", List.of(Roles.AUCTIONEER.name()))
-                .build();
+                .claim(TokenClaims.ROLES, List.of(Roles.AUCTIONEER.name()));
+        if (guest) {
+            builder.claim(TokenClaims.GUEST, true);
+        }
+        JwtClaimsSet claims = builder.build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }

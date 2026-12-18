@@ -45,7 +45,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Stateless JWT security. The OTP auth endpoints (register, login, verify, refresh), health, metrics and API
+ * Stateless JWT security. The OTP auth endpoints (register, login, verify, refresh), the guest session
+ * (ADR-0026), health, metrics and API
  * docs are public; everything else needs {@code Authorization: Bearer <jwt>}. Roles come from the
  * token's {@code roles} claim and are checked with {@code @PreAuthorize}.
  */
@@ -57,7 +58,7 @@ public class SecurityConfig {
 
     private static final java.util.Set<String> PUBLIC_AUTH_PATHS = java.util.Set.of(
             "/api/v1/auth/register", "/api/v1/auth/register/verify", "/api/v1/auth/login",
-            "/api/v1/auth/login/verify", "/api/v1/auth/refresh");
+            "/api/v1/auth/login/verify", "/api/v1/auth/refresh", "/api/v1/auth/guest");
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JsonMapper jsonMapper) throws Exception {
@@ -68,7 +69,8 @@ public class SecurityConfig {
             .formLogin(f -> f.disable())
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/verify",
-                        "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/refresh").permitAll()
+                        "/api/v1/auth/login", "/api/v1/auth/login/verify", "/api/v1/auth/refresh",
+                        "/api/v1/auth/guest").permitAll()
                 // Bulk upload and job reads are owner-only and need AUCTIONEER; must precede the public player
                 // GET matcher (ADR-0017, FEAT-005 BR-1).
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions/*/players/bulk",

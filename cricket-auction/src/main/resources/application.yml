@@ -28,6 +28,10 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  modulith:
+    # Unused; keeps @EnableScheduling (guest clean-up, FEAT-029) from starting Modulith's hourly time events.
+    moments:
+      enabled: false
 
 server:
   port: 8080
@@ -40,6 +44,15 @@ server:
       remote-ip-header: x-forwarded-for
 
 app:
+  auth:
+    # Guest auctioneers without a phone number (FEAT-029, ADR-0026).
+    guest:
+      max-per-ip-per-day: ${APP_GUEST_MAX_PER_IP_PER_DAY:5}
+      lookups-per-day: ${APP_GUEST_LOOKUPS_PER_DAY:50}
+      inactive-lifetime: 30d
+      # Daily clean-up of guests with no auction and no activity for inactive-lifetime; "-" switches it off.
+      cleanup-cron: ${APP_GUEST_CLEANUP_CRON:0 30 3 * * *}
+      cleanup-zone: UTC
   security:
     jwt:
       secret: ${APP_JWT_SECRET:}
