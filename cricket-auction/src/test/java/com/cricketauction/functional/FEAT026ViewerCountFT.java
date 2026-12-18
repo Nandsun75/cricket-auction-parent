@@ -207,7 +207,12 @@ class FEAT026ViewerCountFT extends FunctionalTestBase {
             long closedAt = System.nanoTime();
             s3.close();
 
-            assertViewersEvent(s1.nextViewersEvent(DISCONNECT_BOUND), 2);
+            var lower = s1.pollViewersEvent(DISCONNECT_BOUND);
+            if (lower == null) {
+                throw new AssertionError("No 'viewers' event within " + DISCONNECT_BOUND + " after a viewer disconnected"
+                        + " (3 ticks + 2 s); GET /live/state viewers is now " + stateViewers(f.id()));
+            }
+            assertViewersEvent(lower, 2);
             assertViewersEvent(s2.nextViewersEvent(Duration.ofSeconds(2)), 2);
             long elapsedMs = (System.nanoTime() - closedAt) / 1_000_000;
             assertThat(elapsedMs).as("ms from disconnect to the lower count").isLessThan(DISCONNECT_BOUND.toMillis());
