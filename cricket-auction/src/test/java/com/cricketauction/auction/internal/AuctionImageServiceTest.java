@@ -133,6 +133,18 @@ class AuctionImageServiceTest {
     }
 
     @Test
+    void missingFilePartIs400ValidationFailed() {
+        when(repository.findByPublicIdForUpdate(PUBLIC_ID))
+                .thenReturn(Optional.of(row(AuctionStatus.DRAFT, OWNER, null)));
+
+        assertThatThrownBy(() -> service().upload(PUBLIC_ID, OWNER, null))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
+                });
+    }
+
+    @Test
     void rejectsEmptyFileWith415() {
         when(repository.findByPublicIdForUpdate(PUBLIC_ID))
                 .thenReturn(Optional.of(row(AuctionStatus.DRAFT, OWNER, null)));
