@@ -336,9 +336,9 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         long a = f.team(0);
         retainAs(f.token(), f, a, f.player(0), 10_000L, null).then().statusCode(201);
 
-        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 25_000L, CAPTAIN), 200, f.player(0), a, 25_000L,
+        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, CAPTAIN), 200, f.player(0), a, 20_000L,
                 CAPTAIN);
-        assertRetainedWith(player(f, f.player(0)), f.player(0), a, 25_000L, CAPTAIN);
+        assertRetainedWith(player(f, f.player(0)), f.player(0), a, 20_000L, CAPTAIN);
     }
 
     @Test
@@ -433,7 +433,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
         release(f.token(), f.id(), a, f.player(0)).then().statusCode(204);
 
-        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 15_000L, CAPTAIN), 201, f.player(0), a, 15_000L,
+        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 20_000L, CAPTAIN), 201, f.player(0), a, 20_000L,
                 CAPTAIN);
     }
 
