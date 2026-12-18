@@ -26,6 +26,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.sendRaw;
 import static com.cricketauction.functional.LiveLotTestHelper.seqOf;
 import static com.cricketauction.functional.LiveLotTestHelper.standardLiveFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.stateMap;
+import static com.cricketauction.functional.LiveLotTestHelper.withoutViewers;
 import static com.cricketauction.functional.StartAuctionTestHelper.assertProblem;
 import static com.cricketauction.functional.StartAuctionTestHelper.freshAuctioneer;
 import static io.restassured.RestAssured.given;
@@ -94,7 +95,7 @@ class FEAT023BiddingFT extends FunctionalTestBase {
         // Public GET /live/state matches the bid response state
         Map<String, Object> liveAfterBid1 =
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response());
-        assertThat(liveAfterBid1).isEqualTo(liveStateProjection(b1));
+        assertThat(withoutViewers(liveAfterBid1)).isEqualTo(liveStateProjection(b1));
 
         // AC-2: O2 bids 3,000 (+4 raises option) with version 1
         Response r2 = bid(f.owner(1).accessToken(), f.id(), lotId, 1L, 3_000L);
@@ -113,7 +114,7 @@ class FEAT023BiddingFT extends FunctionalTestBase {
         // Public GET /live/state matches b2
         Map<String, Object> liveAfterBid2 =
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response());
-        assertThat(liveAfterBid2).isEqualTo(liveStateProjection(b2));
+        assertThat(withoutViewers(liveAfterBid2)).isEqualTo(liveStateProjection(b2));
     }
 
     @Test
@@ -196,7 +197,7 @@ class FEAT023BiddingFT extends FunctionalTestBase {
         // Lot in live/state is completely unchanged
         Map<String, Object> liveRead =
                 stateMap(getLiveState(null, f.id()).then().statusCode(200).extract().response());
-        assertThat(liveRead).isEqualTo(liveStateProjection(stateAfterO2));
+        assertThat(withoutViewers(liveRead)).isEqualTo(liveStateProjection(stateAfterO2));
     }
 
     // ------------------------------------------------------------------ AC-5: invalid amount, validation & 415

@@ -202,7 +202,8 @@ class LiveLotService {
                         1L, playerId, AuctionLiveState.toNoLotTeams(db.teams()), db.counts());
                 sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
                 metrics.lotUnsold();
-                return AuctionLiveState.dbSnapshot(AuctionStatus.LIVE, db.teams(), db.counts());
+                return AuctionLiveState.dbSnapshot(
+                        AuctionStatus.LIVE, db.teams(), db.counts(), sseHub.auctionConnections(auction.id()));
             }
             live.closeLot(db.teams(), db.counts());
             UnsoldEventPayload payload = live.unsoldEventPayload(playerId);

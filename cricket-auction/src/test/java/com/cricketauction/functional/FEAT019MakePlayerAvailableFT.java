@@ -30,6 +30,7 @@ import static com.cricketauction.functional.LiveLotTestHelper.standardCompletedF
 import static com.cricketauction.functional.LiveLotTestHelper.standardDraftFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.standardLiveFixture;
 import static com.cricketauction.functional.LiveLotTestHelper.stateMap;
+import static com.cricketauction.functional.LiveLotTestHelper.withoutViewers;
 import static com.cricketauction.functional.LiveLotTestHelper.unsold;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongIssuerToken;
 import static com.cricketauction.functional.LiveLotTestHelper.wrongKeyToken;
@@ -902,7 +903,7 @@ class FEAT019MakePlayerAvailableFT extends FunctionalTestBase {
                 Map<String, Object> lateSnap = assertSnapshotEvent(lateStream.nextEvent(), "LIVE");
                 assertThat(seqOf(lateSnap)).isEqualTo(seq0 + 3);
                 assertCounts(lateSnap, 7, 0, 0, 0);
-                assertThat(lateSnap).isEqualTo(httpState);
+                assertThat(withoutViewers(lateSnap)).isEqualTo(withoutViewers(httpState));
             }
 
             // Next lot-opened continues consecutive seq numbering at seq0 + 4

@@ -66,6 +66,7 @@ class LiveLotServiceTest {
     TeamPurses teamPurses;
 
     LiveAuctionStore store;
+    LiveSseHub sseHub;
     LiveLotService service;
 
     @BeforeEach
@@ -85,7 +86,7 @@ class LiveLotServiceTest {
             public void rollback(TransactionStatus status) {
             }
         });
-        LiveSseHub sseHub = new LiveSseHub(new LiveSseProperties(null, 0, 0));
+        sseHub = new LiveSseHub(new LiveSseProperties(null, 0, 0));
         LiveStateLoader stateLoader = new LiveStateLoader(
                 auctionDirectory,
                 playerLots,
@@ -248,6 +249,42 @@ class LiveLotServiceTest {
                     assertThat(state.teams().getFirst().maxBid()).isEqualTo(9_000L);
                 });
         verify(playerLots, never()).putUp(any(Long.class));
+    }
+
+    @Test
+    void liveStateViewersIsZeroWithoutStreamsAndCountsOpenStreamsOfThisAuctionOnly() {
+        AuctionRef draft = auction(AuctionStatus.DRAFT);
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(draft);
+        when(teamPurses.pursesOf(AUCTION_ID)).thenReturn(List.of());
+        when(playerLots.statusCounts(AUCTION_ID)).thenReturn(new PlayerStatusCounts(0, 0, 0, 0));
+
+        // FEAT-026 AC-1
+        assertThat(service.getLiveState(PUBLIC_ID).viewers()).isZero();
+
+        LiveSseHub.SseSession first = sseHub.acquireSession(AUCTION_ID);
+        sseHub.acquireSession(AUCTION_ID);
+        sseHub.acquireSession(AUCTION_ID + 1);
+        assertThat(service.getLiveState(PUBLIC_ID).viewers()).isEqualTo(2);
+
+        first.releaseSlot();
+        assertThat(service.getLiveState(PUBLIC_ID).viewers()).isEqualTo(1);
+    }
+
+    @Test
+    void liveAuctionSnapshotReadsTheCurrentViewerCountEachTime() {
+        AuctionRef live = auction(AuctionStatus.LIVE);
+        when(auctionDirectory.find(PUBLIC_ID)).thenReturn(live);
+        when(auctionDirectory.findById(AUCTION_ID)).thenReturn(live);
+        when(teamPurses.pursesOf(AUCTION_ID)).thenReturn(List.of());
+        when(playerLots.statusCounts(AUCTION_ID)).thenReturn(new PlayerStatusCounts(0, 0, 0, 0));
+        when(playerLots.findInBidding(AUCTION_ID)).thenReturn(Optional.empty());
+
+        assertThat(service.getLiveState(PUBLIC_ID).viewers()).isZero();
+
+        sseHub.acquireSession(AUCTION_ID);
+        sseHub.acquireSession(AUCTION_ID);
+        sseHub.acquireSession(AUCTION_ID);
+        assertThat(service.getLiveState(PUBLIC_ID).viewers()).isEqualTo(3);
     }
 
     // ------------------------------------------------------------------ FEAT-024: chosen player
