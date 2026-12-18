@@ -111,7 +111,7 @@ class RetentionComponentTest {
                 "{\"playerId\":" + p1 + ",\"price\":1500}",        // not round
                 "{\"playerId\":" + p1 + ",\"price\":\"2000\"}",    // string
                 "{\"playerId\":" + p1 + ",\"price\":500}",         // below minBid 1000
-                "{\"playerId\":" + p1 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}")) { // FEAT-028
+                "{\"playerId\":" + p1 + ",\"price\":2000,\"captaincy\":\"BOSS\"}")) { // invalid captaincy
             HttpResponse<String> bad = send("POST", retainedPath(auction, teamA), token, body);
             assertThat(bad.statusCode()).as(body + " -> " + bad.body()).isEqualTo(400);
             assertThat(errorCode(bad)).isEqualTo("VALIDATION_FAILED");
@@ -283,6 +283,97 @@ class RetentionComponentTest {
         assertThat(json(card).get("retained").asBoolean()).isTrue();
         assertThat(json(card).get("bidCount").asInt()).isZero();
         assertThat(json(card).get("soldPrice").asLong()).isEqualTo(5_000L);
+    }
+
+    @Test
+    void captainAndViceCaptainAreOnePerTeamAndClearedOnRelease() throws Exception {
+        String token = token(USER_SEQ.getAndIncrement(), "AUCTIONEER");
+        String auction = createDraftAuction(token, "Captain Cup", 3);
+        long auctionId = auctionDirectory.find(auction).id();
+        List<Long> teams = insertTwoAcceptedTeams(auctionId);
+        long teamA = teams.get(0);
+        long teamB = teams.get(1);
+        long p1 = createPlayer(token, auction, "C1");
+        long p2 = createPlayer(token, auction, "C2");
+        long p3 = createPlayer(token, auction, "C3");
+        long p4 = createPlayer(token, auction, "C4");
+
+        // AC-1: retain as captain
+        HttpResponse<String> captain = send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p1 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(captain.statusCode()).as(captain.body()).isEqualTo(201);
+        assertThat(json(captain).get("captaincy").asString()).isEqualTo("CAPTAIN");
+
+        // AC-2: a second captain is refused on retain and on change; a vice-captain is still free
+        HttpResponse<String> taken = send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p2 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(taken.statusCode()).isEqualTo(409);
+        assertThat(errorCode(taken)).isEqualTo("CAPTAINCY_TAKEN");
+        assertThat(playerStatus(p2)).isEqualTo("AVAILABLE");
+        assertThat(purse(teamA)).containsEntry("spent", 2_000L).containsEntry("squadSize", 1L);
+        HttpResponse<String> vice = send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p2 + ",\"price\":2000,\"captaincy\":\"VICE_CAPTAIN\"}");
+        assertThat(vice.statusCode()).as(vice.body()).isEqualTo(201);
+        assertThat(json(vice).get("captaincy").asString()).isEqualTo("VICE_CAPTAIN");
+        assertThat(send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p3 + ",\"price\":2000}").statusCode()).isEqualTo(201);
+        HttpResponse<String> changeTaken = send("PUT", retainedPath(auction, teamA) + "/" + p3, token,
+                "{\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(changeTaken.statusCode()).isEqualTo(409);
+        assertThat(errorCode(changeTaken)).isEqualTo("CAPTAINCY_TAKEN");
+        // A player cannot hold both; moving to the other role is refused while it is taken
+        HttpResponse<String> swap = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":2000,\"captaincy\":\"VICE_CAPTAIN\"}");
+        assertThat(swap.statusCode()).isEqualTo(409);
+        assertThat(errorCode(swap)).isEqualTo("CAPTAINCY_TAKEN");
+
+        // Another team has its own captain
+        HttpResponse<String> otherTeam = send("POST", retainedPath(auction, teamB), token,
+                "{\"playerId\":" + p4 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(otherTeam.statusCode()).as(otherTeam.body()).isEqualTo(201);
+
+        // Same role again on the holder is fine; invalid value is 400
+        HttpResponse<String> same = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(same.statusCode()).as(same.body()).isEqualTo(200);
+        assertThat(json(same).get("captaincy").asString()).isEqualTo("CAPTAIN");
+        HttpResponse<String> bad = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000,\"captaincy\":\"BOSS\"}");
+        assertThat(bad.statusCode()).isEqualTo(400);
+        assertThat(errorCode(bad)).isEqualTo("VALIDATION_FAILED");
+
+        // Q44: a missing captaincy key keeps the badge; only an explicit null clears it
+        HttpResponse<String> priceOnly = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":4000}");
+        assertThat(priceOnly.statusCode()).as(priceOnly.body()).isEqualTo(200);
+        assertThat(json(priceOnly).get("captaincy").asString()).isEqualTo("CAPTAIN");
+        assertThat(captaincyOf(p1)).isEqualTo("CAPTAIN");
+        assertThat(send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000}").statusCode()).isEqualTo(200);
+
+        // AC-3: clear the captain, then another player can take it
+        HttpResponse<String> cleared = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000,\"captaincy\":null}");
+        assertThat(cleared.statusCode()).as(cleared.body()).isEqualTo(200);
+        assertThat(json(cleared).get("captaincy").isNull()).isTrue();
+        HttpResponse<String> moved = send("PUT", retainedPath(auction, teamA) + "/" + p3, token,
+                "{\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        assertThat(json(moved).get("captaincy").asString()).isEqualTo("CAPTAIN");
+
+        // AC-4: releasing the vice-captain frees the role
+        assertThat(send("DELETE", retainedPath(auction, teamA) + "/" + p2, token, null).statusCode())
+                .isEqualTo(204);
+        assertThat(captaincyOf(p2)).isNull();
+        HttpResponse<String> viceAgain = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                "{\"price\":3000,\"captaincy\":\"VICE_CAPTAIN\"}");
+        assertThat(viceAgain.statusCode()).as(viceAgain.body()).isEqualTo(200);
+        assertThat(captaincyOf(p1)).isEqualTo("VICE_CAPTAIN");
+    }
+
+    private String captaincyOf(long playerId) {
+        return jdbc.sql("SELECT captaincy FROM player_player WHERE id = :id")
+                .param("id", playerId).query(String.class).optional().orElse(null);
     }
 
     private boolean rejectedByDatabase(Runnable statement) {

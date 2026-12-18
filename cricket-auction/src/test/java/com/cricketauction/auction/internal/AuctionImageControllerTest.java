@@ -95,6 +95,20 @@ class AuctionImageControllerTest {
     }
 
     @Test
+    void nonMultipartBodyIs415AndOtherMethodsAre405() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(URL)
+                        .contentType("application/json").content("{}").with(auctioneer()))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(URL)
+                        .with(auctioneer()))
+                .andExpect(status().isMethodNotAllowed());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(URL)
+                        .with(auctioneer()))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
     void downloadIsPublicAndCarriesContentTypeAndCacheHeaders() throws Exception {
         when(images.download("aB3dE5fG7hJ9")).thenReturn(new StoredBlob("image/png", PNG));
 

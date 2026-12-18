@@ -2,6 +2,7 @@ package com.cricketauction.player.internal;
 
 import com.cricketauction.common.validation.RoundAmount;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.player.Captaincy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +20,23 @@ final class RetentionValidator {
 
     private static final Pattern POSITIVE_ID = Pattern.compile("[1-9][0-9]{0,17}");
 
-    record ValidRetain(long playerId, long price) {
+    record ValidRetain(long playerId, long price, Captaincy captaincy) {
+
+        ValidRetain(long playerId, long price) {
+            this(playerId, price, null);
+        }
     }
 
-    record ValidChange(long price) {
+    /** {@code captaincy} replaces the current one when {@code captaincyPresent}; null clears it, a missing key keeps it (Q44). */
+    record ValidChange(long price, Captaincy captaincy, boolean captaincyPresent) {
+
+        ValidChange(long price, Captaincy captaincy) {
+            this(price, captaincy, true);
+        }
+
+        ValidChange(long price) {
+            this(price, null, true);
+        }
     }
 
     private RetentionValidator() {
@@ -35,17 +49,17 @@ final class RetentionValidator {
             errors.add(error("playerId", "must be a positive integer or a string of digits"));
         }
         Long price = validatePrice(request.price(), errors);
-        validateCaptaincy(request.captaincy(), errors);
+        Captaincy captaincy = validateCaptaincy(request.captaincy(), errors);
         throwIfErrors(errors);
-        return new ValidRetain(playerId, price);
+        return new ValidRetain(playerId, price, captaincy);
     }
 
     static ValidChange validateChange(ChangeRetainedRequest request) {
         List<Map<String, String>> errors = new ArrayList<>();
         Long price = validatePrice(request.price(), errors);
-        validateCaptaincy(request.captaincy(), errors);
+        Captaincy captaincy = validateCaptaincy(request.captaincy(), errors);
         throwIfErrors(errors);
-        return new ValidChange(price);
+        return new ValidChange(price, captaincy, request.captaincyPresent());
     }
 
     /** BR-3: the price is at least the auction's minimum bid; checked once the auction is known. */
@@ -68,11 +82,20 @@ final class RetentionValidator {
         return price;
     }
 
-    /** Captain and vice-captain come with FEAT-028; until then only {@code null} (or no key) is accepted. */
-    private static void validateCaptaincy(Object raw, List<Map<String, String>> errors) {
-        if (raw != null) {
-            errors.add(error("captaincy", "must be null; captain and vice-captain cannot be set yet"));
+    /** FEAT-028 BR-2: {@code CAPTAIN}, {@code VICE_CAPTAIN} or {@code null} (also when the key is absent). */
+    private static Captaincy validateCaptaincy(Object raw, List<Map<String, String>> errors) {
+        if (raw == null) {
+            return null;
         }
+        if (raw instanceof String s) {
+            for (Captaincy value : Captaincy.values()) {
+                if (value.name().equals(s)) {
+                    return value;
+                }
+            }
+        }
+        errors.add(error("captaincy", "must be CAPTAIN, VICE_CAPTAIN or null"));
+        return null;
     }
 
     private static Long asPlayerId(Object raw) {

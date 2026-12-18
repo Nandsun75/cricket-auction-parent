@@ -206,6 +206,32 @@ class PlayerRepository {
                 .update());
     }
 
+    /** Id of the player of {@code teamId} holding {@code captaincy}, if any (FEAT-028 BR-3). */
+    Optional<Long> findCaptaincyHolder(long auctionId, long teamId, Captaincy captaincy) {
+        return FinalLog.timed("db", "player.findCaptaincyHolder", () -> jdbc
+                .sql("SELECT id FROM player_player "
+                        + "WHERE auction_id = :auctionId AND sold_team_id = :teamId AND captaincy = :captaincy")
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .param("captaincy", captaincy.name())
+                .query(Long.class)
+                .optional());
+    }
+
+    /** Sets or clears ({@code null}) the captaincy of a player retained by {@code teamId} (FEAT-028 BR-2). */
+    int setCaptaincy(long auctionId, long playerId, long teamId, Captaincy captaincy, Instant now) {
+        return FinalLog.timed("db", "player.setCaptaincy", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET captaincy = :captaincy, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND sold_team_id = :teamId AND retained")
+                .param("captaincy", captaincy == null ? null : captaincy.name(), Types.VARCHAR)
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .update());
+    }
+
     /** A player retained by {@code teamId} becomes AVAILABLE again (FEAT-027 BR-7); 0 rows if it is not one. */
     int release(long auctionId, long playerId, long teamId, Instant now) {
         return FinalLog.timed("db", "player.release", () -> jdbc
