@@ -486,7 +486,7 @@ class LiveLotComponentTest {
     void putsUpTheChosenPlayerWithGuardedChecksAndLogsThePick(CapturedOutput output) throws Exception {
         long auctioneerId = USER_SEQ.getAndIncrement();
         String token = token(auctioneerId, "AUCTIONEER");
-        String publicId = createLiveAuction(token, "Chosen Pick", 15_000L, 3, 4, 1_000L, 500L, 4, null);
+        String publicId = createLiveAuction(token, "Chosen Pick", 15_000L, 3, 4, 1_000L, 500L, 7, null);
         long auctionId = auctionDirectory.find(publicId).id();
         List<Long> ids = playerIds(auctionId);
         String otherPublicId = createReadyAuction(token, "Other Pool", 15_000L, 3, 4, 1_000L, 500L, 1, null);
@@ -537,7 +537,7 @@ class LiveLotComponentTest {
         HttpResponse<String> randomRes = send("POST", lots, token, "req-chosen-random");
         assertThat(randomRes.statusCode()).as(randomRes.body()).isEqualTo(201);
         long randomId = jsonMapper.readTree(randomRes.body()).get("lot").get("player").get("id").asLong();
-        assertThat(randomId).isIn(ids.get(0), ids.get(1));
+        assertThat(randomId).isNotIn(ids.get(2), ids.get(3)).isIn(ids);
 
         // BR-5: final_log lot.opened records the pick
         List<String> finalLogs = Arrays.stream(output.getOut().split("\\R"))
