@@ -81,7 +81,9 @@ class LiveStateLoader {
         BidRules bidRules = auctionDirectory.bidRules(auction.id());
         List<TeamPurseSummary> teams = teamPurses.pursesOf(auction.id());
         PlayerStatusCounts counts = playerLots.statusCounts(auction.id());
-        AuctionLiveState state = new AuctionLiveState(auction.id(), auction.publicId(), bidRules, teams, counts);
+        long auctionId = auction.id();
+        AuctionLiveState state = new AuctionLiveState(
+                auctionId, auction.publicId(), bidRules, teams, counts, () -> sseHub.auctionConnections(auctionId));
 
         Optional<PlayerLot> inBidding = playerLots.findInBidding(auction.id());
         if (inBidding.isPresent()) {
@@ -132,7 +134,7 @@ class LiveStateLoader {
     LiveStateResponse buildDbSnapshot(AuctionRef auction) {
         List<TeamPurseSummary> teams = teamPurses.pursesOf(auction.id());
         PlayerStatusCounts counts = playerLots.statusCounts(auction.id());
-        return AuctionLiveState.dbSnapshot(auction.status(), teams, counts);
+        return AuctionLiveState.dbSnapshot(auction.status(), teams, counts, sseHub.auctionConnections(auction.id()));
     }
 
     Instant nowMicros() {

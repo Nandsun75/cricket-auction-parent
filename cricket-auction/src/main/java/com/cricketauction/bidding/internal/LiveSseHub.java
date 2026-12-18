@@ -21,11 +21,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * In-memory SSE channel registry, connection limiter, ordered per-auction dispatcher and heartbeat
- * scheduler (FEAT-018, ADR-0022).
+ * In-memory SSE channel registry, connection limiter, ordered per-auction dispatcher, heartbeat
+ * scheduler (FEAT-018, ADR-0022) and viewer count tick (FEAT-026).
  */
 @Component
 class LiveSseHub {
+
+    static final String VIEWERS_EVENT = "viewers";
+    private static final int VIEWERS_UNKNOWN = -1;
 
     private final LiveSseProperties properties;
     private final ConcurrentMap<Long, AuctionChannel> channels = new ConcurrentHashMap<>();
@@ -45,6 +48,8 @@ class LiveSseHub {
         private final ConcurrentLinkedQueue<DispatchTask> queue = new ConcurrentLinkedQueue<>();
         private final ReentrantLock drainLock = new ReentrantLock();
         private final AtomicInteger activeConnections = new AtomicInteger(0);
+        /** Viewer count last sent to this auction's streams; {@link #VIEWERS_UNKNOWN} while no stream is registered. */
+        private final AtomicInteger lastSentViewers = new AtomicInteger(VIEWERS_UNKNOWN);
 
         void addSession(SseSession session) {
             synchronized (sessions) {
@@ -94,9 +99,14 @@ class LiveSseHub {
             return released.get();
         }
 
-        void register() {
+        /**
+         * Adds the session to its auction's broadcast list. The first stream of an idle auction takes the
+         * snapshot's viewer count as the last count sent, so a lone viewer gets no redundant {@code viewers} event.
+         */
+        void register(int snapshotViewers) {
             if (!released.get()) {
                 channel.addSession(this);
+                channel.lastSentViewers.compareAndSet(VIEWERS_UNKNOWN, snapshotViewers);
             }
         }
 
@@ -122,6 +132,8 @@ class LiveSseHub {
     void startHeartbeat() {
         long intervalMs = properties.heartbeatInterval().toMillis();
         heartbeatScheduler.scheduleAtFixedRate(this::sendHeartbeatsSafe, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
+        long viewersMs = properties.viewersInterval().toMillis();
+        heartbeatScheduler.scheduleAtFixedRate(this::sendViewerCountsSafe, viewersMs, viewersMs, TimeUnit.MILLISECONDS);
     }
 
     @PreDestroy
@@ -157,7 +169,7 @@ class LiveSseHub {
                     .name("snapshot")
                     .data(snapshot, MediaType.APPLICATION_JSON));
             if (keepOpen) {
-                session.register();
+                session.register(snapshot.viewers());
             } else {
                 session.emitter().complete();
             }
@@ -296,6 +308,46 @@ class LiveSseHub {
             }
         } catch (Throwable ignored) {
             // Keep daemon heartbeat scheduler alive across unexpected errors.
+        }
+    }
+
+    private void sendViewerCountsSafe() {
+        try {
+            sendViewerCounts();
+        } catch (Throwable ignored) {
+            // Keep daemon scheduler alive across unexpected errors.
+        }
+    }
+
+    /**
+     * Sends {@code viewers} to every open stream of an auction whose connection count changed since the
+     * count last sent to it (FEAT-026 BR-3); nothing is sent when the count is unchanged.
+     */
+    void sendViewerCounts() {
+        for (AuctionChannel channel : channels.values()) {
+            List<SseSession> sessions = channel.snapshotSessions();
+            if (sessions.isEmpty()) {
+                channel.lastSentViewers.set(VIEWERS_UNKNOWN);
+                continue;
+            }
+            int count = Math.max(0, channel.activeConnections.get());
+            if (channel.lastSentViewers.getAndSet(count) == count) {
+                continue;
+            }
+            ViewersEventPayload payload = new ViewersEventPayload(count);
+            for (SseSession session : sessions) {
+                if (session.isReleased()) {
+                    continue;
+                }
+                try {
+                    session.emitter().send(SseEmitter.event()
+                            .name(VIEWERS_EVENT)
+                            .data(payload, MediaType.APPLICATION_JSON));
+                } catch (IOException | IllegalStateException ignored) {
+                    session.releaseSlot();
+                    completeQuietly(session.emitter());
+                }
+            }
         }
     }
 
