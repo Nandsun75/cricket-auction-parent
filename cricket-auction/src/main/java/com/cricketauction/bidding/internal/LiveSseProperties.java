@@ -5,7 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Configuration for the SSE live updates stream (FEAT-018 BR-5, BR-6).
- * The viewer count tick (FEAT-026 BR-3) runs every 5 s, or on every heartbeat when the heartbeat is shorter.
+ * The stream tick (heartbeat comment, then the FEAT-026 viewer count) runs every 5 s, or at the heartbeat interval
+ * when that is shorter.
  */
 @ConfigurationProperties("app.bidding.sse")
 record LiveSseProperties(
@@ -30,7 +31,7 @@ record LiveSseProperties(
         }
     }
 
-    /** Interval of the {@code viewers} tick: the heartbeat interval, capped at 5 s (FEAT-026 BR-3). */
+    /** Interval of the stream tick: the heartbeat interval, capped at 5 s (FEAT-026 BR-3). */
     Duration viewersInterval() {
         return heartbeatInterval.compareTo(MAX_VIEWERS_INTERVAL) < 0 ? heartbeatInterval : MAX_VIEWERS_INTERVAL;
     }

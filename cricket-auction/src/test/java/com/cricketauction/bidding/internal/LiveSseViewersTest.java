@@ -54,7 +54,7 @@ class LiveSseViewersTest {
 
     @BeforeEach
     void setUp() {
-        // Long heartbeat and no @PostConstruct: ticks run only when the test calls sendViewerCounts().
+        // No @PostConstruct: ticks run only when the test calls tick().
         hub = new LiveSseHub(new LiveSseProperties(Duration.ofMinutes(10), 0, 0));
         mvc = MockMvcBuilders.standaloneSetup(new StreamController()).build();
     }
@@ -78,8 +78,8 @@ class LiveSseViewersTest {
         MockHttpServletResponse first = open(AUCTION_ID);
 
         assertThat(snapshotViewers(first)).isEqualTo(1);
-        hub.sendViewerCounts();
-        hub.sendViewerCounts();
+        hub.tick();
+        hub.tick();
         assertThat(viewerCounts(first)).isEmpty();
     }
 
@@ -87,7 +87,7 @@ class LiveSseViewersTest {
     void newViewerSnapshotCountsItselfAndAllViewersGetTheNewCountOnTheNextTickOnlyOnce() throws Exception {
         MockHttpServletResponse v1 = open(AUCTION_ID);
         MockHttpServletResponse v2 = open(AUCTION_ID);
-        hub.sendViewerCounts();
+        hub.tick();
         MockHttpServletResponse v3 = open(AUCTION_ID);
         open(OTHER_AUCTION_ID);
 
@@ -99,15 +99,15 @@ class LiveSseViewersTest {
         assertThat(snapshotViewers(v4)).isEqualTo(4);
 
         // AC-3: on the next tick every viewer of the auction receives the new count.
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(viewerCounts(v1)).containsExactly(2, 4);
         assertThat(viewerCounts(v2)).containsExactly(2, 4);
         assertThat(viewerCounts(v3)).containsExactly(4);
         assertThat(viewerCounts(v4)).containsExactly(4);
 
         // AC-4: unchanged count -> no event on later ticks.
-        hub.sendViewerCounts();
-        hub.sendViewerCounts();
+        hub.tick();
+        hub.tick();
         assertThat(viewerCounts(v1)).containsExactly(2, 4);
         assertThat(viewerCounts(v4)).containsExactly(4);
     }
@@ -117,14 +117,14 @@ class LiveSseViewersTest {
         MockHttpServletResponse v1 = open(AUCTION_ID);
         MockHttpServletResponse v2 = open(AUCTION_ID);
         MockHttpServletResponse v3 = open(AUCTION_ID);
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(viewerCounts(v1)).containsExactly(3);
 
         sessions.get(2).releaseSlot();
         assertThat(hub.auctionConnections(AUCTION_ID)).isEqualTo(2);
 
         // AC-5
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(viewerCounts(v1)).containsExactly(3, 2);
         assertThat(viewerCounts(v2)).containsExactly(3, 2);
         assertThat(viewerCounts(v3)).containsExactly(3);
@@ -137,12 +137,12 @@ class LiveSseViewersTest {
         sessions.get(1).releaseSlot();
         sessions.get(1).releaseSlot();
 
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(viewerCounts(v1)).isEmpty();
         assertThat(hub.auctionConnections(AUCTION_ID)).isEqualTo(1);
 
         sessions.getFirst().releaseSlot();
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(hub.auctionConnections(AUCTION_ID)).isZero();
     }
 
@@ -150,15 +150,46 @@ class LiveSseViewersTest {
     void afterEveryoneLeftTheNextLoneViewerGetsNoRedundantEvent() throws Exception {
         open(AUCTION_ID);
         open(AUCTION_ID);
-        hub.sendViewerCounts();
+        hub.tick();
         sessions.get(0).releaseSlot();
         sessions.get(1).releaseSlot();
-        hub.sendViewerCounts();
+        hub.tick();
 
         MockHttpServletResponse again = open(AUCTION_ID);
         assertThat(snapshotViewers(again)).isEqualTo(1);
-        hub.sendViewerCounts();
+        hub.tick();
         assertThat(viewerCounts(again)).isEmpty();
+    }
+
+    @Test
+    void closedStreamIsNoticedByTheTickHeartbeatAndTheLowerCountIsSentInTheSameTick() throws Exception {
+        MockHttpServletResponse v1 = open(AUCTION_ID);
+        MockHttpServletResponse v2 = open(AUCTION_ID);
+        MockHttpServletResponse v3 = open(AUCTION_ID);
+        hub.tick();
+        assertThat(viewerCounts(v1)).containsExactly(3);
+
+        // The client went away: the next write to its stream fails.
+        sessions.get(2).emitter().complete();
+
+        hub.tick();
+        assertThat(hub.auctionConnections(AUCTION_ID)).isEqualTo(2);
+        assertThat(viewerCounts(v1)).containsExactly(3, 2);
+        assertThat(viewerCounts(v2)).containsExactly(3, 2);
+        assertThat(viewerCounts(v3)).containsExactly(3);
+        assertThat(v1.getContentAsString()).contains(":heartbeat");
+    }
+
+    @Test
+    void snapshotOnlyStreamOfACompletedAuctionFreesItsSlotAtOnce() {
+        LiveSseHub.SseSession session = hub.acquireSession(AUCTION_ID);
+        assertThat(hub.auctionConnections(AUCTION_ID)).isEqualTo(1);
+
+        hub.sendSnapshotAndRegister(session, new LiveStateResponse(
+                0L, AuctionStatus.COMPLETED, null, List.of(), new PlayerStatusCounts(0, 0, 0, 0), 1), false);
+
+        assertThat(hub.auctionConnections(AUCTION_ID)).isZero();
+        assertThat(hub.totalConnections()).isZero();
     }
 
     private MockHttpServletResponse open(long auctionId) throws Exception {
