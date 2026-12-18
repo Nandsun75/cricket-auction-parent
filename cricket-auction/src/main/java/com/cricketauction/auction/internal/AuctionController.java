@@ -1,5 +1,6 @@
 package com.cricketauction.auction.internal;
 
+import com.cricketauction.common.security.TokenClaims;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,7 +40,10 @@ class AuctionController {
     @Operation(summary = "Create a DRAFT auction")
     ResponseEntity<AuctionResponse> create(@RequestBody AuctionRequest request, @AuthenticationPrincipal Jwt jwt) {
         AuctionValidator.ValidAuction valid = AuctionValidator.validateCreate(request);
-        AuctionResponse created = auctions.create(userId(jwt), valid);
+        // FEAT-029 BR-3: a guest (token claim guest = true, ADR-0026) may own one auction that is not COMPLETED
+        AuctionResponse created = TokenClaims.isGuest(jwt)
+                ? auctions.createAsGuest(userId(jwt), valid)
+                : auctions.create(userId(jwt), valid);
         return ResponseEntity.created(URI.create("/api/v1/auctions/" + created.id())).body(created);
     }
 

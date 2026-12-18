@@ -37,6 +37,9 @@ final class InputValidator {
     record ValidVerification(UUID challengeId, String code) {
     }
 
+    record ValidGuest(String firstName, String lastName) {
+    }
+
     private InputValidator() {
     }
 
@@ -65,6 +68,32 @@ final class InputValidator {
                     "The mobile number must be exactly 10 digits and start with 6, 7, 8 or 9.");
         }
         return new ValidRegistration(first, lastGiven ? last : null, phone);
+    }
+
+    /**
+     * FEAT-029: the same name rules as a registration; any failing field gives 422 VALIDATION_FAILED listing every
+     * failing field (the story's API contract).
+     */
+    static ValidGuest guest(GuestRequest request) {
+        if (request == null) {
+            request = new GuestRequest(null, null);
+        }
+        List<Map<String, String>> errors = new ArrayList<>();
+        String first = request.firstName() instanceof String f ? f.strip() : null;
+        if (first == null || !validName(first)) {
+            errors.add(error("firstName", "must be one word of letters, 1 to 100 characters"));
+        }
+        Object rawLast = request.lastName();
+        String last = rawLast instanceof String l ? l.strip() : null;
+        boolean lastGiven = rawLast != null && (!(rawLast instanceof String) || !last.isEmpty());
+        if (lastGiven && (last == null || !validName(last))) {
+            errors.add(error("lastName", "must be one word of letters, up to 100 characters"));
+        }
+        if (!errors.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_FAILED", "Request validation failed.")
+                    .withProperty("fieldErrors", List.copyOf(errors));
+        }
+        return new ValidGuest(first, lastGiven ? last : null);
     }
 
     static ValidLogin login(LoginRequest request) {

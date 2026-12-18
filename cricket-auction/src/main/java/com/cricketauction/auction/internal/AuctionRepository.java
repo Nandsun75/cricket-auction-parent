@@ -135,6 +135,36 @@ class AuctionRepository {
         }
     }
 
+    /**
+     * Serializes the guest one-auction check of one owner across pods until the transaction ends (FEAT-029 BR-3),
+     * so two concurrent creates of one guest cannot both pass it.
+     */
+    void lockOwnerForCreate(long ownerUserId) {
+        FinalLog.timed("db", "auction.lockOwnerForCreate", () -> jdbc
+                .sql("SELECT count(*) FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) t")
+                .param("key", "auction-owner-create:" + ownerUserId)
+                .query(Long.class).single());
+    }
+
+    /** Auctions of the owner that are not COMPLETED (DRAFT or LIVE), FEAT-029 BR-3. */
+    int countNotCompletedByOwner(long ownerUserId) {
+        return FinalLog.timed("db", "auction.countNotCompletedByOwner", () -> jdbc
+                .sql("SELECT count(*) FROM auction_auction WHERE owner_user_id = :owner AND status <> 'COMPLETED'")
+                .param("owner", ownerUserId)
+                .query(Integer.class).single());
+    }
+
+    /** The owners among {@code userIds} with at least one auction in any status (FEAT-029 BR-6). */
+    Set<Long> findOwnersAmong(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        return FinalLog.timed("db", "auction.findOwnersAmong", () -> Set.copyOf(jdbc
+                .sql("SELECT DISTINCT owner_user_id FROM auction_auction WHERE owner_user_id IN (:ids)")
+                .param("ids", Set.copyOf(userIds))
+                .query(Long.class).list()));
+    }
+
     /** The owner's LIVE auction, if any (FEAT-008 BR-2a, ADR-0018 step 2). */
     Optional<String> findLivePublicIdByOwner(long ownerUserId) {
         return FinalLog.timed("db", "auction.findLiveByOwner", () -> jdbc
