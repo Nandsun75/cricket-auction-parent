@@ -6,6 +6,7 @@ import static com.cricketauction.functional.CaptaincyTestHelper.assertCaptaincy;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertPlayerCaptaincy;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertRetainedWith;
 import static com.cricketauction.functional.CaptaincyTestHelper.captainBody;
+import static com.cricketauction.functional.CaptaincyTestHelper.changePriceOnly;
 import static com.cricketauction.functional.CaptaincyTestHelper.changeTo;
 import static com.cricketauction.functional.CaptaincyTestHelper.entry;
 import static com.cricketauction.functional.CaptaincyTestHelper.retainAs;
@@ -478,5 +479,75 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
             assertValidationFailed(changeTo(f.token(), f, a, f.player(0), 20_000L, value));
         }
         assertRetainedWith(player(f, f.player(0)), f.player(0), a, 10_000L, CAPTAIN);
+    }
+
+    // ---------------------------------------------------------------- user answers Q44..Q47
+
+    @Test
+    @Tag("AC-3")
+    @Tag("BR-2")
+    void priceOnlyPutWithoutTheCaptaincyKeyKeepsTheBadge() {
+        Fixture f = f();
+        long a = f.team(0);
+        retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
+        retainAs(f.token(), f, a, f.player(1), 10_000L, VICE).then().statusCode(201);
+
+        assertRetainedWith(changePriceOnly(f.token(), f, a, f.player(0), 20_000L), 200, f.player(0), a, 20_000L,
+                CAPTAIN);
+        assertRetainedWith(changePriceOnly(f.token(), f, a, f.player(1), 20_000L), 200, f.player(1), a, 20_000L, VICE);
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), CAPTAIN), entry(f.player(1), VICE));
+    }
+
+    @Test
+    @Tag("AC-3")
+    @Tag("BR-2")
+    void explicitNullWithAPriceChangeClearsTheBadgeButMissingKeyDoesNot() {
+        Fixture f = f();
+        long a = f.team(0);
+        retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
+
+        changePriceOnly(f.token(), f, a, f.player(0), 20_000L).then().statusCode(200);
+        assertPlayerCaptaincy(f, f.player(0), CAPTAIN);
+
+        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, null), 200, f.player(0), a, 20_000L, null);
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), null));
+    }
+
+    @Test
+    @Tag("EDGE")
+    @Tag("BR-2")
+    void emptyStringCaptaincyIsRejectedOnRetainAndChange() {
+        Fixture f = f();
+        long a = f.team(0);
+        assertValidationFailed(retainAs(f.token(), f, a, f.player(0), 10_000L, ""));
+        assertAvailableNotRetained(f, f.player(0));
+
+        retainAs(f.token(), f, a, f.player(1), 10_000L, CAPTAIN).then().statusCode(201);
+        assertValidationFailed(changeTo(f.token(), f, a, f.player(1), 20_000L, ""));
+        assertRetainedWith(player(f, f.player(1)), f.player(1), a, 10_000L, CAPTAIN);
+    }
+
+    @Test
+    @Tag("AC-2")
+    @Tag("BR-3")
+    void limitReachedWinsOverCaptaincyTaken() {
+        Fixture f = fixture(2, 5, 1, 1, 3);
+        long a = f.team(0);
+        retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
+
+        assertProblem(retainAs(f.token(), f, a, f.player(1), 10_000L, CAPTAIN), 409, "RETENTION_LIMIT_REACHED");
+        assertAvailableNotRetained(f, f.player(1));
+    }
+
+    @Test
+    @Tag("AC-2")
+    @Tag("BR-3")
+    void captaincyTakenWinsOverPurseCheckFailed() {
+        Fixture f = fixture(1, 5, 3, 1, 3);
+        long a = f.team(0);
+        retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
+
+        assertProblem(retainAs(f.token(), f, a, f.player(1), 200_000L, CAPTAIN), 409, "CAPTAINCY_TAKEN");
+        assertAvailableNotRetained(f, f.player(1));
     }
 }

@@ -59,6 +59,14 @@ final class CaptaincyTestHelper {
                 .put(retainedPlayerPath(auctionId, teamId, playerId));
     }
 
+    /** PUT with only the price: the captaincy key is missing. */
+    static Response changePriceOnly(String token, Fixture f, long teamId, long playerId, long price) {
+        return authed(token)
+                .contentType(ContentType.JSON)
+                .body(Map.of("price", price))
+                .put(retainedPlayerPath(f.id(), teamId, playerId));
+    }
+
     static Response changeTo(String token, Fixture f, long teamId, long playerId, long price, Object captaincy) {
         return changeTo(token, f.id(), teamId, playerId, price, captaincy);
     }
