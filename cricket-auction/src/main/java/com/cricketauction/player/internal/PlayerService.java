@@ -146,6 +146,12 @@ class PlayerService {
         if (!result.deleted()) {
             PlayerRow current = repository.findByAuctionAndId(auction.id(), playerId)
                     .orElseThrow(PlayerService::playerNotFound);
+            if (current.retained()) {
+                // FEAT-027 BR-9: release the retained player first.
+                throw new ApiException(HttpStatus.CONFLICT, "PLAYER_RETAINED",
+                        "Player is retained by a team; release the player before removing it.")
+                        .withProperty("soldTeamId", current.soldTeamId());
+            }
             checkMutable(current);
             throw playerNotFound();
         }

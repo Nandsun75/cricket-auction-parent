@@ -1,11 +1,14 @@
 package com.cricketauction.bidding.internal;
 
+import com.cricketauction.player.Captaincy;
 import com.cricketauction.player.PlayerRole;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 
 /**
  * Player card of a completed auction (FEAT-020 BR-3, BR-4). Never carries the player's phone (BR-6).
+ * A retained player (FEAT-027 BR-10, ADR-0027) is SOLD with {@code retained: true}, no bids and an empty history.
  */
 record PlayerCardResponse(
         long playerId,
@@ -19,13 +22,33 @@ record PlayerCardResponse(
         Long soldPrice,
         SoldTeam soldTeam,
         int bidCount,
-        List<HistoryEntry> history) {
+        List<HistoryEntry> history,
+        boolean retained,
+        @JsonInclude(JsonInclude.Include.ALWAYS) Captaincy captaincy) {
 
     static final String SOLD = "SOLD";
     static final String UNSOLD = "UNSOLD";
 
     PlayerCardResponse {
         history = history == null ? List.of() : List.copyOf(history);
+    }
+
+    /** A card for a player that is not retained. */
+    PlayerCardResponse(
+            long playerId,
+            String firstName,
+            String lastName,
+            PlayerRole role,
+            String photoUrl,
+            Long basePrice,
+            long openingPrice,
+            String result,
+            Long soldPrice,
+            SoldTeam soldTeam,
+            int bidCount,
+            List<HistoryEntry> history) {
+        this(playerId, firstName, lastName, role, photoUrl, basePrice, openingPrice, result, soldPrice, soldTeam,
+                bidCount, history, false, null);
     }
 
     /** Team that bought the player: same shape as {@code soldTeam} in FEAT-015's results lists. */

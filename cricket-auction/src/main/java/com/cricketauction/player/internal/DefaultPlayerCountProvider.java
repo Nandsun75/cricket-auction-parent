@@ -51,6 +51,24 @@ class DefaultPlayerCountProvider implements PlayerCountProvider {
 
     @Override
     @Transactional(readOnly = true)
+    public int countRetainedPlayers(long auctionId) {
+        return repository.countRetained(auctionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, Integer> countRetainedPlayersByAuction(Collection<Long> auctionIds) {
+        return repository.countRetainedByAuction(auctionIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int highestRetainedCountPerTeam(long auctionId) {
+        return repository.highestRetainedCountPerTeam(auctionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public BasePriceViolations basePriceViolations(long auctionId, long minBid, long budgetPerTeam) {
         return repository.basePriceViolations(auctionId, minBid, budgetPerTeam);
     }

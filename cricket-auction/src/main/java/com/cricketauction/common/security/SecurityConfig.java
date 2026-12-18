@@ -89,15 +89,16 @@ public class SecurityConfig {
                 // Auction management, team/player/lot writes and participation list require AUCTIONEER before body/media checks (FEAT-002 BR-18, FEAT-003 BR-14, FEAT-004, FEAT-007 BR-5/BR-10, FEAT-017 BR-1, FEAT-023 BR-1/BR-6).
                 .requestMatchers(HttpMethod.POST, "/api/v1/auctions", "/api/v1/auctions/*/teams",
                         "/api/v1/auctions/*/teams/*/accept", "/api/v1/auctions/*/teams/*/reject",
-                        "/api/v1/auctions/*/players",
+                        "/api/v1/auctions/*/players", "/api/v1/auctions/*/teams/*/retained",
                         "/api/v1/auctions/*/lots", "/api/v1/auctions/*/lots/current/unsold",
                         "/api/v1/auctions/*/lots/current/bids", "/api/v1/auctions/*/lots/current/sold").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auctions").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
                         "/api/v1/auctions/*/teams/*/logo",
-                        "/api/v1/auctions/*/players/*", "/api/v1/auctions/*/players/*/photo").hasRole("AUCTIONEER")
+                        "/api/v1/auctions/*/players/*", "/api/v1/auctions/*/players/*/photo",
+                        "/api/v1/auctions/*/teams/*/retained/*").hasRole("AUCTIONEER")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/auctions/*", "/api/v1/auctions/*/teams/*",
-                        "/api/v1/auctions/*/players/*").hasRole("AUCTIONEER")
+                        "/api/v1/auctions/*/players/*", "/api/v1/auctions/*/teams/*/retained/*").hasRole("AUCTIONEER")
                 .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/error").permitAll()

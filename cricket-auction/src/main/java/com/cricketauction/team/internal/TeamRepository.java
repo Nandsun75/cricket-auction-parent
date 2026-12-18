@@ -234,6 +234,46 @@ class TeamRepository {
                 .optional());
     }
 
+    /**
+     * Atomically gives back {@code price} to a team's purse and removes one player from {@code squad_size}
+     * (FEAT-027 BR-7); empty when the team is missing or holds less than that.
+     */
+    Optional<PurchaseResult> refundPurchase(long auctionId, long teamId, long price, Instant now) {
+        return FinalLog.timed("db", "team.refundPurchase", () -> jdbc
+                .sql("UPDATE team_team "
+                        + "SET spent = spent - :price, squad_size = squad_size - 1, "
+                        + "version = version + 1, updated_at = :now "
+                        + "WHERE id = :teamId AND auction_id = :auctionId "
+                        + "AND spent >= :price AND squad_size >= 1 "
+                        + "RETURNING spent, squad_size")
+                .param("price", price)
+                .param("now", Timestamp.from(now))
+                .param("teamId", teamId)
+                .param("auctionId", auctionId)
+                .query((rs, n) -> new PurchaseResult(rs.getLong("spent"), rs.getInt("squad_size")))
+                .optional());
+    }
+
+    /** The largest {@code spent} of the auction's teams, 0 without teams (FEAT-027 BR-9). */
+    long highestSpend(long auctionId) {
+        return FinalLog.timed("db", "team.highestSpend", () -> jdbc
+                .sql("SELECT coalesce(max(spent), 0) FROM team_team WHERE auction_id = :auctionId")
+                .param("auctionId", auctionId)
+                .query(Long.class)
+                .single());
+    }
+
+    /** Squad size of the team, or 0 when there is no such team in the auction (FEAT-027 BR-9). */
+    int squadSize(long teamId, long auctionId) {
+        return FinalLog.timed("db", "team.squadSize", () -> jdbc
+                .sql("SELECT squad_size FROM team_team WHERE id = :teamId AND auction_id = :auctionId")
+                .param("teamId", teamId)
+                .param("auctionId", auctionId)
+                .query(Integer.class)
+                .optional()
+                .orElse(0));
+    }
+
     DeleteResult deleteByIdAndAuctionId(long id, long auctionId) {
         return FinalLog.timed("db", "team.delete", () -> jdbc
                 .sql("DELETE FROM team_team WHERE id = :id AND auction_id = :auctionId RETURNING logo_key")

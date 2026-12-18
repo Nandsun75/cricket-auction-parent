@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@link TeamPurses} implementation for {@code bidding} (FEAT-006 BR-3, BR-5). */
+/** {@link TeamPurses} implementation for {@code bidding} (FEAT-006 BR-3, BR-5) and retentions (FEAT-027). */
 @Service
 class DefaultTeamPurses implements TeamPurses {
 
@@ -49,6 +49,26 @@ class DefaultTeamPurses implements TeamPurses {
                         now)
                 .orElseThrow(() -> new PurseCheckFailedException(teamId));
         FinalLog.event("domain", "team.purchase.recorded",
+                "auctionId=" + auction.publicId() + " teamId=" + teamId + " price=" + price);
+        return TeamPurse.of(
+                auction.budgetPerTeam(),
+                updated.spent(),
+                updated.squadSize(),
+                auction.maxPlayersPerTeam());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TeamPurse refundPurchase(long auctionId, long teamId, long price) {
+        if (price < 0) {
+            throw new IllegalArgumentException("Refund price must not be negative: " + price);
+        }
+        AuctionRef auction = auctionDirectory.findById(auctionId);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        TeamRepository.PurchaseResult updated = repository.refundPurchase(auctionId, teamId, price, now)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Team " + teamId + " of auction " + auctionId + " holds no purchase of " + price));
+        FinalLog.event("domain", "team.purchase.refunded",
                 "auctionId=" + auction.publicId() + " teamId=" + teamId + " price=" + price);
         return TeamPurse.of(
                 auction.budgetPerTeam(),

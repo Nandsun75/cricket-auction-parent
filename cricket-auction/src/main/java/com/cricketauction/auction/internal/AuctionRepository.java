@@ -6,6 +6,7 @@ import com.cricketauction.common.logging.FinalLog;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
@@ -31,7 +32,7 @@ class AuctionRepository {
     private static final String SELECT_COLUMNS =
             "id, owner_user_id, name, public_id, scheduled_start_at, started_at, completed_at, status, "
             + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
-            + "version, created_at, updated_at";
+            + "version, created_at, updated_at, max_retained_per_team";
 
     private final JdbcClient jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
@@ -46,9 +47,9 @@ class AuctionRepository {
         FinalLog.timed("db", "auction.insert", () -> jdbc
                 .sql("INSERT INTO auction_auction(owner_user_id, name, public_id, scheduled_start_at, status, "
                         + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
-                        + "version, created_at, updated_at) "
+                        + "max_retained_per_team, version, created_at, updated_at) "
                         + "VALUES (:ownerUserId, :name, :publicId, :scheduledStartAt, 'DRAFT', "
-                        + ":budgetPerTeam, :minPlayers, :maxPlayers, :minBid, :bidIncrement, 0, :now, :now)")
+                        + ":budgetPerTeam, :minPlayers, :maxPlayers, :minBid, :bidIncrement, :maxRetained, 0, :now, :now)")
                 .param("ownerUserId", ownerUserId)
                 .param("name", auction.name())
                 .param("publicId", publicId)
@@ -58,6 +59,7 @@ class AuctionRepository {
                 .param("maxPlayers", auction.maxPlayersPerTeam())
                 .param("minBid", auction.minBid())
                 .param("bidIncrement", auction.bidIncrement())
+                .param("maxRetained", auction.maxRetainedPerTeam(), Types.INTEGER)
                 .param("now", Timestamp.from(now))
                 .update(keys, "id"));
         return keys.getKeyAs(Long.class);
@@ -265,7 +267,7 @@ class AuctionRepository {
                         + "SET name = :name, scheduled_start_at = :scheduledStartAt, "
                         + "budget_per_team = :budgetPerTeam, min_players_per_team = :minPlayers, "
                         + "max_players_per_team = :maxPlayers, min_bid = :minBid, bid_increment = :bidIncrement, "
-                        + "version = version + 1, updated_at = :now "
+                        + "max_retained_per_team = :maxRetained, version = version + 1, updated_at = :now "
                         + "WHERE id = :id AND version = :version AND status = 'DRAFT'")
                 .param("name", auction.name())
                 .param("scheduledStartAt", Timestamp.from(auction.scheduledStartAt()))
@@ -274,6 +276,7 @@ class AuctionRepository {
                 .param("maxPlayers", auction.maxPlayersPerTeam())
                 .param("minBid", auction.minBid())
                 .param("bidIncrement", auction.bidIncrement())
+                .param("maxRetained", auction.maxRetainedPerTeam(), Types.INTEGER)
                 .param("now", Timestamp.from(now))
                 .param("id", id)
                 .param("version", expectedVersion)
@@ -406,7 +409,8 @@ class AuctionRepository {
                 rs.getLong("bid_increment"),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getObject("max_retained_per_team", Integer.class));
     }
 
     private static Instant nullableInstant(Timestamp ts) {

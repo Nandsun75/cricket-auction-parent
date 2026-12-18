@@ -10,6 +10,7 @@ package com.cricketauction.auction;
  *   <li>{@link #TEAM_OWNER_RESPONSE}: FOR SHARE, no auctioneer check, returns {@link AuctionRef} without
  *       throwing {@code AUCTION_LOCKED} so {@code team} can enforce {@code TEAM_NOT_FOUND -> NOT_TEAM_OWNER -> AUCTION_LOCKED}.</li>
  *   <li>{@link #LOTS}: owner, LIVE only (DRAFT or COMPLETED -> 409 {@code AUCTION_NOT_LIVE}).</li>
+ *   <li>{@link #RETENTIONS}: owner, DRAFT only (else 409 {@code AUCTION_LOCKED}; FEAT-027, ADR-0027).</li>
  * </ul>
  */
 public enum ChangeScope {
@@ -18,5 +19,6 @@ public enum ChangeScope {
     PLAYERS,
     PLAYER_BULK_UPLOAD,
     TEAM_OWNER_RESPONSE,
-    LOTS
+    LOTS,
+    RETENTIONS
 }
