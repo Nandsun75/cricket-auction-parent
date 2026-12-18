@@ -11,6 +11,12 @@ public interface PlayerLots {
 
     Optional<PlayerLot> putUp(long auctionId);
 
+    /**
+     * Puts up the chosen player: AVAILABLE -> IN_BIDDING in one guarded update ({@code status = 'AVAILABLE'}),
+     * so two quick requests cannot open two lots (FEAT-024 BR-2, BR-4). Must run inside the caller's transaction.
+     */
+    ChosenPutUp putUp(long auctionId, long playerId);
+
     List<Long> availableBasePrices(long auctionId);
 
     PlayerStatusCounts statusCounts(long auctionId);

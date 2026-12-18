@@ -52,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Developer component tests for FEAT-007 on real PostgreSQL:
  * full live lot flow, maxBid fixed-per-lot & pool edge cases, check orders, per-auction lock concurrency,
  * restart recovery (BR-12), LOT_CLOSING & DB-failure reopen, LOT_HAS_BIDS, AuctionCompleted eviction,
- * and FinalLog events.
+ * FinalLog events, and FEAT-024 chosen put-up.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
@@ -480,6 +480,110 @@ class LiveLotComponentTest {
         assertThat(hasBidsState.get("lot").get("bids").get(0).get("seq").asLong()).isEqualTo(1L);
         assertThat(hasBidsState.get("lot").get("bids").get(0).get("teamId").asLong()).isEqualTo(teamId);
         assertThat(hasBidsState.get("lot").get("bids").get(0).get("amount").asLong()).isEqualTo(1_000L);
+    }
+
+    @Test
+    void putsUpTheChosenPlayerWithGuardedChecksAndLogsThePick(CapturedOutput output) throws Exception {
+        long auctioneerId = USER_SEQ.getAndIncrement();
+        String token = token(auctioneerId, "AUCTIONEER");
+        String publicId = createLiveAuction(token, "Chosen Pick", 15_000L, 3, 4, 1_000L, 500L, 7, null);
+        long auctionId = auctionDirectory.find(publicId).id();
+        List<Long> ids = playerIds(auctionId);
+        String otherPublicId = createReadyAuction(token, "Other Pool", 15_000L, 3, 4, 1_000L, 500L, 1, null);
+        long foreignPlayer = playerIds(auctionDirectory.find(otherPublicId).id()).getFirst();
+        String lots = "/api/v1/auctions/" + publicId + "/lots";
+
+        // FEAT-024 AC-4: a player of another auction -> 404 PLAYER_NOT_FOUND, nothing opened
+        assertErrorWithoutState(sendJson("POST", lots, token, "req-chosen-foreign",
+                "{\"playerId\":" + foreignPlayer + "}"), 404, "PLAYER_NOT_FOUND");
+        assertThat(statusOf(foreignPlayer)).isEqualTo("AVAILABLE");
+
+        // AC-1: chosen AVAILABLE player is put up -> 201, open lot is that player, IN_BIDDING in the database
+        HttpResponse<String> chosenRes = sendJson("POST", lots, token, "req-chosen-1",
+                "{\"playerId\":" + ids.get(2) + "}");
+        assertThat(chosenRes.statusCode()).as(chosenRes.body()).isEqualTo(201);
+        JsonNode opened = jsonMapper.readTree(chosenRes.body());
+        assertThat(opened.get("lot").get("player").get("id").asLong()).isEqualTo(ids.get(2));
+        assertThat(opened.get("counts").get("inBidding").asInt()).isEqualTo(1);
+        assertThat(statusOf(ids.get(2))).isEqualTo("IN_BIDDING");
+
+        // AC-5: a lot is open -> 409 LOT_ALREADY_OPEN with state, the other chosen player stays AVAILABLE
+        assertErrorWithState(sendJson("POST", lots, token, "req-chosen-open",
+                "{\"playerId\":" + ids.get(0) + "}"), 409, "LOT_ALREADY_OPEN");
+        assertThat(statusOf(ids.get(0))).isEqualTo("AVAILABLE");
+
+        // AC-3: IN_BIDDING (re-checked after unsold), UNSOLD and SOLD -> 409 PLAYER_NOT_AVAILABLE with state
+        String lotId = opened.get("lot").get("lotId").asString();
+        HttpResponse<String> unsold = sendJson("POST", lots + "/current/unsold", token, "req-chosen-unsold",
+                "{\"lotId\":\"" + lotId + "\",\"version\":0}");
+        assertThat(unsold.statusCode()).as(unsold.body()).isEqualTo(200);
+        HttpResponse<String> unsoldPick = sendJson("POST", lots, token, "req-chosen-unsold-pick",
+                "{\"playerId\":" + ids.get(2) + "}");
+        assertErrorWithState(unsoldPick, 409, "PLAYER_NOT_AVAILABLE");
+        JsonNode unsoldState = jsonMapper.readTree(unsoldPick.body()).get("state");
+        assertThat(unsoldState.get("lot").isNull()).isTrue();
+        assertThat(unsoldState.get("counts").get("unsold").asInt()).isEqualTo(1);
+
+        jdbc.sql("UPDATE player_player SET status = 'SOLD', sold_price = 1000, "
+                        + "sold_team_id = (SELECT min(id) FROM team_team WHERE auction_id = :a), sold_at = now() "
+                        + "WHERE id = :id")
+                .param("a", auctionId)
+                .param("id", ids.get(3))
+                .update();
+        assertErrorWithState(sendJson("POST", lots, token, "req-chosen-sold",
+                "{\"playerId\":" + ids.get(3) + "}"), 409, "PLAYER_NOT_AVAILABLE");
+
+        // AC-2: no body -> random AVAILABLE pick as before
+        HttpResponse<String> randomRes = send("POST", lots, token, "req-chosen-random");
+        assertThat(randomRes.statusCode()).as(randomRes.body()).isEqualTo(201);
+        long randomId = jsonMapper.readTree(randomRes.body()).get("lot").get("player").get("id").asLong();
+        assertThat(randomId).isNotIn(ids.get(2), ids.get(3)).isIn(ids);
+
+        // BR-5: final_log lot.opened records the pick
+        List<String> finalLogs = Arrays.stream(output.getOut().split("\\R"))
+                .filter(l -> l.contains("\"final_log\""))
+                .toList();
+        assertThat(finalLogs).anyMatch(l -> l.contains("req-chosen-1") && l.contains("lot.opened")
+                && l.contains("pick=CHOSEN"));
+        assertThat(finalLogs).anyMatch(l -> l.contains("req-chosen-random") && l.contains("lot.opened")
+                && l.contains("pick=RANDOM"));
+    }
+
+    @Test
+    void concurrentChosenPutUpsOpenExactlyOneLot() throws Exception {
+        long auctioneerId = USER_SEQ.getAndIncrement();
+        String token = token(auctioneerId, "AUCTIONEER");
+        String publicId = createLiveAuction(token, "Chosen Race", 15_000L, 3, 4, 1_000L, 500L, 7, null);
+        List<Long> ids = playerIds(auctionDirectory.find(publicId).id());
+
+        List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            final long playerId = ids.get(i % 2);
+            final int idx = i;
+            calls.add(() -> sendJson("POST", "/api/v1/auctions/" + publicId + "/lots", token,
+                    "req-chosen-race-" + idx, "{\"playerId\":" + playerId + "}"));
+        }
+        List<HttpResponse<String>> results = race(calls);
+
+        assertThat(results.stream().filter(r -> r.statusCode() == 201).count()).isEqualTo(1L);
+        assertThat(results.stream()
+                .filter(r -> r.statusCode() == 409 && r.body().contains("LOT_ALREADY_OPEN"))
+                .count()).isEqualTo(7L);
+        assertThat(ids.stream().filter(id -> "IN_BIDDING".equals(statusOf(id))).count()).isEqualTo(1L);
+    }
+
+    private List<Long> playerIds(long auctionId) {
+        return jdbc.sql("SELECT id FROM player_player WHERE auction_id = :a ORDER BY id")
+                .param("a", auctionId)
+                .query(Long.class)
+                .list();
+    }
+
+    private String statusOf(long playerId) {
+        return jdbc.sql("SELECT status FROM player_player WHERE id = :id")
+                .param("id", playerId)
+                .query(String.class)
+                .single();
     }
 
     private String createLiveAuction(

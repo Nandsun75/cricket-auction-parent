@@ -1,6 +1,7 @@
 package com.cricketauction.bidding.internal;
 
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,13 +12,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Live lot, bidding and SSE stream endpoints: put up, bid, sold, unsold, live state and live stream
- * (FEAT-007, FEAT-018, FEAT-023).
+ * (FEAT-007, FEAT-018, FEAT-023, FEAT-024).
  */
 @RestController
 @RequestMapping("/api/v1/auctions/{id}")
@@ -26,18 +29,33 @@ class LiveLotController {
     private final LiveLotService lots;
     private final LiveBiddingService bidding;
     private final LiveSseService sse;
+    private final JsonMapper jsonMapper;
 
-    LiveLotController(LiveLotService lots, LiveBiddingService bidding, LiveSseService sse) {
+    LiveLotController(LiveLotService lots, LiveBiddingService bidding, LiveSseService sse, JsonMapper jsonMapper) {
         this.lots = lots;
         this.bidding = bidding;
         this.sse = sse;
+        this.jsonMapper = jsonMapper;
     }
 
+    /**
+     * Optional JSON body {@code {"playerId": ...}} picks the player (FEAT-024); without it a random AVAILABLE player
+     * is put up as before (FEAT-007). The body is read as text so a non-JSON body is still ignored, not 415.
+     */
     @PostMapping("/lots")
     @PreAuthorize("hasRole('AUCTIONEER')")
-    @Operation(summary = "Put up a random AVAILABLE player for live bidding (LIVE auction owner only)")
-    ResponseEntity<LiveStateResponse> putUp(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(lots.putUp(id, userId(jwt)));
+    @Operation(summary = "Put up the chosen (body playerId) or a random AVAILABLE player for live bidding "
+            + "(LIVE auction owner only)")
+    ResponseEntity<LiveStateResponse> putUp(
+            @PathVariable String id,
+            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
+            @RequestBody(required = false) String body,
+            @AuthenticationPrincipal Jwt jwt) {
+        Long chosenPlayerId = LotValidator.validatePutUp(jsonMapper, contentType, body);
+        LiveStateResponse state = chosenPlayerId == null
+                ? lots.putUp(id, userId(jwt))
+                : lots.putUp(id, userId(jwt), chosenPlayerId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(state);
     }
 
     @PostMapping(value = "/lots/current/bids", consumes = MediaType.APPLICATION_JSON_VALUE)
