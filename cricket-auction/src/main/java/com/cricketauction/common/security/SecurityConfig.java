@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.stream.Collectors;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -26,7 +27,10 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
@@ -133,16 +137,53 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(JwtProperties properties) {
+    JwtDecoder jwtDecoder(JwtProperties properties, ObjectProvider<ActiveGuestCheck> guests) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey(properties))
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
         // createDefaultWithIssuer, but with the configurable clock skew (lead decision 2026-12-12)
         OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
                 new JwtClaimValidator<>(JwtClaimNames.ISS, properties.issuer()::equals),
-                new JwtTimestampValidator(properties.clockSkew()));
+                new JwtTimestampValidator(properties.clockSkew()),
+                new ActiveGuestValidator(guests));
         decoder.setJwtValidator(validator);
         return decoder;
+    }
+
+    /**
+     * A guest access token is accepted only while its user is still a guest (FEAT-030 AC-2, BR-5): once the guest
+     * registered (same user id, now registered) or was merged into an existing account (user deleted), the old
+     * guest token is rejected. Registered tokens are not checked, so they cost no database read.
+     */
+    static final class ActiveGuestValidator implements OAuth2TokenValidator<Jwt> {
+
+        private static final OAuth2Error ENDED = new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN,
+                "The guest session has ended.", null);
+
+        private final ObjectProvider<ActiveGuestCheck> guests;
+
+        ActiveGuestValidator(ObjectProvider<ActiveGuestCheck> guests) {
+            this.guests = guests;
+        }
+
+        @Override
+        public OAuth2TokenValidatorResult validate(Jwt jwt) {
+            if (!TokenClaims.isGuest(jwt)) {
+                return OAuth2TokenValidatorResult.success();
+            }
+            ActiveGuestCheck check = guests.getIfAvailable();
+            if (check == null) {
+                return OAuth2TokenValidatorResult.success();
+            }
+            long userId;
+            try {
+                userId = Long.parseLong(jwt.getSubject());
+            } catch (NumberFormatException e) {
+                return OAuth2TokenValidatorResult.failure(ENDED);
+            }
+            return check.isActiveGuest(userId) ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(ENDED);
+        }
     }
 
     /** Used by the auth module to issue access tokens. */

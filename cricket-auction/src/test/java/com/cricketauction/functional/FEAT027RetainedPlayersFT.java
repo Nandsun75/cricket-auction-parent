@@ -105,7 +105,8 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
     @Tag("BR-1")
     void maxRetainedOutOfRangeIsRejectedOnCreate() {
         TestUser a = freshAuctioneer();
-        for (int value : new int[] {0, -1, 31}) {
+        // FEAT-034 BR-1: 0 is now valid (retention off); only below 0 and above 30 are rejected
+        for (int value : new int[] {-1, 31}) {
             assertValidationFailed(postAuction(a.accessToken(), retentionAuctionBody(100_000L, 1_000L, 2, 30, value)));
         }
         // more than max players per team
@@ -116,7 +117,8 @@ class FEAT027RetainedPlayersFT extends FunctionalTestBase {
     @Tag("BR-1")
     void maxRetainedOutOfRangeIsRejectedOnEditAndKeepsTheValue() {
         Fixture f = fixture(2, 5, 2, 1, 1);
-        for (int value : new int[] {0, 31, 6}) {
+        // FEAT-034 BR-1: 0 is now valid (retention off); -1, 31 and above max players stay rejected
+        for (int value : new int[] {-1, 31, 6}) {
             assertValidationFailed(setMaxRetained(f, value));
         }
         assertThat(((Number) getAuction(f.token(), f.id()).path("maxRetainedPerTeam")).intValue()).isEqualTo(2);

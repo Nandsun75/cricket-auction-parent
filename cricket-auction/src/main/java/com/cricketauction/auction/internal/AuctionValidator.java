@@ -287,9 +287,9 @@ final class AuctionValidator {
         Integer maxRetained = null;
         if (rawMaxRetained != null) {
             Long maxRetainedLong = asJsonLong(rawMaxRetained);
-            if (maxRetainedLong == null || maxRetainedLong < 1 || maxRetainedLong > MAX_PLAYERS_LIMIT) {
+            if (maxRetainedLong == null || maxRetainedLong < 0 || maxRetainedLong > MAX_PLAYERS_LIMIT) {
                 errors.add(error("maxRetainedPerTeam",
-                        "must be null or an integer between 1 and " + MAX_PLAYERS_LIMIT));
+                        "must be null or an integer between 0 and " + MAX_PLAYERS_LIMIT));
             } else if (maxPlayersStandaloneValid && maxRetainedLong > maxPlayersLong) {
                 errors.add(error("maxRetainedPerTeam", "must be less than or equal to maxPlayersPerTeam"));
             } else {

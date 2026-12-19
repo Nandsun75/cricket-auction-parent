@@ -54,6 +54,46 @@ class UserRepository {
                 .query(USER_MAPPER).single());
     }
 
+    /** Whether the user exists and is still a guest (ADR-0026); used for every guest access token. */
+    boolean isGuest(long id) {
+        return FinalLog.timed("db", "auth.user.isGuest", () -> jdbc
+                .sql("select exists(select 1 from auth_user where id = :id and kind = 'GUEST')")
+                .param("id", id)
+                .query(Boolean.class).single());
+    }
+
+    /** Locks the guest row until the transaction ends; empty when the user is gone or no longer a guest. */
+    boolean lockGuest(long id) {
+        return FinalLog.timed("db", "auth.user.lockGuest", () -> jdbc
+                .sql("select id from auth_user where id = :id and kind = 'GUEST' for update")
+                .param("id", id)
+                .query(Long.class).optional()).isPresent();
+    }
+
+    /**
+     * Turns the guest into a registered user in place, same id (FEAT-030 BR-2): phone, names, kind REGISTERED.
+     * Empty when the number already has an account (or the guest is gone), so the caller merges instead.
+     */
+    Optional<UserRow> upgradeGuest(long id, String phoneE164, String firstName, String lastName, Instant now) {
+        return FinalLog.timed("db", "auth.user.upgradeGuest", () -> jdbc
+                .sql("update auth_user set kind = 'REGISTERED', phone_e164 = :phone, first_name = :first, "
+                        + "last_name = :last, last_login_at = :now "
+                        + "where id = :id and kind = 'GUEST' "
+                        + "and not exists (select 1 from auth_user where phone_e164 = :phone) "
+                        + "returning id, first_name, last_name")
+                .param("id", id).param("phone", phoneE164).param("first", firstName).param("last", lastName)
+                .param("now", Timestamp.from(now))
+                .query(USER_MAPPER).optional());
+    }
+
+    /** Deletes a guest after a merge (FEAT-030 BR-3); its sessions and lookup counters go with it. */
+    int deleteGuest(long id) {
+        return FinalLog.timed("db", "auth.user.deleteGuest", () -> jdbc
+                .sql("delete from auth_user where id = :id and kind = 'GUEST'")
+                .param("id", id)
+                .update());
+    }
+
     Optional<ProfileRow> findProfile(long id) {
         return FinalLog.timed("db", "auth.user.findProfile", () -> jdbc
                 .sql("select id, first_name, last_name, phone_e164, kind = 'GUEST' as guest from auth_user "

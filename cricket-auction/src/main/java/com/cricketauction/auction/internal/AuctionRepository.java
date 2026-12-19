@@ -167,6 +167,14 @@ class AuctionRepository {
                 .query(Long.class).list()));
     }
 
+    /** Gives every auction of {@code fromUserId} to {@code toUserId} (FEAT-030 BR-3, guest merge). */
+    int reassignOwner(long fromUserId, long toUserId) {
+        return FinalLog.timed("db", "auction.reassignOwner", () -> jdbc
+                .sql("UPDATE auction_auction SET owner_user_id = :to WHERE owner_user_id = :from")
+                .param("from", fromUserId).param("to", toUserId)
+                .update());
+    }
+
     /** The owner's LIVE auction, if any (FEAT-008 BR-2a, ADR-0018 step 2). */
     Optional<String> findLivePublicIdByOwner(long ownerUserId) {
         return FinalLog.timed("db", "auction.findLiveByOwner", () -> jdbc
