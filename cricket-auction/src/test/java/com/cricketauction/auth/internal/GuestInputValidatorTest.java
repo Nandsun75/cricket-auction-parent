@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 
-/** FEAT-029: names of a guest follow the registration rules; failures are 422 VALIDATION_FAILED. */
+/** FEAT-029: names of a guest follow the registration rules; failures are 400 VALIDATION_FAILED. */
 class GuestInputValidatorTest {
 
     @Test
@@ -48,7 +48,7 @@ class GuestInputValidatorTest {
         Throwable thrown = catchThrowable(() -> InputValidator.guest(request));
         assertThat(thrown).isInstanceOf(ApiException.class);
         ApiException e = (ApiException) thrown;
-        assertThat(e.status()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(e.status()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(e.errorCode()).isEqualTo("VALIDATION_FAILED");
         return ((List<Map<String, String>>) e.properties().get("fieldErrors")).stream()
                 .map(m -> m.get("field")).toList();
