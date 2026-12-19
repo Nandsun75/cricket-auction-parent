@@ -59,10 +59,8 @@ class AuthRefreshExpiryComponentTest {
     }
 
     @Test
-    void reuseAfterTheGracePeriodEndsOnlyThatSession() throws Exception {
-        String phone = nextPhone();
-        String r1 = newSession(phone).refreshToken();
-        String s1 = loginSession(phone).refreshToken();
+    void reuseAfterTheGracePeriodEndsTheSession() throws Exception {
+        String r1 = newSession(nextPhone()).refreshToken();
         String r2 = field(postRefresh(r1).body(), "refreshToken"); // R1 -> R2
 
         Thread.sleep(2000); // longer than the 1 s grace
@@ -71,9 +69,10 @@ class AuthRefreshExpiryComponentTest {
         assertThat(reuse.statusCode()).isEqualTo(401);
         assertThat(reuse.body()).contains("INVALID_REFRESH_TOKEN");
 
-        // the session is ended: its current token dies too; the user's other session survives
-        assertThat(postRefresh(r2).statusCode()).isEqualTo(401);
-        assertThat(postRefresh(s1).statusCode()).isEqualTo(200);
+        // the session is ended by reuse (not replaced): its current token dies too (FEAT-016 AC-10)
+        HttpResponse<String> current = postRefresh(r2);
+        assertThat(current.statusCode()).isEqualTo(401);
+        assertThat(current.body()).contains("INVALID_REFRESH_TOKEN");
     }
 
     @Test

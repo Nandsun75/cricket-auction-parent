@@ -217,28 +217,108 @@ class AuthRefreshLogoutComponentTest {
     // ------------------------------------------------------------- logout (AC-8 to AC-11)
 
     @Test
-    void logoutEndsOnlyTheNamedSession() throws Exception {
-        String phone = nextPhone();
-        Session first = newSession(phone);
-        Session second = loginSession(phone);
+    void logoutEndsTheSessionAndTheTokenIsRejectedAfterwards() throws Exception {
+        Session first = newSession(nextPhone());
 
         HttpResponse<String> logout = post("/api/v1/auth/logout", nextRequest(),
                 "{\"refreshToken\":\"" + first.refreshToken() + "\"}", first.accessToken());
         assertThat(logout.statusCode()).isEqualTo(204);
 
-        assertThat(postRefresh(first.refreshToken()).statusCode()).isEqualTo(401);
-        HttpResponse<String> secondRefresh = postRefresh(second.refreshToken());
-        assertThat(secondRefresh.statusCode()).isEqualTo(200);
-        String secondCurrent = field(secondRefresh.body(), "refreshToken");
+        HttpResponse<String> refresh = postRefresh(first.refreshToken());
+        assertThat(refresh.statusCode()).isEqualTo(401);
+        assertThat(refresh.body()).contains("INVALID_REFRESH_TOKEN");
 
-        // AC-9: the logged-out token is rejected again, but the still-valid access token can log out the other session
+        // AC-9: the logged-out token is rejected again, with the still-valid access token
+        HttpResponse<String> again = post("/api/v1/auth/logout", nextRequest(),
+                "{\"refreshToken\":\"" + first.refreshToken() + "\"}", first.accessToken());
+        assertThat(again.statusCode()).isEqualTo(401);
+        assertThat(again.body()).contains("INVALID_REFRESH_TOKEN");
+    }
+
+    // ------------------------------------------------- FEAT-016: one active session per user
+
+    @Test
+    void aNewLoginSignsTheOldPhoneOutAndTheOldPhoneIsToldWhy() throws Exception {
+        String phone = nextPhone();
+        Session first = newSession(phone);
+        Session second = loginSession(phone);
+        assertThat(second.refreshToken()).isNotEqualTo(first.refreshToken());
+
+        HttpResponse<String> old = postRefresh(first.refreshToken());
+        assertThat(old.statusCode()).isEqualTo(401);
+        assertThat(old.body()).contains("\"errorCode\":\"SESSION_REPLACED\"").contains("requestId")
+                .contains("You were signed out because you signed in on another phone.");
+
+        // BR-5/AC-6: logout of the old phone is INVALID_REFRESH_TOKEN and does not touch the new session
+        HttpResponse<String> logout = post("/api/v1/auth/logout", nextRequest(),
+                "{\"refreshToken\":\"" + first.refreshToken() + "\"}", first.accessToken());
+        assertThat(logout.statusCode()).isEqualTo(401);
+        assertThat(logout.body()).contains("INVALID_REFRESH_TOKEN");
+        assertThat(postRefresh(second.refreshToken()).statusCode()).isEqualTo(200);
+
+        // exactly one active session, and the old one is labelled NEW_LOGIN
+        long userId = userId(phone);
+        assertThat(jdbc.sql("select count(*) from auth_refresh_token where user_id = :u and revoked_at is null")
+                .param("u", userId).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from auth_refresh_token where user_id = :u "
+                + "and revoked_reason = 'NEW_LOGIN'").param("u", userId).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void theReplacedSessionStaysReplacedAfterMoreLoginsAndTheGraceDoesNotApply() throws Exception {
+        String phone = nextPhone();
+        Session first = newSession(phone);
+        String rotated = field(postRefresh(first.refreshToken()).body(), "refreshToken"); // R1 -> R1'
+        loginSession(phone);
+        loginSession(phone); // three phones: AC-7
+
+        assertThat(postRefresh(rotated).body()).contains("SESSION_REPLACED");
+        assertThat(postRefresh(first.refreshToken()).body()).contains("SESSION_REPLACED"); // inside the 60 s grace
+    }
+
+    @Test
+    void aLoggedOutSessionKeepsItsReasonWhenALaterLoginHappens() throws Exception {
+        String phone = nextPhone();
+        Session first = newSession(phone);
         assertThat(post("/api/v1/auth/logout", nextRequest(),
                 "{\"refreshToken\":\"" + first.refreshToken() + "\"}", first.accessToken()).statusCode())
-                .isEqualTo(401);
-        assertThat(post("/api/v1/auth/logout", nextRequest(),
-                "{\"refreshToken\":\"" + secondCurrent + "\"}", first.accessToken()).statusCode())
                 .isEqualTo(204);
-        assertThat(postRefresh(secondCurrent).statusCode()).isEqualTo(401);
+
+        Session second = loginSession(phone);
+
+        HttpResponse<String> old = postRefresh(first.refreshToken());
+        assertThat(old.statusCode()).isEqualTo(401);
+        assertThat(old.body()).contains("INVALID_REFRESH_TOKEN");
+        assertThat(postRefresh(second.refreshToken()).statusCode()).isEqualTo(200);
+        assertThat(jdbc.sql("select revoked_reason from auth_refresh_token where user_id = :u "
+                + "and revoked_reason is not null").param("u", userId(phone)).query(String.class).single())
+                .isEqualTo("LOGOUT");
+    }
+
+    @Test
+    void aWrongOrUnusedCodeNeverSignsTheCurrentPhoneOut() throws Exception {
+        String phone = nextPhone();
+        Session first = newSession(phone);
+
+        String challengeId = field(post("/api/v1/auth/login", nextRequest(), "{\"phone\":\"" + phone + "\"}")
+                .body(), "challengeId");
+        HttpResponse<String> wrong = post("/api/v1/auth/login/verify", nextRequest(),
+                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"000000\"}");
+        assertThat(wrong.statusCode()).isEqualTo(401);
+
+        assertThat(postRefresh(first.refreshToken()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void otherUsersSessionsAreNeverTouchedByALogin() throws Exception {
+        String phoneU = nextPhone();
+        Session u = newSession(phoneU);
+        String phoneV = nextPhone();
+        Session v = newSession(phoneV);
+        loginSession(phoneV);
+
+        assertThat(postRefresh(u.refreshToken()).statusCode()).isEqualTo(200);
+        assertThat(postRefresh(v.refreshToken()).body()).contains("SESSION_REPLACED");
     }
 
     @Test
