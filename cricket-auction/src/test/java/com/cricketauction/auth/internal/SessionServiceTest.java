@@ -210,6 +210,72 @@ class SessionServiceTest {
         verify(sessions).revoke(eq(1L), eq(NOW));
     }
 
+    // ------------------------------------------------ FEAT-016: one session per user (BR-3, BR-4, BR-8a)
+
+    private static void assertReplaced(Throwable thrown) {
+        assertThat(thrown).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(e.errorCode()).isEqualTo("SESSION_REPLACED");
+            assertThat(e.getMessage()).isEqualTo("You were signed out because you signed in on another phone.");
+        });
+    }
+
+    private static SessionRow revoked(byte[] currentHash, Instant rotatedAt, Instant expiresAt, String reason) {
+        return new SessionRow(1L, USER, currentHash, rotatedAt, null, expiresAt, NOW.minusSeconds(30), false, reason);
+    }
+
+    @Test
+    void aTokenOfASessionReplacedByANewLoginIsSessionReplaced() {
+        byte[] current = sha256("current");
+        when(sessions.findForUpdate(current)).thenReturn(java.util.Optional.of(
+                revoked(current, null, NOW.plusSeconds(3600), "NEW_LOGIN")));
+
+        assertReplaced(catchThrowable(() -> service.refresh("current")));
+        verify(sessions, never()).rotate(anyLong(), any(), any(), any(), any(), any());
+        verify(sessions, never()).revoke(anyLong(), any());
+    }
+
+    @Test
+    void theGraceDoesNotApplyToAReplacedSessionAndThePreviousTokenIsReplacedToo() {
+        byte[] previous = sha256("r1");
+        when(sessions.findForUpdate(previous)).thenReturn(java.util.Optional.of(
+                revoked(sha256("r2"), NOW.minusSeconds(10), NOW.plusSeconds(3600), "NEW_LOGIN")));
+
+        assertReplaced(catchThrowable(() -> service.refresh("r1")));
+        verify(sessions, never()).rotate(anyLong(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void anExpiredReplacedRowIsInvalidNotReplaced() {
+        byte[] current = sha256("current");
+        when(sessions.findForUpdate(current)).thenReturn(java.util.Optional.of(
+                revoked(current, null, NOW, "NEW_LOGIN")));
+
+        assertInvalid(catchThrowable(() -> service.refresh("current")));
+    }
+
+    @Test
+    void sessionsEndedByLogoutOrReuseOrBeforeTheMigrationStayInvalidRefreshToken() {
+        byte[] current = sha256("current");
+        for (String reason : new String[] {"LOGOUT", "REUSE", null}) {
+            when(sessions.findForUpdate(current)).thenReturn(java.util.Optional.of(
+                    revoked(current, null, NOW.plusSeconds(3600), reason)));
+            assertInvalid(catchThrowable(() -> service.refresh("current")));
+        }
+    }
+
+    @Test
+    void aReplacedRefreshIsCountedAsReplaced() {
+        byte[] current = sha256("current");
+        when(sessions.findForUpdate(current)).thenReturn(java.util.Optional.of(
+                revoked(current, null, NOW.plusSeconds(3600), "NEW_LOGIN")));
+
+        catchThrowable(() -> service.refresh("current"));
+
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "replaced")).isEqualTo(1);
+        assertThat(counted(AuthMetrics.REFRESHES, "outcome", "invalid")).isEqualTo(0);
+    }
+
     // ------------------------------------------------------------ metrics (Grafana)
 
     private double counted(String name, String... tags) {

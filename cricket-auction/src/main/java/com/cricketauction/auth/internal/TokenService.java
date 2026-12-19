@@ -1,5 +1,6 @@
 package com.cricketauction.auth.internal;
 
+import com.cricketauction.common.logging.FinalLog;
 import com.cricketauction.common.security.JwtProperties;
 import com.cricketauction.common.security.Roles;
 import com.cricketauction.common.security.TokenClaims;
@@ -45,7 +46,16 @@ class TokenService {
     /** Opens a new device session; a guest's access token carries {@code guest = true} (ADR-0026). */
     Tokens openSession(long userId, boolean guest, Instant now) {
         String refreshToken = newRefreshToken();
-        sessions.deleteDeadSessions(userId, now);
+        if (!guest) {
+            // one session per user (FEAT-016): lock the user, drop its expired rows, replace its active session.
+            // A guest is a brand-new user with no other session.
+            sessions.lockUser(userId);
+            sessions.deleteDeadSessions(userId, now);
+            int replaced = sessions.revokeOthers(userId, now);
+            if (replaced > 0) {
+                FinalLog.event("auth", "session.replaced", "revoked=" + replaced);
+            }
+        }
         sessions.insert(userId, sha256(refreshToken), now, now.plus(refresh.inactivityLifetime()));
         return new Tokens(accessToken(userId, guest, now), accessTtlSeconds(), refreshToken);
     }
