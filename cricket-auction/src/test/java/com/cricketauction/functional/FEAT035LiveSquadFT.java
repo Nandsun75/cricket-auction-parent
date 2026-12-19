@@ -1,6 +1,7 @@
 package com.cricketauction.functional;
 
 import static com.cricketauction.functional.CaptaincyTestHelper.CAPTAIN;
+import static com.cricketauction.functional.CaptaincyTestHelper.RETAINED;
 import static com.cricketauction.functional.CaptaincyTestHelper.VICE;
 import static com.cricketauction.functional.CaptaincyTestHelper.changeTo;
 import static com.cricketauction.functional.CaptaincyTestHelper.retainAs;
@@ -100,7 +101,7 @@ class FEAT035LiveSquadFT extends FunctionalTestBase {
         assertThat(squad.keySet()).containsExactlyInAnyOrder(l.c(), l.v(), l.r(), l.bought());
         assertEntry(squad.get(l.c()), a, true, CAPTAIN, CAPTAIN_PRICE);
         assertEntry(squad.get(l.v()), a, true, VICE, VICE_PRICE);
-        assertEntry(squad.get(l.r()), a, true, null, rPrice);
+        assertEntry(squad.get(l.r()), a, true, RETAINED, rPrice);
         assertEntry(squad.get(l.bought()), a, false, null, BOUGHT_PRICE);
     }
 
@@ -230,7 +231,7 @@ class FEAT035LiveSquadFT extends FunctionalTestBase {
         assertThat(squad.keySet()).containsExactlyInAnyOrder(f.player(0), f.player(1), f.player(2));
         assertEntry(squad.get(f.player(0)), f.team(0), true, CAPTAIN, CAPTAIN_PRICE);
         assertEntry(squad.get(f.player(1)), f.team(0), true, VICE, VICE_PRICE);
-        assertEntry(squad.get(f.player(2)), f.team(0), true, null, PLAIN_PRICE);
+        assertEntry(squad.get(f.player(2)), f.team(0), true, RETAINED, PLAIN_PRICE);
     }
 
     // ---------------------------------------------------------------- BR-4

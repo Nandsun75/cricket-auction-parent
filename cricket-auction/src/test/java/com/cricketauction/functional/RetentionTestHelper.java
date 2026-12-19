@@ -202,7 +202,7 @@ final class RetentionTestHelper {
         assertThat(player.get("retained")).isEqualTo(true);
         assertThat(((Number) player.get("soldTeamId")).longValue()).isEqualTo(teamId);
         assertThat(((Number) player.get("soldPrice")).longValue()).isEqualTo(price);
-        assertThat(player.get("captaincy")).isNull();
+        assertThat(player.get("captaincy")).isEqualTo("RETAINED");
     }
 
     static void assertValidationFailed(Response response) {

@@ -22,6 +22,7 @@ final class CaptaincyTestHelper {
 
     static final String CAPTAIN = "CAPTAIN";
     static final String VICE = "VICE_CAPTAIN";
+    static final String RETAINED = "RETAINED";
 
     private CaptaincyTestHelper() {}
 
