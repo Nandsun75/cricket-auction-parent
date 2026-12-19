@@ -237,14 +237,18 @@ class FEAT030LoginMergeFT extends GuestUpgradeTestBase {
     @Tag("AC-2")
     @Tag("EDGE")
     void theAccountsEarlierSessionIsReplacedAsForAnyLogin() {
-        // FEAT-016 (one active session per user) still applies to a login that merges a guest
-        TestUser account = registerUserAccount("Asha", "Rao");
+        // FEAT-016 (one active session per user) still applies to a login that merges a guest: the account's earlier
+        // refresh token is refused with SESSION_REPLACED, as FEAT-016 tests it
+        String phone = freshPhone();
+        Response registration = registerUser("Asha", "Rao", phone);
+        registration.then().statusCode(201);
+        String earlierRefresh = registration.path("refreshToken");
         Guest guest = freshGuestSession();
         createAuctionId(guest.accessToken(), validCreateBody());
 
-        loginWith(guest.accessToken(), account.phone()).then().statusCode(200);
+        loginWith(guest.accessToken(), phone).then().statusCode(200);
 
-        assertProblem(me(account.accessToken()), 401, "SESSION_REPLACED");
+        assertProblem(refresh(earlierRefresh), 401, "SESSION_REPLACED");
     }
 
     @Test

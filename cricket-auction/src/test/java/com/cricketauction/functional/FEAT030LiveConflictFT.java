@@ -16,7 +16,6 @@ import static com.cricketauction.functional.GuestUpgradeTestHelper.sendLogin;
 import static com.cricketauction.functional.GuestUpgradeTestHelper.sendLoginVerify;
 import static com.cricketauction.functional.GuestUpgradeTestHelper.waitOutMoveWindow;
 import static com.cricketauction.functional.StartAuctionTestHelper.assertProblem;
-import static com.cricketauction.functional.TeamTestHelper.registerUserAccount;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
@@ -36,14 +35,18 @@ import org.junit.jupiter.api.Test;
 @Tag("FEAT-030")
 class FEAT030LiveConflictFT extends GuestUpgradeTestBase {
 
-    private record Conflict(TestUser account, Guest guest, Fixture accountLive, Fixture guestLive) {}
+    private record Conflict(
+            TestUser account, String accountRefresh, Guest guest, Fixture accountLive, Fixture guestLive) {}
 
     private static Conflict bothLive() {
-        TestUser account = registerUserAccount("Asha", "Rao");
+        String phone = freshPhone();
+        Response registration = registerUser("Asha", "Rao", phone);
+        registration.then().statusCode(201);
+        TestUser account = new TestUser(phone, registration.path("accessToken"), "Asha Rao", null);
         Fixture accountLive = liveFixture(account);
         Guest guest = freshGuestSession();
         Fixture guestLive = liveFixture(new TestUser(null, guest.accessToken(), "Ravi", null));
-        return new Conflict(account, guest, accountLive, guestLive);
+        return new Conflict(account, registration.path("refreshToken"), guest, accountLive, guestLive);
     }
 
     /** The guest's login attempt: /login (expects 202), then the /login/verify response. */
@@ -107,8 +110,8 @@ class FEAT030LiveConflictFT extends GuestUpgradeTestBase {
         attemptLogin(c.guest(), c.account().phone()).then().statusCode(409);
 
         waitOutMoveWindow();
-        // "nothing changes": the account's own session is not replaced by a refused login
-        me(c.account().accessToken()).then().statusCode(200);
+        // "nothing changes" (question 4): the account's own session is not replaced by a refused login
+        refresh(c.accountRefresh()).then().statusCode(200);
         assertThat(listedIds(c.account().accessToken())).containsExactly(c.accountLive().id());
         assertThat(canManage(c.account().accessToken(), c.guestLive().id())).isFalse();
     }

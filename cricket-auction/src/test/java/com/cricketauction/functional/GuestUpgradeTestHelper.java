@@ -102,7 +102,7 @@ final class GuestUpgradeTestHelper {
     static List<String> listedIds(String token) {
         Response response = listAuctions(token);
         response.then().statusCode(200);
-        return response.path("items.id");
+        return response.path("items[*].id");
     }
 
     static boolean canManage(String token, String auctionId) {
