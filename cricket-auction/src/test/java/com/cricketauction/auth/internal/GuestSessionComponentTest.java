@@ -104,12 +104,12 @@ class GuestSessionComponentTest {
     }
 
     @Test
-    void aBadTokenOnTheGuestEndpointIsIgnoredAndBadNamesAre422() throws Exception {
+    void aBadTokenOnTheGuestEndpointIsIgnoredAndBadNamesAre400() throws Exception {
         String ip = nextIp();
         assertThat(post("/api/v1/auth/guest", ip, "{\"firstName\":\"Ravi\"}", "not-a-jwt").statusCode())
                 .isEqualTo(201);
         HttpResponse<String> bad = post("/api/v1/auth/guest", ip, "{\"firstName\":\"\",\"lastName\":7}", null);
-        assertThat(bad.statusCode()).isEqualTo(422);
+        assertThat(bad.statusCode()).isEqualTo(400);
         assertThat(bad.body()).contains("VALIDATION_FAILED").contains("firstName").contains("lastName");
     }
 
