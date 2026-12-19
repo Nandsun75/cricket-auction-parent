@@ -25,6 +25,8 @@ docker compose -f docker/docker-compose.yml up -d postgres minio
 | Prometheus | http://localhost:9090 |
 | MinIO console | http://localhost:9001 |
 
+These are the local stack's addresses. The UAT stack (`docker/docker-compose.uat.yml`) runs next to it on its own ports: API http://127.0.0.1:8180, Grafana http://127.0.0.1:3001 (login `admin`), Prometheus http://127.0.0.1:9091. See [`docker/UAT.md`](docker/UAT.md).
+
 Kubernetes: `kubectl kustomize k8s/overlays/dev` (create the `cricket-auction-secrets` Secret first; see `k8s/base/secret.template.yaml`).
 
 ## Repository layout
