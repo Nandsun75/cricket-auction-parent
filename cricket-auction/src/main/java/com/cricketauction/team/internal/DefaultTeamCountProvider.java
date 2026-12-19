@@ -30,6 +30,12 @@ class DefaultTeamCountProvider implements TeamCountProvider {
 
     @Override
     @Transactional(readOnly = true)
+    public long highestTeamSpend(long auctionId) {
+        return repository.highestSpend(auctionId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<Long, OwnerStatusCounts> ownerStatusCountsByAuction(Collection<Long> auctionIds) {
         return repository.ownerStatusCountsByAuction(auctionIds);
     }

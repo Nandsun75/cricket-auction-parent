@@ -6,6 +6,7 @@ import com.cricketauction.common.logging.FinalLog;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
@@ -31,7 +32,7 @@ class AuctionRepository {
     private static final String SELECT_COLUMNS =
             "id, owner_user_id, name, public_id, scheduled_start_at, started_at, completed_at, status, "
             + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
-            + "version, created_at, updated_at";
+            + "version, created_at, updated_at, max_retained_per_team, image_key";
 
     private final JdbcClient jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
@@ -46,9 +47,9 @@ class AuctionRepository {
         FinalLog.timed("db", "auction.insert", () -> jdbc
                 .sql("INSERT INTO auction_auction(owner_user_id, name, public_id, scheduled_start_at, status, "
                         + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
-                        + "version, created_at, updated_at) "
+                        + "max_retained_per_team, version, created_at, updated_at) "
                         + "VALUES (:ownerUserId, :name, :publicId, :scheduledStartAt, 'DRAFT', "
-                        + ":budgetPerTeam, :minPlayers, :maxPlayers, :minBid, :bidIncrement, 0, :now, :now)")
+                        + ":budgetPerTeam, :minPlayers, :maxPlayers, :minBid, :bidIncrement, :maxRetained, 0, :now, :now)")
                 .param("ownerUserId", ownerUserId)
                 .param("name", auction.name())
                 .param("publicId", publicId)
@@ -58,6 +59,7 @@ class AuctionRepository {
                 .param("maxPlayers", auction.maxPlayersPerTeam())
                 .param("minBid", auction.minBid())
                 .param("bidIncrement", auction.bidIncrement())
+                .param("maxRetained", auction.maxRetainedPerTeam(), Types.INTEGER)
                 .param("now", Timestamp.from(now))
                 .update(keys, "id"));
         return keys.getKeyAs(Long.class);
@@ -133,6 +135,44 @@ class AuctionRepository {
         if (updated != 1) {
             throw new IllegalStateException("auction " + id + " is not LIVE under its Complete lock");
         }
+    }
+
+    /**
+     * Serializes the guest one-auction check of one owner across pods until the transaction ends (FEAT-029 BR-3),
+     * so two concurrent creates of one guest cannot both pass it.
+     */
+    void lockOwnerForCreate(long ownerUserId) {
+        FinalLog.timed("db", "auction.lockOwnerForCreate", () -> jdbc
+                .sql("SELECT count(*) FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) t")
+                .param("key", "auction-owner-create:" + ownerUserId)
+                .query(Long.class).single());
+    }
+
+    /** Auctions of the owner that are not COMPLETED (DRAFT or LIVE), FEAT-029 BR-3. */
+    int countNotCompletedByOwner(long ownerUserId) {
+        return FinalLog.timed("db", "auction.countNotCompletedByOwner", () -> jdbc
+                .sql("SELECT count(*) FROM auction_auction WHERE owner_user_id = :owner AND status <> 'COMPLETED'")
+                .param("owner", ownerUserId)
+                .query(Integer.class).single());
+    }
+
+    /** The owners among {@code userIds} with at least one auction in any status (FEAT-029 BR-6). */
+    Set<Long> findOwnersAmong(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        return FinalLog.timed("db", "auction.findOwnersAmong", () -> Set.copyOf(jdbc
+                .sql("SELECT DISTINCT owner_user_id FROM auction_auction WHERE owner_user_id IN (:ids)")
+                .param("ids", Set.copyOf(userIds))
+                .query(Long.class).list()));
+    }
+
+    /** Gives every auction of {@code fromUserId} to {@code toUserId} (FEAT-030 BR-3, guest merge). */
+    int reassignOwner(long fromUserId, long toUserId) {
+        return FinalLog.timed("db", "auction.reassignOwner", () -> jdbc
+                .sql("UPDATE auction_auction SET owner_user_id = :to WHERE owner_user_id = :from")
+                .param("from", fromUserId).param("to", toUserId)
+                .update());
     }
 
     /** The owner's LIVE auction, if any (FEAT-008 BR-2a, ADR-0018 step 2). */
@@ -235,7 +275,7 @@ class AuctionRepository {
                         + "SET name = :name, scheduled_start_at = :scheduledStartAt, "
                         + "budget_per_team = :budgetPerTeam, min_players_per_team = :minPlayers, "
                         + "max_players_per_team = :maxPlayers, min_bid = :minBid, bid_increment = :bidIncrement, "
-                        + "version = version + 1, updated_at = :now "
+                        + "max_retained_per_team = :maxRetained, version = version + 1, updated_at = :now "
                         + "WHERE id = :id AND version = :version AND status = 'DRAFT'")
                 .param("name", auction.name())
                 .param("scheduledStartAt", Timestamp.from(auction.scheduledStartAt()))
@@ -244,6 +284,7 @@ class AuctionRepository {
                 .param("maxPlayers", auction.maxPlayersPerTeam())
                 .param("minBid", auction.minBid())
                 .param("bidIncrement", auction.bidIncrement())
+                .param("maxRetained", auction.maxRetainedPerTeam(), Types.INTEGER)
                 .param("now", Timestamp.from(now))
                 .param("id", id)
                 .param("version", expectedVersion)
@@ -255,6 +296,42 @@ class AuctionRepository {
                 .sql("DELETE FROM auction_auction WHERE id = :id")
                 .param("id", id)
                 .update());
+    }
+
+    /** Sets the image; the row version is untouched so a concurrent settings edit does not conflict (FEAT-025). */
+    int updateImage(long id, String imageKey, String contentType, Instant now) {
+        return FinalLog.timed("db", "auction.updateImage", () -> jdbc
+                .sql("UPDATE auction_auction "
+                        + "SET image_key = :imageKey, image_content_type = :contentType, updated_at = :now "
+                        + "WHERE id = :id")
+                .param("imageKey", imageKey)
+                .param("contentType", contentType)
+                .param("now", Timestamp.from(now))
+                .param("id", id)
+                .update());
+    }
+
+    Optional<String> findImageKey(long id) {
+        return FinalLog.timed("db", "auction.findImageKey", () -> jdbc
+                .sql("SELECT image_key FROM auction_auction WHERE id = :id AND image_key IS NOT NULL")
+                .param("id", id)
+                .query(String.class)
+                .optional());
+    }
+
+    Optional<ImageRef> findImage(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.findImage", () -> jdbc
+                .sql("SELECT image_key FROM auction_auction WHERE public_id = :publicId")
+                .param("publicId", publicId)
+                .query((rs, n) -> new ImageRef(rs.getString("image_key")))
+                .optional());
+    }
+
+    /** The auction's current image key, {@code null} when it has none. */
+    record ImageRef(String key) {
     }
 
     List<BidSlab> findSlabs(long auctionId) {
@@ -376,7 +453,9 @@ class AuctionRepository {
                 rs.getLong("bid_increment"),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getObject("max_retained_per_team", Integer.class),
+                rs.getString("image_key"));
     }
 
     private static Instant nullableInstant(Timestamp ts) {

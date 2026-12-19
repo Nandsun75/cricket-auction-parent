@@ -183,6 +183,13 @@ class TeamService {
     void delete(String auctionPublicId, String rawTeamId, long actingUserId) {
         AuctionRef auction = auctionGuard.lockForChange(auctionPublicId, actingUserId, ChangeScope.TEAMS);
         long teamId = parseTeamIdOrThrow(rawTeamId);
+        int squadSize = repository.squadSize(teamId, auction.id());
+        if (squadSize > 0) {
+            // FEAT-027 BR-9: in DRAFT a squad holds only retained players; they must be released first.
+            throw new ApiException(HttpStatus.CONFLICT, "TEAM_HAS_RETAINED_PLAYERS",
+                    "Team has retained players; release them before removing the team.")
+                    .withProperty("retainedPlayers", squadSize);
+        }
         TeamRepository.DeleteResult result = repository.deleteByIdAndAuctionId(teamId, auction.id());
         if (!result.deleted()) {
             throw teamNotFound();

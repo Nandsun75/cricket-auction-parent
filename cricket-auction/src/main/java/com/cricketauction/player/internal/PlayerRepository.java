@@ -2,6 +2,7 @@ package com.cricketauction.player.internal;
 
 import com.cricketauction.auction.PlayerCountProvider;
 import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.player.Captaincy;
 import com.cricketauction.player.PlayerRole;
 import com.cricketauction.player.PlayerStatus;
 import com.cricketauction.player.PlayerStatusCounts;
@@ -29,7 +30,8 @@ class PlayerRepository {
 
     private static final String SELECT_COLUMNS =
             "id, auction_id, first_name, last_name, role, phone, base_price, status, "
-            + "photo_key, photo_content_type, sold_price, sold_team_id, sold_at, version, created_at, updated_at";
+            + "photo_key, photo_content_type, sold_price, sold_team_id, sold_at, version, created_at, updated_at, "
+            + "retained, captaincy";
 
     record DeleteResult(boolean deleted, String photoKey) {
     }
@@ -48,18 +50,21 @@ class PlayerRepository {
                 .single());
     }
 
+    /** Players sold in a lot, the MVP list's total; retained players are left out (FEAT-027 BR-10). */
     long countSoldByAuction(long auctionId) {
         return FinalLog.timed("db", "player.countSoldByAuction", () -> jdbc
-                .sql("SELECT count(*) FROM player_player WHERE auction_id = :auctionId AND status = 'SOLD'")
+                .sql("SELECT count(*) FROM player_player "
+                        + "WHERE auction_id = :auctionId AND status = 'SOLD' AND NOT retained")
                 .param("auctionId", auctionId)
                 .query(Long.class)
                 .single());
     }
 
+    /** Sold players ranked by price; retained players are left out of the MVP (FEAT-027 BR-10). */
     List<PlayerRow> findMvpPage(long auctionId, int size, long offset) {
         return FinalLog.timed("db", "player.findMvpPage", () -> jdbc
                 .sql("SELECT " + SELECT_COLUMNS + " FROM player_player "
-                        + "WHERE auction_id = :auctionId AND status = 'SOLD' "
+                        + "WHERE auction_id = :auctionId AND status = 'SOLD' AND NOT retained "
                         + "ORDER BY sold_price DESC, sold_at ASC, id ASC "
                         + "LIMIT :limit OFFSET :offset")
                 .param("auctionId", auctionId)
@@ -117,6 +122,128 @@ class PlayerRepository {
                     }).list();
             return Map.copyOf(counts);
         });
+    }
+
+    /** Retained players of the auction (FEAT-027 BR-8). */
+    int countRetained(long auctionId) {
+        return FinalLog.timed("db", "player.countRetained", () -> jdbc
+                .sql("SELECT count(*) FROM player_player WHERE auction_id = :auctionId AND retained")
+                .param("auctionId", auctionId)
+                .query(Integer.class)
+                .single());
+    }
+
+    /** Retained players per auction; every requested id is present, 0 when none (FEAT-027 BR-8). */
+    Map<Long, Integer> countRetainedByAuction(Collection<Long> auctionIds) {
+        if (auctionIds == null || auctionIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> idList = List.copyOf(auctionIds);
+        return FinalLog.timed("db", "player.countRetainedByAuction", () -> {
+            Map<Long, Integer> counts = new HashMap<>();
+            for (Long id : idList) {
+                counts.put(id, 0);
+            }
+            jdbc.sql("SELECT auction_id, count(*) AS cnt FROM player_player "
+                            + "WHERE auction_id IN (:ids) AND retained GROUP BY auction_id")
+                    .param("ids", idList)
+                    .query((rs, n) -> {
+                        counts.put(rs.getLong("auction_id"), rs.getInt("cnt"));
+                        return null;
+                    }).list();
+            return Map.copyOf(counts);
+        });
+    }
+
+    /** Retained players of one team (FEAT-027 BR-5). */
+    int countRetainedByTeam(long auctionId, long teamId) {
+        return FinalLog.timed("db", "player.countRetainedByTeam", () -> jdbc
+                .sql("SELECT count(*) FROM player_player "
+                        + "WHERE auction_id = :auctionId AND sold_team_id = :teamId AND retained")
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .query(Integer.class)
+                .single());
+    }
+
+    /** The most players any one team of the auction has retained, 0 if none (FEAT-027 BR-9). */
+    int highestRetainedCountPerTeam(long auctionId) {
+        return FinalLog.timed("db", "player.highestRetainedPerTeam", () -> jdbc
+                .sql("SELECT coalesce(max(cnt), 0) FROM ("
+                        + "SELECT count(*) AS cnt FROM player_player "
+                        + "WHERE auction_id = :auctionId AND retained GROUP BY sold_team_id) per_team")
+                .param("auctionId", auctionId)
+                .query(Integer.class)
+                .single());
+    }
+
+    /** AVAILABLE -> SOLD to {@code teamId} at {@code price}, marked retained (FEAT-027 BR-6); 0 rows if not AVAILABLE. */
+    int retain(long auctionId, long playerId, long teamId, long price, Instant now) {
+        return FinalLog.timed("db", "player.retain", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'SOLD', retained = true, captaincy = NULL, sold_price = :price, "
+                        + "sold_team_id = :teamId, sold_at = :now, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND status = 'AVAILABLE'")
+                .param("price", price)
+                .param("teamId", teamId)
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .update());
+    }
+
+    /** New price of a player retained by {@code teamId} (FEAT-027 BR-7); 0 rows if it is not one. */
+    int changeRetainedPrice(long auctionId, long playerId, long teamId, long price, Instant now) {
+        return FinalLog.timed("db", "player.changeRetainedPrice", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET sold_price = :price, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND sold_team_id = :teamId AND retained")
+                .param("price", price)
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .update());
+    }
+
+    /** Id of the player of {@code teamId} holding {@code captaincy}, if any (FEAT-028 BR-3). */
+    Optional<Long> findCaptaincyHolder(long auctionId, long teamId, Captaincy captaincy) {
+        return FinalLog.timed("db", "player.findCaptaincyHolder", () -> jdbc
+                .sql("SELECT id FROM player_player "
+                        + "WHERE auction_id = :auctionId AND sold_team_id = :teamId AND captaincy = :captaincy")
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .param("captaincy", captaincy.name())
+                .query(Long.class)
+                .optional());
+    }
+
+    /** Sets or clears ({@code null}) the captaincy of a player retained by {@code teamId} (FEAT-028 BR-2). */
+    int setCaptaincy(long auctionId, long playerId, long teamId, Captaincy captaincy, Instant now) {
+        return FinalLog.timed("db", "player.setCaptaincy", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET captaincy = :captaincy, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND sold_team_id = :teamId AND retained")
+                .param("captaincy", captaincy == null ? null : captaincy.name(), Types.VARCHAR)
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .update());
+    }
+
+    /** A player retained by {@code teamId} becomes AVAILABLE again (FEAT-027 BR-7); 0 rows if it is not one. */
+    int release(long auctionId, long playerId, long teamId, Instant now) {
+        return FinalLog.timed("db", "player.release", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'AVAILABLE', retained = false, captaincy = NULL, sold_price = NULL, "
+                        + "sold_team_id = NULL, sold_at = NULL, version = version + 1, updated_at = :now "
+                        + "WHERE id = :id AND auction_id = :auctionId AND sold_team_id = :teamId AND retained")
+                .param("now", Timestamp.from(now))
+                .param("id", playerId)
+                .param("auctionId", auctionId)
+                .param("teamId", teamId)
+                .update());
     }
 
     boolean hasInBidding(long auctionId) {
@@ -309,6 +436,20 @@ class PlayerRepository {
                 .optional());
     }
 
+    /** Guarded AVAILABLE -> IN_BIDDING for one chosen player of the auction (FEAT-024 BR-4); empty if not matched. */
+    Optional<PlayerRow> putUpChosen(long auctionId, long playerId, Instant now) {
+        return FinalLog.timed("db", "player.putUpChosen", () -> jdbc
+                .sql("UPDATE player_player "
+                        + "SET status = 'IN_BIDDING', version = version + 1, updated_at = :now "
+                        + "WHERE auction_id = :auctionId AND id = :playerId AND status = 'AVAILABLE' "
+                        + "RETURNING " + SELECT_COLUMNS)
+                .param("now", Timestamp.from(now))
+                .param("auctionId", auctionId)
+                .param("playerId", playerId)
+                .query(PlayerRepository::mapRow)
+                .optional());
+    }
+
     List<Long> findAvailableBasePrices(long auctionId) {
         return FinalLog.timed("db", "player.availableBasePrices", () -> {
             List<Long> prices = jdbc
@@ -410,7 +551,13 @@ class PlayerRepository {
                 nullableInstant(rs.getTimestamp("sold_at")),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getBoolean("retained"),
+                nullableCaptaincy(rs.getString("captaincy")));
+    }
+
+    private static Captaincy nullableCaptaincy(String value) {
+        return value == null ? null : Captaincy.valueOf(value);
     }
 
     private static Instant nullableInstant(Timestamp ts) {

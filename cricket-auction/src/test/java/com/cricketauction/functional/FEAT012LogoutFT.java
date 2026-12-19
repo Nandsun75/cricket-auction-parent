@@ -29,36 +29,31 @@ class FEAT012LogoutFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-8")
-    void logoutEndsOnlyThatSession() {
+    void logoutEndsTheSession() {
+        // adapted by FEAT-016 AC-13 (BR-9): logout of the user's only session
         String n = freshPhone();
         Response first = registerUser("Ravi", "Kumar", n);
         first.then().statusCode(201);
         String a1 = first.path("accessToken");
         String r1 = first.path("refreshToken");
-        sleepMillis(400);
-        Response second = secondSession(n);
-        second.then().statusCode(200);
-        String r2 = second.path("refreshToken");
 
         Response logout = logout(a1, r1);
 
         logout.then().statusCode(204);
         refresh(r1).then().statusCode(401).body("errorCode", equalTo("INVALID_REFRESH_TOKEN"));
-        refresh(r2).then().statusCode(200);
     }
 
     // ------------------------------------------------------------------ AC-9
 
     @Test
     @Tag("AC-9")
-    void loggingOutTheSameSessionAgainFailsButTheOtherSessionCanBeLoggedOutWithTheSameAccessToken() {
+    void loggingOutTheSameSessionAgainFails() {
+        // adapted by FEAT-016 AC-13 (BR-9): a second logout of R1 is refused
         String n = freshPhone();
         Response first = registerUser("Ravi", "Kumar", n);
         first.then().statusCode(201);
         String a1 = first.path("accessToken");
         String r1 = first.path("refreshToken");
-        sleepMillis(400);
-        String r2 = secondSession(n).path("refreshToken");
         logout(a1, r1).then().statusCode(204);
 
         logout(a1, r1)
@@ -67,8 +62,6 @@ class FEAT012LogoutFT extends FunctionalTestBase {
                 .contentType("application/problem+json")
                 .body("errorCode", equalTo("INVALID_REFRESH_TOKEN"))
                 .body("requestId", notNullValue());
-
-        logout(a1, r2).then().statusCode(204); // A1 stays valid until it expires
     }
 
     // ------------------------------------------------------------------ AC-10

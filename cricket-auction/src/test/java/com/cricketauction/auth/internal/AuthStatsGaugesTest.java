@@ -38,9 +38,10 @@ class AuthStatsGaugesTest {
         long hourOld = user("+919876500201", NOW.minus(Duration.ofHours(1)));
         long daysOld = user("+919876500202", NOW.minus(Duration.ofDays(3)));
         long monthOld = user("+919876500203", NOW.minus(Duration.ofDays(30)));
-        // live now, and a second device of the same user: counted once
+        // live now, and an earlier phone of the same user replaced by a newer login (one active session per user)
         session(hourOld, NOW.minus(Duration.ofMinutes(10)), NOW.plus(Duration.ofDays(30)), null);
-        session(hourOld, NOW.minus(Duration.ofMinutes(20)), NOW.plus(Duration.ofDays(30)), null);
+        session(hourOld, NOW.minus(Duration.ofMinutes(20)), NOW.plus(Duration.ofDays(30)),
+                NOW.minus(Duration.ofMinutes(10)));
         // used today, then signed out
         session(daysOld, NOW.minus(Duration.ofHours(2)), NOW.plus(Duration.ofDays(30)), NOW.minus(Duration.ofHours(1)));
         // used this week, expired since
@@ -58,7 +59,7 @@ class AuthStatsGaugesTest {
         assertThat(after.activeLive() - before.activeLive()).isEqualTo(1);
         assertThat(after.activeDay() - before.activeDay()).isEqualTo(2);
         assertThat(after.activeWeek() - before.activeWeek()).isEqualTo(3);
-        assertThat(after.sessions() - before.sessions()).isEqualTo(2);
+        assertThat(after.sessions() - before.sessions()).isEqualTo(1);
         assertThat(after.smsDay() - before.smsDay()).isEqualTo(2);
 
         assertThat(registry.get("cricket.users.active").tag("window", "30m").gauge().value())

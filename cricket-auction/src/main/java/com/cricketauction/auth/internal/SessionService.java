@@ -43,6 +43,11 @@ class SessionService {
         try {
             outcome = tx.execute(status -> {
                 SessionRow row = sessions.findForUpdate(hash).orElseThrow(SessionService::invalidRefresh);
+                if (row.replacedAt(now)) {
+                    // a newer login ended this session: no grace applies (FEAT-016 BR-3, BR-8a)
+                    FinalLog.event("auth", "refresh.replaced");
+                    throw replaced();
+                }
                 if (row.revokedAt() != null || !row.expiresAt().isAfter(now)) {
                     throw invalidRefresh();
                 }
@@ -59,7 +64,7 @@ class SessionService {
                 return new Reuse(row.id());
             });
         } catch (ApiException e) {
-            metrics.refreshed("invalid");
+            metrics.refreshed("SESSION_REPLACED".equals(e.errorCode()) ? "replaced" : "invalid");
             throw e;
         }
         if (outcome instanceof Reuse reuse) {
@@ -99,8 +104,14 @@ class SessionService {
                 now.plus(refresh.inactivityLifetime()), graceUsedAt)) {
             throw invalidRefresh();
         }
-        return new TokenService.Tokens(tokens.accessToken(row.userId(), now), tokens.accessTtlSeconds(),
-                refreshToken);
+        String accessToken = row.guest() ? tokens.accessToken(row.userId(), true, now)
+                : tokens.accessToken(row.userId(), now);
+        return new TokenService.Tokens(accessToken, tokens.accessTtlSeconds(), refreshToken);
+    }
+
+    private static ApiException replaced() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REPLACED",
+                "You were signed out because you signed in on another phone.");
     }
 
     private static ApiException invalidRefresh() {

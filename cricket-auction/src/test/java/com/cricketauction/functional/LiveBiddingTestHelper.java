@@ -1,7 +1,7 @@
 package com.cricketauction.functional;
 
 import static com.cricketauction.functional.AuctionTestHelper.AUCTIONS;
-import static com.cricketauction.functional.LiveLotTestHelper.LIVE_STATE_KEYS;
+import static com.cricketauction.functional.LiveLotTestHelper.LIVE_STATE_BASE_KEYS;
 import static com.cricketauction.functional.LiveLotTestHelper.LOT_KEYS;
 import static com.cricketauction.functional.LiveLotTestHelper.LOT_PLAYER_KEYS;
 import static com.cricketauction.functional.LiveLotTestHelper.TEAM_KEYS;
@@ -128,11 +128,12 @@ final class LiveBiddingTestHelper {
         Map<String, Object> body = response.path("$");
         assertThat(body.get("accepted")).isEqualTo(true);
         assertThat(body.get("reason")).isNull();
-        for (String key : LIVE_STATE_KEYS) {
+        for (String key : LIVE_STATE_BASE_KEYS) {
             assertThat(body).containsKey(key);
         }
         for (String key : body.keySet()) {
-            assertThat(key).isIn("accepted", "reason", "seq", "auctionStatus", "lot", "teams", "counts");
+            // FEAT-026 adds "viewers" to the live state; the bid response may carry it
+            assertThat(key).isIn("accepted", "reason", "seq", "auctionStatus", "lot", "teams", "counts", "viewers");
         }
         assertThat(body.get("auctionStatus")).isEqualTo("LIVE");
         assertThat(body.get("seq")).isInstanceOf(Number.class);
@@ -150,11 +151,12 @@ final class LiveBiddingTestHelper {
         Map<String, Object> body = response.path("$");
         assertThat(body.get("accepted")).isEqualTo(false);
         assertThat(body.get("reason")).isEqualTo("ALREADY_LEADING");
-        for (String key : LIVE_STATE_KEYS) {
+        for (String key : LIVE_STATE_BASE_KEYS) {
             assertThat(body).containsKey(key);
         }
         for (String key : body.keySet()) {
-            assertThat(key).isIn("accepted", "reason", "seq", "auctionStatus", "lot", "teams", "counts");
+            // FEAT-026 adds "viewers" to the live state; the bid response may carry it
+            assertThat(key).isIn("accepted", "reason", "seq", "auctionStatus", "lot", "teams", "counts", "viewers");
         }
         assertThat(body.get("auctionStatus")).isEqualTo("LIVE");
         return body;
@@ -245,10 +247,10 @@ final class LiveBiddingTestHelper {
         return body;
     }
 
-    /** Extracts only the 5 live-state keys from a bid 200 response for exact comparison against GET /live/state. */
+    /** Extracts only the 5 FEAT-007 live-state keys (not FEAT-026 viewers, which depends on open streams) from a bid 200 response for exact comparison against GET /live/state. */
     static Map<String, Object> liveStateProjection(Map<String, Object> bidResponse) {
         Map<String, Object> projection = new LinkedHashMap<>();
-        for (String key : LIVE_STATE_KEYS) {
+        for (String key : LIVE_STATE_BASE_KEYS) {
             projection.put(key, bidResponse.get(key));
         }
         return projection;

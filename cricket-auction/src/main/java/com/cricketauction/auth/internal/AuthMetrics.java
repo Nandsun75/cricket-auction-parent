@@ -21,6 +21,7 @@ class AuthMetrics {
     static final String LOGINS = BusinessMetrics.PREFIX + "auth.logins";
     static final String REFRESHES = BusinessMetrics.PREFIX + "auth.token.refreshes";
     static final String LOGOUTS = BusinessMetrics.PREFIX + "auth.logouts";
+    static final String GUEST_SESSIONS = BusinessMetrics.PREFIX + "auth.guest.sessions";
 
     private final MeterRegistry registry;
     private final Counter registrations;
@@ -75,5 +76,11 @@ class AuthMetrics {
 
     void loggedOut() {
         logouts.increment();
+    }
+
+    /** A guest session request finished (FEAT-029): {@code ok} or the error code of the refusal in lower case. */
+    void guestStarted(String outcome) {
+        Counter.builder(GUEST_SESSIONS).description("Guest session requests by outcome")
+                .tag("outcome", outcome).register(registry).increment();
     }
 }

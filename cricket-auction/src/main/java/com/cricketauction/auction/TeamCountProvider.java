@@ -15,6 +15,11 @@ public interface TeamCountProvider {
         return OwnerStatusCounts.ZERO;
     }
 
+    /** The largest {@code spent} of any team of the auction, 0 if none (FEAT-027 BR-9, ADR-0027). */
+    default long highestTeamSpend(long auctionId) {
+        return 0L;
+    }
+
     default Map<Long, OwnerStatusCounts> ownerStatusCountsByAuction(Collection<Long> auctionIds) {
         return Map.of();
     }

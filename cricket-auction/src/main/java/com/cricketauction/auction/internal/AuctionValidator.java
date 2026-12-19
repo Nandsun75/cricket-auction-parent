@@ -49,7 +49,22 @@ final class AuctionValidator {
             int maxPlayersPerTeam,
             long minBid,
             long bidIncrement,
-            List<BidSlab> bidSlabs) {
+            List<BidSlab> bidSlabs,
+            Integer maxRetainedPerTeam) {
+
+        /** Settings with retentions off ({@code maxRetainedPerTeam = null}). */
+        ValidAuction(
+                String name,
+                Instant scheduledStartAt,
+                long budgetPerTeam,
+                int minPlayersPerTeam,
+                int maxPlayersPerTeam,
+                long minBid,
+                long bidIncrement,
+                List<BidSlab> bidSlabs) {
+            this(name, scheduledStartAt, budgetPerTeam, minPlayersPerTeam, maxPlayersPerTeam, minBid, bidIncrement,
+                    bidSlabs, null);
+        }
     }
 
     record ValidUpdate(ValidAuction auction, long version) {
@@ -75,6 +90,7 @@ final class AuctionValidator {
                 request.minBid(),
                 request.bidIncrement(),
                 request.bidSlabs(),
+                request.maxRetainedPerTeam(),
                 errors);
         if (!errors.isEmpty()) {
             throw validationFailed(errors);
@@ -93,6 +109,7 @@ final class AuctionValidator {
                 request.minBid(),
                 request.bidIncrement(),
                 request.bidSlabs(),
+                request.maxRetainedPerTeam(),
                 errors);
         Long version = asJsonLong(request.version());
         if (version == null || version < 0) {
@@ -189,6 +206,7 @@ final class AuctionValidator {
             Object rawMinBid,
             Object rawBidIncrement,
             Object rawBidSlabs,
+            Object rawMaxRetained,
             List<Map<String, String>> errors) {
 
         String name = rawName instanceof String s ? s.strip() : null;
@@ -266,6 +284,19 @@ final class AuctionValidator {
                 bidIncrementValid ? bidIncrement : null,
                 errors);
 
+        Integer maxRetained = null;
+        if (rawMaxRetained != null) {
+            Long maxRetainedLong = asJsonLong(rawMaxRetained);
+            if (maxRetainedLong == null || maxRetainedLong < 0 || maxRetainedLong > MAX_PLAYERS_LIMIT) {
+                errors.add(error("maxRetainedPerTeam",
+                        "must be null or an integer between 0 and " + MAX_PLAYERS_LIMIT));
+            } else if (maxPlayersStandaloneValid && maxRetainedLong > maxPlayersLong) {
+                errors.add(error("maxRetainedPerTeam", "must be less than or equal to maxPlayersPerTeam"));
+            } else {
+                maxRetained = maxRetainedLong.intValue();
+            }
+        }
+
         if (!errors.isEmpty()) {
             return null;
         }
@@ -277,7 +308,8 @@ final class AuctionValidator {
                 maxPlayersLong.intValue(),
                 minBid,
                 bidIncrement,
-                sortedSlabs);
+                sortedSlabs,
+                maxRetained);
     }
 
     private static List<BidSlab> validateBidSlabs(

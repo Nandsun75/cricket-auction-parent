@@ -268,6 +268,22 @@ class TeamServiceTest {
     }
 
     @Test
+    void deleteRefusesTeamThatStillHoldsRetainedPlayers() {
+        // FEAT-027 BR-9: release the retained players first.
+        when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
+        when(repository.squadSize(7L, AUCTION_ID)).thenReturn(2);
+
+        assertThatThrownBy(() -> service.delete(PUBLIC_ID, "7", AUCTIONEER_ID))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.status().value()).isEqualTo(409);
+                    assertThat(e.errorCode()).isEqualTo("TEAM_HAS_RETAINED_PLAYERS");
+                    assertThat(e.properties()).containsEntry("retainedPlayers", 2);
+                });
+        verify(repository, never()).deleteByIdAndAuctionId(anyLong(), anyLong());
+        verifyNoInteractions(blobStorage);
+    }
+
+    @Test
     void deleteTeamAndAuctionDeletingRemoveLogoBlobs() {
         when(auctionGuard.lockForChange(PUBLIC_ID, AUCTIONEER_ID, ChangeScope.TEAMS)).thenReturn(draftAuction());
         when(repository.deleteByIdAndAuctionId(7L, AUCTION_ID))

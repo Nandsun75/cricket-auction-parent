@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
 /**
@@ -21,6 +22,7 @@ final class AuctionLiveState {
     private final long auctionId;
     private final String publicId;
     private final BidRules bidRules;
+    private final IntSupplier viewers;
     private final Map<String, SoldResponse> soldByLotId = new HashMap<>();
 
     private long seq;
@@ -35,10 +37,12 @@ final class AuctionLiveState {
             String publicId,
             BidRules bidRules,
             List<TeamPurseSummary> teams,
-            PlayerStatusCounts counts) {
+            PlayerStatusCounts counts,
+            IntSupplier viewers) {
         this.auctionId = auctionId;
         this.publicId = publicId;
         this.bidRules = bidRules;
+        this.viewers = viewers;
         setTeams(teams);
         this.counts = counts;
     }
@@ -151,7 +155,7 @@ final class AuctionLiveState {
 
     LiveStateResponse snapshot() {
         if (lot == null) {
-            return new LiveStateResponse(seq, AuctionStatus.LIVE, null, toNoLotTeams(teams), counts);
+            return new LiveStateResponse(seq, AuctionStatus.LIVE, null, toNoLotTeams(teams), counts, viewers.getAsInt());
         }
         LiveLotResponse lotResponse = lot.toResponse(publicId, bidRules);
         long minOption = lotResponse.bidOptions().getFirst();
@@ -170,14 +174,15 @@ final class AuctionLiveState {
                             canBid);
                 })
                 .toList();
-        return new LiveStateResponse(seq, AuctionStatus.LIVE, lotResponse, teamResponses, counts);
+        return new LiveStateResponse(seq, AuctionStatus.LIVE, lotResponse, teamResponses, counts, viewers.getAsInt());
     }
 
     static LiveStateResponse dbSnapshot(
             AuctionStatus status,
             List<TeamPurseSummary> teams,
-            PlayerStatusCounts counts) {
-        return new LiveStateResponse(0L, status, null, toNoLotTeams(teams), counts);
+            PlayerStatusCounts counts,
+            int viewers) {
+        return new LiveStateResponse(0L, status, null, toNoLotTeams(teams), counts, viewers);
     }
 
     private void setTeams(List<TeamPurseSummary> teams) {

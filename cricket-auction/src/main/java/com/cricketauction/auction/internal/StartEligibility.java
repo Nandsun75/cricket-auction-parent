@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * Pure start-eligibility rules shared by {@code startReadiness} / {@code actionItems} (FEAT-017 BR-10, BR-11)
  * and the Start check (FEAT-008 BR-4, {@link #violations}). T = registered teams, P = players not SOLD,
- * m / M = min / max players per team. No I/O: callers pass the counts in.
+ * m / M = min / max players per team, r = retained players (FEAT-027 BR-8: R drops by r, ADR-0027).
+ * No I/O: callers pass the counts in.
  */
 final class StartEligibility {
 
@@ -24,18 +25,25 @@ final class StartEligibility {
 
     static StartReadiness readiness(
             int players, int minPlayersPerTeam, int maxPlayersPerTeam, OwnerStatusCounts owners) {
+        return readiness(players, 0, minPlayersPerTeam, maxPlayersPerTeam, owners);
+    }
+
+    /** As {@link #readiness(int, int, int, OwnerStatusCounts)} with {@code retained} players already in squads. */
+    static StartReadiness readiness(
+            int players, int retained, int minPlayersPerTeam, int maxPlayersPerTeam, OwnerStatusCounts owners) {
         int teams = owners.accepted() + owners.pending() + owners.rejected();
-        int required = minPlayersToStart(teams, minPlayersPerTeam, maxPlayersPerTeam);
+        int required = Math.max(0, minPlayersToStart(teams, minPlayersPerTeam, maxPlayersPerTeam) - retained);
         boolean eligible = teams >= REQUIRED_TEAMS
                 && players >= required
                 && owners.pending() == 0
                 && owners.rejected() == 0;
         return new StartReadiness(
-                teams, players, required, owners.accepted(), owners.pending(), owners.rejected(), eligible);
+                teams, players, required, owners.accepted(), owners.pending(), owners.rejected(), eligible, retained);
     }
 
     /**
-     * The suggestion when T ≥ 2 and P &lt; R (FEAT-008 BR-4): at most one of Y, Z, W, tried in this order:
+     * The suggestion when T ≥ 2 and P &lt; R (FEAT-008 BR-4); with retained players, pass P + r as {@code players}
+     * (the same as P against R − r): at most one of Y, Z, W, tried in this order:
      * Y = P − (T − 1) × M if Y ≥ 1; else Z = ⌊(P − m) / (T − 1)⌋ if Z ≥ m; else W = ⌊P / T⌋ if W ≥ 1; else none.
      */
     static Suggestion suggestion(int teams, int players, int minPlayersPerTeam, int maxPlayersPerTeam) {
@@ -74,7 +82,8 @@ final class StartEligibility {
                     readiness.ownersPending(), readiness.ownersRejected()));
         }
         if (teams >= REQUIRED_TEAMS && readiness.players() < readiness.minPlayersToStart()) {
-            Suggestion suggestion = suggestion(teams, readiness.players(), minPlayersPerTeam, maxPlayersPerTeam);
+            Suggestion suggestion = suggestion(
+                    teams, readiness.players() + readiness.retainedPlayers(), minPlayersPerTeam, maxPlayersPerTeam);
             violations.add(new StartViolation.NotEnoughPlayers(
                     teams,
                     readiness.players(),
@@ -107,7 +116,8 @@ final class StartEligibility {
         }
         if (teams >= REQUIRED_TEAMS && readiness.players() < readiness.minPlayersToStart()) {
             int toAdd = readiness.minPlayersToStart() - readiness.players();
-            Suggestion suggestion = suggestion(teams, readiness.players(), minPlayersPerTeam, maxPlayersPerTeam);
+            Suggestion suggestion = suggestion(
+                    teams, readiness.players() + readiness.retainedPlayers(), minPlayersPerTeam, maxPlayersPerTeam);
             items.add(new ActionItem(ActionItem.Code.ADD_PLAYERS, toAdd,
                     "Add " + toAdd + " more players" + suggestion.text()));
         }

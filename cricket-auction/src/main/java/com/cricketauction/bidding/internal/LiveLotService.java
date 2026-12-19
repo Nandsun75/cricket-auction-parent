@@ -6,6 +6,8 @@ import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auction.ChangeScope;
 import com.cricketauction.common.logging.FinalLog;
+import com.cricketauction.common.web.ApiException;
+import com.cricketauction.player.ChosenPutUp;
 import com.cricketauction.player.PlayerLot;
 import com.cricketauction.player.PlayerLots;
 import com.cricketauction.player.PlayerStatusCounts;
@@ -14,11 +16,13 @@ import com.cricketauction.team.TeamPurses;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Live lot lifecycle service: put up, unsold and live state read (FEAT-007, ADR-0021, ADR-0022).
+ * Live lot lifecycle service: put up (random or chosen, FEAT-024), unsold and live state read
+ * (FEAT-007, ADR-0021, ADR-0022).
  */
 @Service
 class LiveLotService {
@@ -35,6 +39,7 @@ class LiveLotService {
 
     private record PutUpDbResult(
             Optional<PlayerLot> player,
+            ChosenPutUp chosen,
             List<Long> availableBasePrices,
             PlayerStatusCounts counts,
             List<TeamPurseSummary> teams) {
@@ -65,6 +70,15 @@ class LiveLotService {
     }
 
     LiveStateResponse putUp(String publicId, long actingUserId) {
+        return putUp(publicId, actingUserId, null);
+    }
+
+    /**
+     * Puts up {@code chosenPlayerId}, or a random AVAILABLE player when it is {@code null} (FEAT-024 BR-1).
+     * Owner, LIVE, per-auction lock and LOT_ALREADY_OPEN are checked first (BR-3); then 404 {@code PLAYER_NOT_FOUND}
+     * or 409 {@code PLAYER_NOT_AVAILABLE} with the live state (BR-2).
+     */
+    LiveStateResponse putUp(String publicId, long actingUserId, Long chosenPlayerId) {
         AuctionRef auction = stateLoader.requireLiveOwnerAuction(publicId, actingUserId);
 
         ReentrantLock lock = store.lockFor(auction.id());
@@ -79,16 +93,28 @@ class LiveLotService {
 
             PutUpDbResult db = tx.execute(status -> {
                 auctionGuard.lockForChange(publicId, actingUserId, ChangeScope.LOTS);
-                Optional<PlayerLot> maybePlayer = playerLots.putUp(auction.id());
+                ChosenPutUp chosen = chosenPlayerId == null
+                        ? null
+                        : playerLots.putUp(auction.id(), chosenPlayerId);
+                Optional<PlayerLot> maybePlayer = chosenPlayerId == null
+                        ? playerLots.putUp(auction.id())
+                        : chosen instanceof ChosenPutUp.PutUp put ? Optional.of(put.player()) : Optional.empty();
                 List<Long> prices = maybePlayer.isPresent()
                         ? playerLots.availableBasePrices(auction.id())
                         : List.of();
                 PlayerStatusCounts counts = playerLots.statusCounts(auction.id());
                 List<TeamPurseSummary> teams = teamPurses.pursesOf(auction.id());
-                return new PutUpDbResult(maybePlayer, prices, counts, teams);
+                return new PutUpDbResult(maybePlayer, chosen, prices, counts, teams);
             });
 
             live.updateTeamsAndCounts(db.teams(), db.counts());
+            if (db.chosen() instanceof ChosenPutUp.NotFound) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "PLAYER_NOT_FOUND", "Player not found.");
+            }
+            if (db.chosen() instanceof ChosenPutUp.NotAvailable) {
+                throw stateLoader.conflictWithState("PLAYER_NOT_AVAILABLE",
+                        "The chosen player is not available to put up.", live.snapshot());
+            }
             if (db.player().isEmpty()) {
                 throw stateLoader.conflictWithState("NO_PLAYER_AVAILABLE",
                         "No available player to put up.", live.snapshot());
@@ -102,7 +128,8 @@ class LiveLotService {
             sseHub.enqueue(auction.id(), "lot-opened", openedEvent.seq(), openedEvent, false);
             metrics.lotOpened();
             FinalLog.event("bidding", "lot.opened",
-                    "auctionId=" + publicId + " playerId=" + player.id() + " lotId=" + opened.lotId());
+                    "auctionId=" + publicId + " playerId=" + player.id() + " lotId=" + opened.lotId()
+                            + " pick=" + (chosenPlayerId == null ? "RANDOM" : "CHOSEN"));
             return live.snapshot();
         } finally {
             lock.unlock();
@@ -175,7 +202,8 @@ class LiveLotService {
                         1L, playerId, AuctionLiveState.toNoLotTeams(db.teams()), db.counts());
                 sseHub.enqueue(auction.id(), "unsold", payload.seq(), payload, false);
                 metrics.lotUnsold();
-                return AuctionLiveState.dbSnapshot(AuctionStatus.LIVE, db.teams(), db.counts());
+                return AuctionLiveState.dbSnapshot(
+                        AuctionStatus.LIVE, db.teams(), db.counts(), sseHub.auctionConnections(auction.id()));
             }
             live.closeLot(db.teams(), db.counts());
             UnsoldEventPayload payload = live.unsoldEventPayload(playerId);
