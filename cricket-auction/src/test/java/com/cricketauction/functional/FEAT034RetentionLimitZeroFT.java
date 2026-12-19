@@ -126,6 +126,7 @@ class FEAT034RetentionLimitZeroFT extends FunctionalTestBase {
                 .filter(i -> i.get("id").equals(none.path("id")))
                 .findFirst()
                 .orElseThrow();
+        assertThat(zeroItem).as("list item of the auction saved with 0: %s", zeroItem).containsKey("maxRetainedPerTeam");
         assertThat(zeroItem.get("maxRetainedPerTeam")).isNotNull();
         assertThat(((Number) zeroItem.get("maxRetainedPerTeam")).intValue()).isEqualTo(0);
         assertThat(noneItem.get("maxRetainedPerTeam")).isNull();
@@ -357,8 +358,8 @@ class FEAT034RetentionLimitZeroFT extends FunctionalTestBase {
     @Tag("AC-3")
     @Tag("EDGE")
     void editingTheLimitInLiveOrCompletedIsLockedForZeroAndOtherValues() {
-        // two accepted teams, m = 1, M = 2, limit 2, two players
-        Fixture f = fixture(100_000L, 1_000L, 1, 2, 2, 2, 2, true);
+        // two accepted teams, m = 1, M = 2, limit 2, four players (as FEAT-027 startable)
+        Fixture f = fixture(100_000L, 1_000L, 1, 2, 2, 2, 4, true);
         start(f.token(), f.id()).then().statusCode(200);
 
         assertProblem(setMaxRetained(f, 0), 409, "AUCTION_LOCKED");
