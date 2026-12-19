@@ -71,7 +71,7 @@ final class InputValidator {
     }
 
     /**
-     * FEAT-029: the same name rules as a registration; any failing field gives 422 VALIDATION_FAILED listing every
+     * FEAT-029: the same name rules as a registration; any failing field gives 400 VALIDATION_FAILED listing every
      * failing field (the story's API contract).
      */
     static ValidGuest guest(GuestRequest request) {
@@ -90,7 +90,7 @@ final class InputValidator {
             errors.add(error("lastName", "must be one word of letters, up to 100 characters"));
         }
         if (!errors.isEmpty()) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_FAILED", "Request validation failed.")
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.")
                     .withProperty("fieldErrors", List.copyOf(errors));
         }
         return new ValidGuest(first, lastGiven ? last : null);
