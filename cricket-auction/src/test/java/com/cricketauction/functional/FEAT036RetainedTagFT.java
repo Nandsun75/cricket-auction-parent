@@ -589,11 +589,11 @@ class FEAT036RetainedTagFT extends FunctionalTestBase {
     void retainWithRetainedIsAPlainRetentionAndDebitsThePurse() {
         Fixture f = fx();
         long a = f.team(0);
-        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 12_000L, RETAINED), 201, f.player(0), a, 12_000L,
+        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 10_000L, RETAINED), 201, f.player(0), a, 10_000L,
                 RETAINED);
         assertTag(detail(null, f, f.player(0)), true, RETAINED);
         start(f.token(), f.id()).then().statusCode(200);
-        assertPurse(f, a, 12_000L, 88_000L, 1);
+        assertPurse(f, a, 10_000L, 90_000L, 1);
     }
 
     @Test
