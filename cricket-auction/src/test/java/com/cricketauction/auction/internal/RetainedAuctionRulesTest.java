@@ -17,13 +17,14 @@ class RetainedAuctionRulesTest {
     @Test
     void maxRetainedPerTeamIsOptionalAndKeptWhenValid() {
         assertThat(AuctionValidator.validateCreate(request(null)).maxRetainedPerTeam()).isNull();
+        assertThat(AuctionValidator.validateCreate(request(0)).maxRetainedPerTeam()).isZero();
         assertThat(AuctionValidator.validateCreate(request(1)).maxRetainedPerTeam()).isEqualTo(1);
         assertThat(AuctionValidator.validateCreate(request(15)).maxRetainedPerTeam()).isEqualTo(15);
     }
 
     @Test
-    void maxRetainedPerTeamMustBeAJsonIntegerFrom1ToMaxPlayersPerTeam() {
-        for (Object bad : List.of(0, -1, 16, 31, "2", 2.5, true)) {
+    void maxRetainedPerTeamMustBeAJsonIntegerFrom0ToMaxPlayersPerTeam() {
+        for (Object bad : List.of(-1, 16, 31, "2", 2.5, true)) {
             assertThatThrownBy(() -> AuctionValidator.validateCreate(request(bad)))
                     .as("maxRetainedPerTeam %s", bad)
                     .isInstanceOfSatisfying(ApiException.class, e -> {
