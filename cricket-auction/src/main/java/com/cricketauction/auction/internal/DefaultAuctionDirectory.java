@@ -67,7 +67,7 @@ class DefaultAuctionDirectory implements AuctionDirectory {
         Integer max = repository.findById(auctionId)
                 .orElseThrow(DefaultAuctionDirectory::notFound)
                 .maxRetainedPerTeam();
-        return max == null ? OptionalInt.empty() : OptionalInt.of(max);
+        return max == null || max == 0 ? OptionalInt.empty() : OptionalInt.of(max);
     }
 
     private static ApiException notFound() {
