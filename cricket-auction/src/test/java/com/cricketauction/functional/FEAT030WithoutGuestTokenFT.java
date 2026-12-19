@@ -39,10 +39,6 @@ class FEAT030WithoutGuestTokenFT extends GuestUpgradeTestBase {
             case "wrongKey" -> wrongKeyCopy(guest.accessToken());
             case "malformed" -> "not-a-jwt";
             case "tampered" -> LiveLotTestHelper.alteredPayloadToken(guest.accessToken());
-            case "loggedOut" -> {
-                logout(guest.accessToken(), guest.refreshToken()).then().statusCode(204);
-                yield guest.accessToken();
-            }
             default -> throw new IllegalArgumentException(kind);
         };
     }
@@ -102,7 +98,7 @@ class FEAT030WithoutGuestTokenFT extends GuestUpgradeTestBase {
 
     @ParameterizedTest(name = "{0} guest token")
     @Tag("AC-5")
-    @ValueSource(strings = {"expired", "wrongKey", "malformed", "tampered", "loggedOut"})
+    @ValueSource(strings = {"expired", "wrongKey", "malformed", "tampered"})
     void registerWithAnInvalidGuestTokenCreatesANewUserAndLeavesTheGuestAlone(String kind) throws Exception {
         Guest guest = freshGuestSession();
         String guestDraft = createAuctionId(guest.accessToken(), validCreateBody());
@@ -115,17 +111,15 @@ class FEAT030WithoutGuestTokenFT extends GuestUpgradeTestBase {
         assertThat(sub(access)).isNotEqualTo(guest.userId());
         assertThat(listedIds(access)).isEmpty();
         assertThat(canManage(access, guestDraft)).isFalse();
-        if (!"loggedOut".equals(kind)) {
-            me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-            assertThat(canManage(guest.accessToken(), guestDraft)).isTrue();
-        }
+        me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
+        assertThat(canManage(guest.accessToken(), guestDraft)).isTrue();
     }
 
     // ------------------------------------------------------------------ AC-5 on login
 
     @ParameterizedTest(name = "{0} guest token")
     @Tag("AC-5")
-    @ValueSource(strings = {"expired", "wrongKey", "malformed", "tampered", "loggedOut"})
+    @ValueSource(strings = {"expired", "wrongKey", "malformed", "tampered"})
     void loginWithAnInvalidGuestTokenMovesNothing(String kind) throws Exception {
         TestUser account = registerUserAccount("Asha", "Rao");
         String accountDraft = createAuctionId(account.accessToken(), validCreateBody());
@@ -142,10 +136,42 @@ class FEAT030WithoutGuestTokenFT extends GuestUpgradeTestBase {
         List<String> listed = listedIds(access);
         assertThat(listed).containsExactly(accountDraft);
         assertThat(canManage(access, guestDraft)).isFalse();
-        if (!"loggedOut".equals(kind)) {
-            me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-            assertThat(canManage(guest.accessToken(), guestDraft)).isTrue();
-        }
+        me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
+        assertThat(canManage(guest.accessToken(), guestDraft)).isTrue();
+    }
+
+    // accepted by the user (2026-12-19): a logged-out guest's access token is still valid until it expires, as on
+    // every other endpoint, so it still upgrades or merges the guest
+
+    @Test
+    @Tag("AC-5")
+    @Tag("EDGE")
+    void aLoggedOutGuestsAccessTokenStillUpgradesOnRegister() {
+        Guest guest = freshGuestSession();
+        String guestDraft = createAuctionId(guest.accessToken(), validCreateBody());
+        logout(guest.accessToken(), guest.refreshToken()).then().statusCode(204);
+
+        Response verified = registerWith(guest.accessToken(), "Asha", "Rao", freshPhone());
+
+        verified.then().statusCode(201);
+        String access = verified.path("accessToken");
+        assertThat(sub(access)).isEqualTo(guest.userId());
+        assertThat(canManage(access, guestDraft)).isTrue();
+    }
+
+    @Test
+    @Tag("AC-5")
+    @Tag("EDGE")
+    void aLoggedOutGuestsAccessTokenStillMergesOnLogin() {
+        TestUser account = registerUserAccount("Asha", "Rao");
+        Guest guest = freshGuestSession();
+        String guestDraft = createAuctionId(guest.accessToken(), validCreateBody());
+        logout(guest.accessToken(), guest.refreshToken()).then().statusCode(204);
+
+        Response login = loginWith(guest.accessToken(), account.phone());
+
+        login.then().statusCode(200);
+        GuestUpgradeTestHelper.awaitManages(login.path("accessToken"), guestDraft);
     }
 
     @Test

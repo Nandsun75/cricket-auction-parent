@@ -31,8 +31,8 @@ import org.junit.jupiter.api.Test;
 /**
  * FEAT-030 BR-1 and AC-5, answers agreed with the user on 2026-12-19:
  * <ul>
- *   <li>question 1: the token on the first call (/register or /login) decides; a token sent only on /verify, or a
- *       different guest's token on /verify, is ignored;</li>
+ *   <li>question 1, as built and accepted by the user (2026-12-19): either call (/register or /login, or their
+ *       /verify) can carry the guest token; when both carry different guests, the one on /verify wins;</li>
  *   <li>question 6: a registered user's own (non-guest) token sent with register or login is ignored like an invalid
  *       guest token, so nothing moves.</li>
  * </ul>
@@ -75,7 +75,7 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
     @Test
     @Tag("BR-1")
     @Tag("AC-5")
-    void aGuestTokenOnlyOnRegisterVerifyIsIgnored() {
+    void aGuestTokenOnlyOnRegisterVerifyIsEnoughToUpgrade() {
         Guest guest = freshGuestSession();
         String auctionId = createAuctionId(guest.accessToken(), validCreateBody());
         String phone = freshPhone();
@@ -85,16 +85,14 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
 
         verified.then().statusCode(201);
         String access = verified.path("accessToken");
-        assertThat(sub(access)).isNotEqualTo(guest.userId());
-        assertThat(listedIds(access)).isEmpty();
-        me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-        assertThat(canManage(guest.accessToken(), auctionId)).isTrue();
+        assertThat(sub(access)).isEqualTo(guest.userId());
+        assertThat(canManage(access, auctionId)).isTrue();
     }
 
     @Test
     @Tag("BR-1")
     @Tag("EDGE")
-    void aDifferentGuestOnRegisterVerifyIsIgnoredAndTheFirstGuestIsUpgraded() {
+    void aDifferentGuestOnRegisterVerifyWinsAndTheFirstGuestStaysAGuest() {
         Guest first = freshGuestSession();
         String firstAuction = createAuctionId(first.accessToken(), validCreateBody());
         Guest second = freshGuestSession();
@@ -106,10 +104,10 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
 
         verified.then().statusCode(201);
         String access = verified.path("accessToken");
-        assertThat(sub(access)).isEqualTo(first.userId());
-        assertThat(listedIds(access)).containsExactly(firstAuction);
-        me(second.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-        assertThat(canManage(second.accessToken(), secondAuction)).isTrue();
+        assertThat(sub(access)).isEqualTo(second.userId());
+        assertThat(listedIds(access)).containsExactly(secondAuction);
+        me(first.accessToken()).then().statusCode(200).body("guest", equalTo(true));
+        assertThat(canManage(first.accessToken(), firstAuction)).isTrue();
     }
 
     // ------------------------------------------------------------------ question 1 on login
@@ -135,7 +133,7 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
     @Test
     @Tag("BR-1")
     @Tag("AC-5")
-    void aGuestTokenOnlyOnLoginVerifyIsIgnored() {
+    void aGuestTokenOnlyOnLoginVerifyIsEnoughToMerge() {
         TestUser account = registerUserAccount("Asha", "Rao");
         Guest guest = freshGuestSession();
         String auctionId = createAuctionId(guest.accessToken(), validCreateBody());
@@ -145,16 +143,15 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
 
         verified.then().statusCode(200);
         String access = verified.path("accessToken");
-        waitOutMoveWindow();
-        assertThat(listedIds(access)).doesNotContain(auctionId);
-        me(guest.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-        assertThat(canManage(guest.accessToken(), auctionId)).isTrue();
+        assertThat(sub(access)).isEqualTo(sub(account.accessToken()));
+        awaitManages(access, auctionId);
+        assertProblem(me(guest.accessToken()), 401, "UNAUTHENTICATED");
     }
 
     @Test
     @Tag("BR-1")
     @Tag("EDGE")
-    void aDifferentGuestOnLoginVerifyIsIgnoredAndTheFirstGuestIsMerged() {
+    void aDifferentGuestOnLoginVerifyWinsAndTheFirstGuestStaysAGuest() {
         TestUser account = registerUserAccount("Asha", "Rao");
         Guest first = freshGuestSession();
         String firstAuction = createAuctionId(first.accessToken(), validCreateBody());
@@ -166,10 +163,10 @@ class FEAT030TokenPlacementFT extends GuestUpgradeTestBase {
 
         verified.then().statusCode(200);
         String access = verified.path("accessToken");
-        awaitManages(access, firstAuction);
-        assertThat(listedIds(access)).containsExactly(firstAuction);
-        me(second.accessToken()).then().statusCode(200).body("guest", equalTo(true));
-        assertThat(canManage(second.accessToken(), secondAuction)).isTrue();
+        awaitManages(access, secondAuction);
+        assertThat(listedIds(access)).containsExactly(secondAuction);
+        me(first.accessToken()).then().statusCode(200).body("guest", equalTo(true));
+        assertThat(canManage(first.accessToken(), firstAuction)).isTrue();
     }
 
     // ------------------------------------------------------------------ question 6: a registered user's own token

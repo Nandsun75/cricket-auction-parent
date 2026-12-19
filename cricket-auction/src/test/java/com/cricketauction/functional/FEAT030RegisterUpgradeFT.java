@@ -214,12 +214,13 @@ class FEAT030RegisterUpgradeFT extends GuestUpgradeTestBase {
     @Tag("AC-1")
     @Tag("BR-2")
     void afterRegisteringTheOldGuestRefreshTokenNoLongerWorks() {
-        // question 3: 401 INVALID_REFRESH_TOKEN for the refresh token
+        // accepted by the user (2026-12-19): the same user is now on a new session, so 401 SESSION_REPLACED
+        // (after a login merge the guest is gone and it is INVALID_REFRESH_TOKEN, see FEAT030LoginMergeFT)
         Guest guest = freshGuestSession();
 
         registerWith(guest.accessToken(), "Asha", "Rao", freshPhone()).then().statusCode(201);
 
-        assertProblem(refresh(guest.refreshToken()), 401, "INVALID_REFRESH_TOKEN");
+        assertProblem(refresh(guest.refreshToken()), 401, "SESSION_REPLACED");
     }
 
     @Test
