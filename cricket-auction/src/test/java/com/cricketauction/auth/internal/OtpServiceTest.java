@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,6 +68,7 @@ class OtpServiceTest {
     @Mock TokenService tokens;
     @Mock TwilioCircuitBreaker breaker;
     @Mock ApplicationEventPublisher events;
+    @Mock GuestAccounts guests;
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private TransactionTemplate tx;
@@ -103,7 +106,7 @@ class OtpServiceTest {
         SmsProperties sms = new SmsProperties(providerName, realSmsEnabled, new SmsProperties.Fake(""),
                 SmsProperties.Twilio.defaults());
         return new OtpService(requests, users, tokens, provider, breaker, props, sms, tx, events,
-                Clock.fixed(NOW, ZoneOffset.UTC), new AuthMetrics(meters));
+                Clock.fixed(NOW, ZoneOffset.UTC), new AuthMetrics(meters), guests);
     }
 
     private static PhoneRow row(long secondsAgo, int attempts, boolean consumed) {
@@ -118,7 +121,7 @@ class OtpServiceTest {
 
     private void verifyNothingStoredOrSent() {
         verify(provider, never()).start(anyString());
-        verify(requests, never()).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(requests, never()).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), any());
     }
 
     // ------------------------------------------------------------ request a code
@@ -132,7 +135,7 @@ class OtpServiceTest {
         assertThat(response.resendAfter()).isEqualTo(30);
         verify(requests).supersedeLiveChallenges(PHONE, NOW);
         verify(requests).insert(any(), eq("REGISTER"), eq(PHONE), eq("Ravi"), eq("Kumar"), eq(IP), eq("PENDING"),
-                eq(NOW), eq(NOW.plusSeconds(300)), eq(3));
+                eq(NOW), eq(NOW.plusSeconds(300)), eq(3), isNull());
         verify(requests).markSent(any(), eq("sid-1"));
     }
 
@@ -192,7 +195,7 @@ class OtpServiceTest {
 
         service.requestRegistration(REG, IP);
 
-        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(1));
+        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(1), isNull());
     }
 
     @Test
@@ -201,7 +204,7 @@ class OtpServiceTest {
 
         service.requestRegistration(REG, IP);
 
-        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(3));
+        verify(requests).insert(any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(3), isNull());
     }
 
     @Test
@@ -419,7 +422,7 @@ class OtpServiceTest {
         assertThat(response.expiresIn()).isEqualTo(300);
         verify(requests).supersedeLiveChallenges(PHONE, NOW);
         verify(requests).insert(any(), eq("LOGIN"), eq(PHONE), eq(null), eq(null), eq(IP), eq("PENDING"), eq(NOW),
-                eq(NOW.plusSeconds(300)), eq(3));
+                eq(NOW.plusSeconds(300)), eq(3), isNull());
         verify(requests).markSent(any(), eq("sid-1"));
     }
 
@@ -497,7 +500,7 @@ class OtpServiceTest {
 
         assertThat(response.expiresIn()).isEqualTo(300);
         verify(requests).insert(any(), eq("REGISTER"), eq(PHONE), eq("Ravi"), eq("Kumar"), eq(IP),
-                eq("TEST_CODE"), eq(NOW), eq(NOW.plusSeconds(300)), eq(3));
+                eq("TEST_CODE"), eq(NOW), eq(NOW.plusSeconds(300)), eq(3), isNull());
         verify(provider, never()).start(anyString());
     }
 
@@ -654,5 +657,99 @@ class OtpServiceTest {
 
         assertThat(counted(AuthMetrics.REGISTRATIONS)).isZero();
         assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "outcome", "approved")).isZero();
+    }
+
+    // ------------------------------------------------------------ FEAT-030 guest token
+
+    @Test
+    void aRequestWithAGuestTokenRemembersTheGuestOnTheChallenge() {
+        when(provider.start(PHONE)).thenReturn(new StartResult.Sent("sid-1"));
+
+        service.requestRegistration(new ValidRegistration("Ravi", "Kumar", "9876543210"), IP, 7L);
+
+        verify(requests).insert(any(), eq("REGISTER"), eq(PHONE), eq("Ravi"), eq("Kumar"), eq(IP), eq("PENDING"),
+                eq(NOW), eq(NOW.plusSeconds(300)), eq(3), eq(7L));
+    }
+
+    @Test
+    void theGuestOfTheVerifyTokenWinsOverTheRememberedOne() {
+        when(requests.countTry(eq(CHALLENGE), eq("REGISTER"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, "Ravi", "Kumar", "SENT", 1, 3, 5L)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(guests.apply(eq(7L), eq("REGISTER"), any(), eq(NOW))).thenReturn(Optional.of(
+                new GuestAccounts.Result(new UserRow(7, "Ravi", "Kumar"), true)));
+        when(tokens.openSession(7, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified verified = service.verifyRegistration(VERIFICATION, 7L);
+
+        assertThat(verified.created()).isTrue();
+        verify(guests, never()).apply(eq(5L), any(), any(), any());
+        verify(users, never()).insertIfAbsent(anyString(), any(), any(), any());
+        // the upgraded guest is a new registration: players with its number get linked (FEAT-021)
+        verify(events).publishEvent(new UserRegistered(7, PHONE));
+    }
+
+    @Test
+    void theRememberedGuestAppliesWhenTheVerifyHasNoToken() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3, 5L)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(guests.apply(eq(5L), eq("LOGIN"), any(), eq(NOW))).thenReturn(Optional.of(
+                new GuestAccounts.Result(new UserRow(3, "Asha", null), false)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        OtpService.Verified verified = service.verifyLogin(VERIFICATION);
+
+        assertThat(verified.created()).isFalse();
+        assertThat(verified.session().firstName()).isEqualTo("Asha");
+        verify(users, never()).touchLogin(anyString(), any());
+        verify(events, never()).publishEvent(any());
+    }
+
+    @Test
+    void aGuestThatNoLongerAppliesFallsBackToThePlainLogin() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3, 5L)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(guests.apply(eq(5L), eq("LOGIN"), any(), eq(NOW))).thenReturn(Optional.empty());
+        when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        assertThat(service.verifyLogin(VERIFICATION).created()).isFalse();
+        verify(users).touchLogin(PHONE, NOW);
+    }
+
+    @Test
+    void withoutAGuestNoGuestLogicRuns() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(users.touchLogin(PHONE, NOW)).thenReturn(Optional.of(new UserRow(3, "Asha", null)));
+        when(tokens.openSession(3, NOW)).thenReturn(new TokenService.Tokens("jwt", 900, "refresh"));
+
+        service.verifyLogin(VERIFICATION, null);
+
+        verify(guests, never()).apply(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void aLiveConflictIsCountedAndNoSessionIsOpened() {
+        when(requests.countTry(eq(CHALLENGE), eq("LOGIN"), any())).thenReturn(
+                Optional.of(new CountedTry(PHONE, null, null, "SENT", 1, 3)));
+        when(provider.check(PHONE, "123456")).thenReturn(CheckResult.APPROVED);
+        when(requests.consume(CHALLENGE, NOW)).thenReturn(true);
+        when(guests.apply(eq(7L), eq("LOGIN"), any(), eq(NOW))).thenThrow(new ApiException(HttpStatus.CONFLICT,
+                "GUEST_MERGE_LIVE_CONFLICT", "both live"));
+
+        assertThatThrownBy(() -> service.verifyLogin(VERIFICATION, 7L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo("GUEST_MERGE_LIVE_CONFLICT"));
+        verify(tokens, never()).openSession(anyLong(), any());
+        assertThat(counted(AuthMetrics.OTP_VERIFICATIONS, "purpose", "login", "outcome", "guest_merge_live_conflict"))
+                .isEqualTo(1);
     }
 }

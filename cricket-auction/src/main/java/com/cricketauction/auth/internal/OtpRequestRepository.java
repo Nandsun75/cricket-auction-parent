@@ -26,7 +26,13 @@ class OtpRequestRepository {
 
     /** The challenge after one try was counted. */
     record CountedTry(String phoneE164, String firstName, String lastName, String outcome, int attempts,
-                      int maxAttempts) {
+                      int maxAttempts, Long guestUserId) {
+
+        /** A challenge requested without a guest token. */
+        CountedTry(String phoneE164, String firstName, String lastName, String outcome, int attempts,
+                   int maxAttempts) {
+            this(phoneE164, firstName, lastName, outcome, attempts, maxAttempts, null);
+        }
     }
 
     private final JdbcClient jdbc;
@@ -79,16 +85,24 @@ class OtpRequestRepository {
 
     void insert(UUID id, String purpose, String phoneE164, String firstName, String lastName, String clientIp,
                 String outcome, Instant createdAt, Instant expiresAt, int maxAttempts) {
+        insert(id, purpose, phoneE164, firstName, lastName, clientIp, outcome, createdAt, expiresAt, maxAttempts,
+                null);
+    }
+
+    /** {@code guestUserId} is the guest whose token came with the request (FEAT-030), or {@code null}. */
+    void insert(UUID id, String purpose, String phoneE164, String firstName, String lastName, String clientIp,
+                String outcome, Instant createdAt, Instant expiresAt, int maxAttempts, Long guestUserId) {
         FinalLog.timed("db", "auth.otp.insert", () -> jdbc
                 .sql("insert into auth_otp_request(id, purpose, phone_e164, first_name, last_name, client_ip, outcome, "
-                        + "created_at, expires_at, max_attempts) "
+                        + "created_at, expires_at, max_attempts, guest_user_id) "
                         + "values (:id, :purpose, :phone, :first, :last, cast(:ip as inet), :outcome, "
-                        + ":createdAt, :expiresAt, :maxAttempts)")
+                        + ":createdAt, :expiresAt, :maxAttempts, :guest)")
                 .param("id", id).param("purpose", purpose).param("phone", phoneE164)
                 .param("first", firstName).param("last", lastName).param("ip", clientIp)
                 .param("outcome", outcome).param("createdAt", Timestamp.from(createdAt))
                 .param("expiresAt", expiresAt == null ? null : Timestamp.from(expiresAt))
                 .param("maxAttempts", maxAttempts)
+                .param("guest", guestUserId)
                 .update());
     }
 
@@ -121,11 +135,11 @@ class OtpRequestRepository {
                         + "where id = :id and purpose = :purpose and outcome in ('SENT','TEST_CODE') "
                         + "and consumed_at is null and superseded_at is null "
                         + "and expires_at > :now and attempts < max_attempts "
-                        + "returning phone_e164, first_name, last_name, outcome, attempts, max_attempts")
+                        + "returning phone_e164, first_name, last_name, outcome, attempts, max_attempts, guest_user_id")
                 .param("id", id).param("purpose", purpose).param("now", Timestamp.from(now))
                 .query((rs, n) -> new CountedTry(rs.getString("phone_e164"), rs.getString("first_name"),
                         rs.getString("last_name"), rs.getString("outcome"), rs.getInt("attempts"),
-                        rs.getInt("max_attempts")))
+                        rs.getInt("max_attempts"), rs.getObject("guest_user_id", Long.class)))
                 .optional());
     }
 
