@@ -253,7 +253,7 @@ class FEAT027LocksLotsAndAccessFT extends FunctionalTestBase {
             if (id == f.player(0) || id == f.player(1)) {
                 assertThat(item.get("retained")).as("retained of %d", id).isEqualTo(true);
                 assertThat(item.get("result")).isEqualTo("SOLD");
-                assertThat(item.get("captaincy")).isNull();
+                assertThat(item.get("captaincy")).isEqualTo("RETAINED");
                 long team = ((Number) ((Map<String, Object>) item.get("soldTeam")).get("id")).longValue();
                 assertThat(team).isEqualTo(id == f.player(0) ? a : b);
                 assertThat(((Number) item.get("soldPrice")).longValue()).isEqualTo(id == f.player(0) ? 50_000L : 30_000L);

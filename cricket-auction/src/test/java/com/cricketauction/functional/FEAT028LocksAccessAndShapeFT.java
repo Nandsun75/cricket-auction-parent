@@ -1,6 +1,7 @@
 package com.cricketauction.functional;
 
 import static com.cricketauction.functional.CaptaincyTestHelper.CAPTAIN;
+import static com.cricketauction.functional.CaptaincyTestHelper.RETAINED;
 import static com.cricketauction.functional.CaptaincyTestHelper.VICE;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertPlayerCaptaincy;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertRetainedWith;
@@ -66,8 +67,8 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
         assertProblem(release(f.token(), f.id(), a, f.player(0)), 409, "AUCTION_LOCKED");
 
         assertRetainedWith(player(f, f.player(0)), f.player(0), a, 20_000L, CAPTAIN);
-        assertRetainedWith(player(f, f.player(1)), f.player(1), a, 10_000L, null);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), CAPTAIN), entry(f.player(1), null));
+        assertRetainedWith(player(f, f.player(1)), f.player(1), a, 10_000L, RETAINED);
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), CAPTAIN), entry(f.player(1), RETAINED));
         assertThat(squadCaptaincy(f, f.team(1))).isEmpty();
         assertPurse(f, a, 30_000L, 70_000L, 2);
         assertPurse(f, f.team(1), 0L, 100_000L, 0);
@@ -132,6 +133,9 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
                 assertThat(item.get("captaincy")).isEqualTo(CAPTAIN);
             } else if (id == f.player(1)) {
                 assertThat(item.get("captaincy")).isEqualTo(VICE);
+            } else if (id == f.player(2)) {
+                assertThat(item.get("captaincy")).isEqualTo(RETAINED);
+                assertThat(item.get("retained")).isEqualTo(true);
             } else {
                 assertThat(item).as("item %d", id).doesNotContainKey("captaincy");
             }
@@ -143,14 +147,17 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
         assertThat(((Number) captainCard.get("soldPrice")).longValue()).isEqualTo(50_000L);
         Map<String, Object> viceCard = getCard(null, f.id(), f.player(1)).then().statusCode(200).extract().path("$");
         assertThat(viceCard.get("captaincy")).isEqualTo(VICE);
-        for (long plain : new long[] {f.player(2), f.player(3)}) {
-            Map<String, Object> card = getCard(null, f.id(), plain).then().statusCode(200).extract().path("$");
-            assertThat(card).as("card of %d", plain).doesNotContainKey("captaincy");
-        }
+        Map<String, Object> plainCard =
+                getCard(null, f.id(), f.player(2)).then().statusCode(200).extract().path("$");
+        assertThat(plainCard.get("captaincy")).isEqualTo(RETAINED);
+        assertThat(plainCard.get("retained")).isEqualTo(true);
+        Map<String, Object> notRetainedCard =
+                getCard(null, f.id(), f.player(3)).then().statusCode(200).extract().path("$");
+        assertThat(notRetainedCard).doesNotContainKey("captaincy");
 
         // squads after completion keep the badges (always present)
         assertThat(squadCaptaincy(null, f, a)).containsOnly(entry(f.player(0), CAPTAIN), entry(f.player(1), VICE));
-        assertThat(squadCaptaincy(null, f, b)).containsOnly(entry(f.player(2), null));
+        assertThat(squadCaptaincy(null, f, b)).containsOnly(entry(f.player(2), RETAINED));
     }
 
     @Test
@@ -164,7 +171,7 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
         complete(f.token(), f.id()).then().statusCode(200);
 
         Map<String, Object> card = getCard(null, f.id(), f.player(0)).then().statusCode(200).extract().path("$");
-        assertThat(card).doesNotContainKey("captaincy");
+        assertThat(card.get("captaincy")).isEqualTo(RETAINED);
         assertThat(card.get("retained")).isEqualTo(true);
     }
 
@@ -182,7 +189,7 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
         assertProblem(retainAs("not-a-jwt", f, a, f.player(1), 10_000L, CAPTAIN), 401, "UNAUTHENTICATED");
 
         assertAvailableNotRetained(f, f.player(1));
-        assertPlayerCaptaincy(f, f.player(0), null);
+        assertPlayerCaptaincy(f, f.player(0), RETAINED);
     }
 
     @Test
@@ -198,7 +205,7 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
             assertProblem(changeTo(token, f, a, f.player(0), 10_000L, CAPTAIN), 403, "NOT_AUCTION_OWNER");
         }
         assertAvailableNotRetained(f, f.player(1));
-        assertPlayerCaptaincy(f, f.player(0), null);
+        assertPlayerCaptaincy(f, f.player(0), RETAINED);
         // the refused calls did not occupy the captain slot
         retainAs(f.token(), f, a, f.player(1), 10_000L, CAPTAIN).then().statusCode(201);
     }
@@ -270,7 +277,7 @@ class FEAT028LocksAccessAndShapeFT extends FunctionalTestBase {
         assertThat(responses.stream().map(Response::statusCode).sorted().toList()).containsExactly(200, 409);
         Response loser = responses.get(0).statusCode() == 409 ? responses.get(0) : responses.get(1);
         assertProblem(loser, 409, "CAPTAINCY_TAKEN");
-        assertThat(squadCaptaincy(f, a).values()).containsExactlyInAnyOrder(CAPTAIN, null);
+        assertThat(squadCaptaincy(f, a).values()).containsExactlyInAnyOrder(CAPTAIN, RETAINED);
     }
 
     @Test

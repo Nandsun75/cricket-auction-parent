@@ -1,6 +1,7 @@
 package com.cricketauction.functional;
 
 import static com.cricketauction.functional.CaptaincyTestHelper.CAPTAIN;
+import static com.cricketauction.functional.CaptaincyTestHelper.RETAINED;
 import static com.cricketauction.functional.CaptaincyTestHelper.VICE;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertCaptaincy;
 import static com.cricketauction.functional.CaptaincyTestHelper.assertPlayerCaptaincy;
@@ -79,13 +80,13 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         long a = f.team(0);
         retainAs(f.token(), f, a, f.player(0), 10_000L, CAPTAIN).then().statusCode(201);
         retainAs(f.token(), f, a, f.player(1), 10_000L, VICE).then().statusCode(201);
-        assertRetainedWith(retainAs(f.token(), f, a, f.player(2), 10_000L, null), 201, f.player(2), a, 10_000L, null);
+        assertRetainedWith(retainAs(f.token(), f, a, f.player(2), 10_000L, null), 201, f.player(2), a, 10_000L, RETAINED);
 
         Map<Long, String> squad = squadCaptaincy(f, a);
         assertThat(squad).hasSize(3);
         assertThat(squad).containsEntry(f.player(0), CAPTAIN);
         assertThat(squad).containsEntry(f.player(1), VICE);
-        assertThat(squad).containsEntry(f.player(2), null);
+        assertThat(squad).containsEntry(f.player(2), RETAINED);
     }
 
     @Test
@@ -110,12 +111,12 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
     void retainWithNullOrMissingCaptaincyIsAPlainRetention() {
         Fixture f = f();
         long a = f.team(0);
-        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 10_000L, null), 201, f.player(0), a, 10_000L, null);
+        assertRetainedWith(retainAs(f.token(), f, a, f.player(0), 10_000L, null), 201, f.player(0), a, 10_000L, RETAINED);
 
         Map<String, Object> body = captainBody(f.player(1), 10_000L, null);
         body.remove("captaincy");
-        assertRetainedWith(retainRaw(f.token(), f.id(), a, body), 201, f.player(1), a, 10_000L, null);
-        assertThat(squadCaptaincy(f, a)).containsOnlyKeys(f.player(0), f.player(1)).containsValue(null);
+        assertRetainedWith(retainRaw(f.token(), f.id(), a, body), 201, f.player(1), a, 10_000L, RETAINED);
+        assertThat(squadCaptaincy(f, a)).containsOnlyKeys(f.player(0), f.player(1)).containsValue(RETAINED);
     }
 
     @Test
@@ -200,7 +201,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         assertPlayerCaptaincy(f, f.player(0), CAPTAIN);
         assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), CAPTAIN));
         // the refusal took no money and no retention slot: the same price now fits as a plain retention
-        assertRetainedWith(retainAs(f.token(), f, a, f.player(1), 80_000L, null), 201, f.player(1), a, 80_000L, null);
+        assertRetainedWith(retainAs(f.token(), f, a, f.player(1), 80_000L, null), 201, f.player(1), a, 80_000L, RETAINED);
     }
 
     @Test
@@ -231,7 +232,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         assertProblem(changeTo(f.token(), f, a, f.player(1), 30_000L, CAPTAIN), 409, "CAPTAINCY_TAKEN");
 
         // the whole change was refused: price and badge of both players are unchanged
-        assertRetainedWith(player(f, f.player(1)), f.player(1), a, 10_000L, null);
+        assertRetainedWith(player(f, f.player(1)), f.player(1), a, 10_000L, RETAINED);
         assertRetainedWith(player(f, f.player(0)), f.player(0), a, 20_000L, CAPTAIN);
     }
 
@@ -246,7 +247,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
 
         assertProblem(changeTo(f.token(), f, a, f.player(1), 10_000L, VICE), 409, "CAPTAINCY_TAKEN");
 
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), VICE), entry(f.player(1), null));
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), VICE), entry(f.player(1), RETAINED));
     }
 
     @Test
@@ -306,14 +307,14 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         retainAs(f.token(), f, a, f.player(0), 20_000L, CAPTAIN).then().statusCode(201);
         retainAs(f.token(), f, a, f.player(1), 10_000L, null).then().statusCode(201);
 
-        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, null), 200, f.player(0), a, 20_000L, null);
-        assertPlayerCaptaincy(f, f.player(0), null);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), null), entry(f.player(1), null));
+        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, null), 200, f.player(0), a, 20_000L, RETAINED);
+        assertPlayerCaptaincy(f, f.player(0), RETAINED);
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), RETAINED), entry(f.player(1), RETAINED));
 
         // another player can now become captain (moving the captaincy)
         assertRetainedWith(changeTo(f.token(), f, a, f.player(1), 10_000L, CAPTAIN), 200, f.player(1), a, 10_000L,
                 CAPTAIN);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), null), entry(f.player(1), CAPTAIN));
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), RETAINED), entry(f.player(1), CAPTAIN));
     }
 
     @Test
@@ -326,7 +327,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
 
         changeTo(f.token(), f, a, f.player(0), 20_000L, null).then().statusCode(200);
         assertRetainedWith(retainAs(f.token(), f, a, f.player(1), 10_000L, VICE), 201, f.player(1), a, 10_000L, VICE);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), null), entry(f.player(1), VICE));
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), RETAINED), entry(f.player(1), VICE));
     }
 
     @Test
@@ -351,7 +352,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         retainAs(f.token(), f, a, f.player(0), 10_000L, null).then().statusCode(201);
         retainAs(f.token(), f, a, f.player(1), 10_000L, CAPTAIN).then().statusCode(201);
 
-        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 10_000L, null), 200, f.player(0), a, 10_000L, null);
+        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 10_000L, null), 200, f.player(0), a, 10_000L, RETAINED);
         // the other player's badge is untouched
         assertPlayerCaptaincy(f, f.player(1), CAPTAIN);
     }
@@ -387,7 +388,7 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         assertThat(released.get("status")).isEqualTo("AVAILABLE");
         assertThat(released.get("retained")).isEqualTo(false);
         assertCaptaincy(released, null);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(1), null));
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(1), RETAINED));
         // the vice-captain slot is free again
         assertRetainedWith(changeTo(f.token(), f, a, f.player(1), 10_000L, VICE), 200, f.player(1), a, 10_000L, VICE);
     }
@@ -418,10 +419,10 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         release(f.token(), f.id(), a, p).then().statusCode(204);
 
         // same team, no captaincy: the old badge does not come back
-        assertRetainedWith(retainAs(f.token(), f, a, p, 10_000L, null), 201, p, a, 10_000L, null);
+        assertRetainedWith(retainAs(f.token(), f, a, p, 10_000L, null), 201, p, a, 10_000L, RETAINED);
         release(f.token(), f.id(), a, p).then().statusCode(204);
         // another team gets a plain retention as well
-        assertRetainedWith(retainAs(f.token(), f, f.team(1), p, 10_000L, null), 201, p, f.team(1), 10_000L, null);
+        assertRetainedWith(retainAs(f.token(), f, f.team(1), p, 10_000L, null), 201, p, f.team(1), 10_000L, RETAINED);
         assertThat(squadCaptaincy(f, a)).isEmpty();
     }
 
@@ -509,8 +510,8 @@ class FEAT028CaptaincyFT extends FunctionalTestBase {
         changePriceOnly(f.token(), f, a, f.player(0), 20_000L).then().statusCode(200);
         assertPlayerCaptaincy(f, f.player(0), CAPTAIN);
 
-        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, null), 200, f.player(0), a, 20_000L, null);
-        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), null));
+        assertRetainedWith(changeTo(f.token(), f, a, f.player(0), 20_000L, null), 200, f.player(0), a, 20_000L, RETAINED);
+        assertThat(squadCaptaincy(f, a)).containsOnly(entry(f.player(0), RETAINED));
     }
 
     @Test
