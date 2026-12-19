@@ -12,7 +12,6 @@ import static com.cricketauction.functional.OwnerInvitationTestHelper.itemIds;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.list;
 import static com.cricketauction.functional.OwnerInvitationTestHelper.myTeam;
 import static com.cricketauction.functional.PlayerLinkTestHelper.addPlayer;
-import static com.cricketauction.functional.PlayerLinkTestHelper.assertNotListed;
 import static com.cricketauction.functional.PlayerLinkTestHelper.assertPlayerOnlyItem;
 import static com.cricketauction.functional.PlayerLinkTestHelper.itemFor;
 import static com.cricketauction.functional.PlayerLinkTestHelper.listedIds;
@@ -38,7 +37,7 @@ import org.junit.jupiter.api.Test;
 /**
  * FEAT-010 AC-13, AC-14, AC-18, AC-19 (and BR-8, BR-9): auction list ordering and status filters across
  * LIVE / DRAFT / COMPLETED, releasing the owner's LIVE slot to start the next auction, team owner and
- * auctioneer lists after completion, and later registration linking LIVE (not COMPLETED) auctions.
+ * auctioneer lists after completion, and later registration linking LIVE and COMPLETED auctions (AC-19 as amended by FEAT-032).
  */
 @Tag("FEAT-010")
 class FEAT010ListNextAndLinksFT extends FunctionalTestBase {
@@ -171,7 +170,9 @@ class FEAT010ListNextAndLinksFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-19")
-    void laterRegistrationLinksLiveAuctionAndNotCompletedAuction() {
+    @Tag("FEAT-032")
+    void laterRegistrationLinksLiveAndCompletedAuctions() {
+        // FEAT-032 BR-1 amends AC-19: a later registration links COMPLETED auctions too (previously not linked).
         TestUser a = freshAuctioneer();
         String uPhone = freshPhone();
 
@@ -191,14 +192,16 @@ class FEAT010ListNextAndLinksFT extends FunctionalTestBase {
         // U now registers and logs in (register/verify returns 201 + accessToken)
         TestUser u = registerUserAccountWithPhone("Uday", "Kiran", uPhone);
 
-        // U's list includes LIVE a2 with myRoles = ["PLAYER"] and does NOT include COMPLETED a3
-        assertThat(listedIds(u)).containsExactly(a2);
+        // U's list has LIVE a2 then COMPLETED a3, both with myRoles = ["PLAYER"]
+        assertThat(listedIds(u)).containsExactly(a2, a3);
         Map<String, Object> a2Item = itemFor(u, a2);
         assertPlayerOnlyItem(a2Item);
         assertThat(a2Item.get("status")).isEqualTo("LIVE");
-        assertNotListed(u, a3);
+        Map<String, Object> a3Item = itemFor(u, a3);
+        assertPlayerOnlyItem(a3Item);
+        assertThat(a3Item.get("status")).isEqualTo("COMPLETED");
 
-        assertThat(listedIds(u, Map.of("status", "COMPLETED"))).isEmpty();
-        assertThat(listedIds(u, Map.of("role", "PLAYER"))).containsExactly(a2);
+        assertThat(listedIds(u, Map.of("status", "COMPLETED"))).containsExactly(a3);
+        assertThat(listedIds(u, Map.of("role", "PLAYER"))).containsExactly(a2, a3);
     }
 }
