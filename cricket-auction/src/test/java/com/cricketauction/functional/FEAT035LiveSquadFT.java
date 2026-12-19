@@ -46,9 +46,9 @@ class FEAT035LiveSquadFT extends FunctionalTestBase {
     /** A started auction: team A retained C (captain), V (vice-captain) and R (plain); one player bought by bidding. */
     private record Live(Fixture f, long c, long v, long r, long bought, long buyerTeam) {}
 
-    /** DRAFT fixture: two accepted teams, m = 1, M = 5, limit 3, five players; A retains C, V and R. */
+    /** DRAFT fixture: two accepted teams, m = 1, M = 4, limit 3, ten players; A retains C, V and R. */
     private static Fixture draftWithRetentions() {
-        Fixture f = RetentionTestHelper.fixture(100_000L, 1_000L, 1, 5, 3, 2, 5, true);
+        Fixture f = RetentionTestHelper.fixture(100_000L, 1_000L, 1, 4, 3, 2, 10, true);
         retainAs(f.token(), f, f.team(0), f.player(0), CAPTAIN_PRICE, CAPTAIN).then().statusCode(201);
         retainAs(f.token(), f, f.team(0), f.player(1), VICE_PRICE, VICE).then().statusCode(201);
         retain(f.token(), f.id(), f.team(0), f.player(2), PLAIN_PRICE).then().statusCode(201);
