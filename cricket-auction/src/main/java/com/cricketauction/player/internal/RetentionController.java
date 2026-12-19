@@ -33,7 +33,7 @@ class RetentionController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('AUCTIONEER')")
     @Operation(summary = "Retain an AVAILABLE player for a team (DRAFT only)",
-            description = "Body { playerId, price, captaincy: CAPTAIN | VICE_CAPTAIN | null }. A team has at "
+            description = "Body { playerId, price, captaincy: CAPTAIN | VICE_CAPTAIN | RETAINED | null }. A team has at "
                     + "most one of each (409 CAPTAINCY_TAKEN). The price is a round amount from the "
                     + "auction's minBid up to the team's remaining purse, and the team must still afford its "
                     + "minimum squad at minBid. The player becomes SOLD to the team with retained: true and the "

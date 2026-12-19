@@ -40,7 +40,11 @@ class RetentionValidatorTest {
         assertThat(RetentionValidator.validateChange(new ChangeRetainedRequest(20_000, "VICE_CAPTAIN")).captaincy())
                 .isEqualTo(Captaincy.VICE_CAPTAIN);
         assertThat(RetentionValidator.validateChange(new ChangeRetainedRequest(20_000, null)).captaincy()).isNull();
-        for (Object bad : List.of("captain", "BOSS", "", 1, true)) {
+        assertThat(RetentionValidator.validateRetain(new RetainPlayerRequest(17, 20_000, "RETAINED")).captaincy())
+                .as("RETAINED is an alias of null (FEAT-036 BR-9)").isNull();
+        assertThat(RetentionValidator.validateChange(new ChangeRetainedRequest(20_000, "RETAINED")).captaincy())
+                .isNull();
+        for (Object bad : List.of("captain", "retained", "BOSS", "", 1, true)) {
             assertThatThrownBy(() -> RetentionValidator.validateChange(new ChangeRetainedRequest(20_000, bad)))
                     .as("captaincy %s", bad)
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(fields(e)).containsExactly("captaincy"));
