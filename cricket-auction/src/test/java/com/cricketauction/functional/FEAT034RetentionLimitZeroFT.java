@@ -119,7 +119,7 @@ class FEAT034RetentionLimitZeroFT extends FunctionalTestBase {
         // contract name only create, edit and detail responses. The list must still contain both auctions.
         Response listed = listAuctions(a.accessToken());
         listed.then().statusCode(200);
-        List<String> ids = listed.path("items.id");
+        List<String> ids = listed.path("items[*].id");
         assertThat(ids).contains(zero.<String>path("id"), none.<String>path("id"));
     }
 
