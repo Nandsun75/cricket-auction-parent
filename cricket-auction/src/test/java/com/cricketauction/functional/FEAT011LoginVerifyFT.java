@@ -185,7 +185,8 @@ class FEAT011LoginVerifyFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-5")
-    void twoLoginsOnTwoPhonesAreTwoSeparateSessions() {
+    void aSecondLoginOnAnotherPhoneSignsTheFirstPhoneOut() {
+        // adapted by FEAT-016 AC-13 (BR-9): one active session per user, the earlier phone is signed out
         String n = freshPhone();
         String first = loginChallengeFor("Ravi", "Kumar", n);
         Response login1 = loginVerify(first, latestCode(n));
@@ -199,6 +200,8 @@ class FEAT011LoginVerifyFT extends FunctionalTestBase {
         assertThat((String) login2.path("refreshToken")).isNotEqualTo(login1.path("refreshToken"));
         assertThat(jwtPayload(login2.path("accessToken").toString()).str("sub"))
                 .isEqualTo(jwtPayload(login1.path("accessToken").toString()).str("sub"));
+        refresh(login1.path("refreshToken")).then().statusCode(401).body("errorCode", equalTo("SESSION_REPLACED"));
+        refresh(login2.path("refreshToken")).then().statusCode(200);
     }
 
     // ------------------------------------------------------------------ AC-6
