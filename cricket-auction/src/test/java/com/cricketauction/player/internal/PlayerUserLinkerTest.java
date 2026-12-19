@@ -12,14 +12,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.cricketauction.auction.AuctionDirectory;
-import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,8 +44,6 @@ class PlayerUserLinkerTest {
     @Mock
     UserDirectory userDirectory;
     @Mock
-    AuctionDirectory auctionDirectory;
-    @Mock
     PlatformTransactionManager transactionManager;
 
     PlayerUserLinker linker;
@@ -56,7 +51,7 @@ class PlayerUserLinkerTest {
     @BeforeEach
     void setUp() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        linker = new PlayerUserLinker(repository, userDirectory, auctionDirectory, transactionManager);
+        linker = new PlayerUserLinker(repository, userDirectory, transactionManager);
     }
 
     @Test
@@ -93,15 +88,14 @@ class PlayerUserLinkerTest {
     }
 
     @Test
-    void registrationLinksOnlyUnlinkedRowsOfDraftAndLiveAuctions() {
-        when(repository.findUnlinkedAuctionIdsByPhone("9876500022")).thenReturn(List.of(1L, 2L, 3L, 4L));
-        when(auctionDirectory.findStatusesByIds(List.of(1L, 2L, 3L, 4L))).thenReturn(Map.of(
-                1L, AuctionStatus.DRAFT, 2L, AuctionStatus.LIVE, 3L, AuctionStatus.COMPLETED));
-        when(repository.linkUnlinked(List.of(1L, 2L), "9876500022", USER_ID)).thenReturn(2);
+    void registrationLinksUnlinkedRowsInAuctionsOfEveryStatus() {
+        // FEAT-032 BR-1: DRAFT, LIVE and COMPLETED auctions alike; no auction status is looked up any more
+        when(repository.findUnlinkedAuctionIdsByPhone("9876500022")).thenReturn(List.of(1L, 2L, 3L));
+        when(repository.linkUnlinked(List.of(1L, 2L, 3L), "9876500022", USER_ID)).thenReturn(3);
 
         linker.onUserRegistered(new UserRegistered(USER_ID, "+919876500022"));
 
-        verify(repository).linkUnlinked(List.of(1L, 2L), "9876500022", USER_ID);
+        verify(repository).linkUnlinked(List.of(1L, 2L, 3L), "9876500022", USER_ID);
         verify(transactionManager).commit(any(TransactionStatus.class));
     }
 
@@ -111,7 +105,6 @@ class PlayerUserLinkerTest {
 
         linker.onUserRegistered(new UserRegistered(USER_ID, "+919876500022"));
 
-        verifyNoInteractions(auctionDirectory);
         verify(repository, never()).linkUnlinked(anyCollection(), anyString(), anyLong());
     }
 
@@ -120,7 +113,7 @@ class PlayerUserLinkerTest {
         linker.onUserRegistered(new UserRegistered(USER_ID, "+449876500022"));
         linker.onUserRegistered(new UserRegistered(USER_ID, null));
 
-        verifyNoInteractions(repository, auctionDirectory, transactionManager);
+        verifyNoInteractions(repository, transactionManager);
     }
 
     @Test
@@ -136,7 +129,6 @@ class PlayerUserLinkerTest {
     @Test
     void commitFailureNeverReachesTheRegistration() {
         when(repository.findUnlinkedAuctionIdsByPhone("9876500022")).thenReturn(List.of(1L));
-        when(auctionDirectory.findStatusesByIds(List.of(1L))).thenReturn(Map.of(1L, AuctionStatus.DRAFT));
         doThrow(new TransactionSystemException("commit failed")).when(transactionManager).commit(any());
 
         assertThatCode(() -> linker.onUserRegistered(new UserRegistered(USER_ID, "+919876500022")))
