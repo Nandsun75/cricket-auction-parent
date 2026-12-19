@@ -20,15 +20,12 @@ class FEAT012GraceFT extends FunctionalTestBase {
 
     @Test
     @Tag("AC-4")
-    void reuseAfterTheGraceEndsTheSessionButNotTheOthers() {
+    void reuseAfterTheGraceEndsTheSession() {
+        // adapted by FEAT-016 AC-13 (BR-9): one session per user, so no second session S1 any more
         String n = freshPhone();
         Response registration = registerUser("Ravi", "Kumar", n);
         registration.then().statusCode(201);
         String r1 = registration.path("refreshToken");
-        sleepMillis(400);
-        Response second = secondSession(n); // another phone of the same user
-        second.then().statusCode(200);
-        String s1 = second.path("refreshToken");
 
         String r2 = refresh(r1).then().statusCode(200).extract().path("refreshToken");
 
@@ -36,8 +33,6 @@ class FEAT012GraceFT extends FunctionalTestBase {
 
         refresh(r1).then().statusCode(401).body("errorCode", equalTo("INVALID_REFRESH_TOKEN"));
         refresh(r2).then().statusCode(401).body("errorCode", equalTo("INVALID_REFRESH_TOKEN"));
-
-        refresh(s1).then().statusCode(200);
     }
 
     @Test
