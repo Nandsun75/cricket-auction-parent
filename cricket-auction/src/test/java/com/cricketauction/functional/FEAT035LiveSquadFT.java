@@ -171,10 +171,10 @@ class FEAT035LiveSquadFT extends FunctionalTestBase {
     @Tag("BR-2")
     void captainPriceChangedInDraftShowsWhileLiveWithItsBadge() {
         Fixture f = draftWithRetentions();
-        changeTo(f.token(), f, f.team(0), f.player(0), 25_000L, CAPTAIN).then().statusCode(200);
+        changeTo(f.token(), f, f.team(0), f.player(0), 30_000L, CAPTAIN).then().statusCode(200);
         Live l = liveWithPurchase(f, 0);
         Map<Long, Map<String, Object>> squad = squadById(null, f, f.team(0));
-        assertEntry(squad.get(l.c()), f.team(0), true, CAPTAIN, 25_000L);
+        assertEntry(squad.get(l.c()), f.team(0), true, CAPTAIN, 30_000L);
         assertEntry(squad.get(l.v()), f.team(0), true, VICE, VICE_PRICE);
     }
 
