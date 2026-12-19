@@ -32,7 +32,7 @@ class AuctionRepository {
     private static final String SELECT_COLUMNS =
             "id, owner_user_id, name, public_id, scheduled_start_at, started_at, completed_at, status, "
             + "budget_per_team, min_players_per_team, max_players_per_team, min_bid, bid_increment, "
-            + "version, created_at, updated_at, max_retained_per_team";
+            + "version, created_at, updated_at, max_retained_per_team, image_key";
 
     private final JdbcClient jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
@@ -290,6 +290,42 @@ class AuctionRepository {
                 .update());
     }
 
+    /** Sets the image; the row version is untouched so a concurrent settings edit does not conflict (FEAT-025). */
+    int updateImage(long id, String imageKey, String contentType, Instant now) {
+        return FinalLog.timed("db", "auction.updateImage", () -> jdbc
+                .sql("UPDATE auction_auction "
+                        + "SET image_key = :imageKey, image_content_type = :contentType, updated_at = :now "
+                        + "WHERE id = :id")
+                .param("imageKey", imageKey)
+                .param("contentType", contentType)
+                .param("now", Timestamp.from(now))
+                .param("id", id)
+                .update());
+    }
+
+    Optional<String> findImageKey(long id) {
+        return FinalLog.timed("db", "auction.findImageKey", () -> jdbc
+                .sql("SELECT image_key FROM auction_auction WHERE id = :id AND image_key IS NOT NULL")
+                .param("id", id)
+                .query(String.class)
+                .optional());
+    }
+
+    Optional<ImageRef> findImage(String publicId) {
+        if (!PublicIdGenerator.isValidFormat(publicId)) {
+            return Optional.empty();
+        }
+        return FinalLog.timed("db", "auction.findImage", () -> jdbc
+                .sql("SELECT image_key FROM auction_auction WHERE public_id = :publicId")
+                .param("publicId", publicId)
+                .query((rs, n) -> new ImageRef(rs.getString("image_key")))
+                .optional());
+    }
+
+    /** The auction's current image key, {@code null} when it has none. */
+    record ImageRef(String key) {
+    }
+
     List<BidSlab> findSlabs(long auctionId) {
         return FinalLog.timed("db", "auction.findSlabs", () -> jdbc
                 .sql("SELECT from_amount, increment FROM auction_bid_slab "
@@ -410,7 +446,8 @@ class AuctionRepository {
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
-                rs.getObject("max_retained_per_team", Integer.class));
+                rs.getObject("max_retained_per_team", Integer.class),
+                rs.getString("image_key"));
     }
 
     private static Instant nullableInstant(Timestamp ts) {
