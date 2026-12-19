@@ -64,15 +64,16 @@ record PlayerRow(
         if (isOwner) {
             return new PlayerResponse.Owner(id, auctionPublicId, firstName, lastName, role, phone,
                     basePrice, status, photoUrl, price, teamId, at, version, createdAt, updatedAt,
-                    retained, captaincy);
+                    retained, Captaincy.shown(retained, captaincy));
         }
         return new PlayerResponse.Public(id, auctionPublicId, firstName, lastName, role,
                 basePrice, status, photoUrl, price, teamId, at, version, createdAt, updatedAt,
-                retained, captaincy);
+                retained, Captaincy.shown(retained, captaincy));
     }
 
     PlayerLot toLot() {
         return new PlayerLot(id, auctionId, firstName, lastName, role, basePrice, status,
-                photoKey != null, soldPrice, soldTeamId, soldAt, version, retained, captaincy);
+                photoKey != null, soldPrice, soldTeamId, soldAt, version, retained,
+                Captaincy.shown(retained, captaincy));
     }
 }

@@ -88,7 +88,7 @@ class RetentionServiceTest {
         PlayerResponse.Owner owner = (PlayerResponse.Owner) response;
         assertThat(owner.status()).isEqualTo(PlayerStatus.SOLD);
         assertThat(owner.retained()).isTrue();
-        assertThat(owner.captaincy()).isNull();
+        assertThat(owner.captaincy()).isEqualTo(Captaincy.RETAINED);
         assertThat(owner.soldPrice()).isEqualTo(20_000L);
         assertThat(owner.soldTeamId()).isEqualTo(TEAM);
         InOrder order = inOrder(guard, teamPurses, repository);

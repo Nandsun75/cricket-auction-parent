@@ -176,7 +176,7 @@ class RetentionComponentTest {
         JsonNode retainedJson = json(retained);
         assertThat(retainedJson.get("status").asString()).isEqualTo("SOLD");
         assertThat(retainedJson.get("retained").asBoolean()).isTrue();
-        assertThat(retainedJson.get("captaincy").isNull()).isTrue();
+        assertThat(retainedJson.get("captaincy").asString()).as("FEAT-036 plain retained").isEqualTo("RETAINED");
         assertThat(retainedJson.get("soldPrice").asLong()).isEqualTo(2_000L);
         assertThat(retainedJson.get("soldTeamId").asLong()).isEqualTo(teamA);
         assertThat(purse(teamA)).containsEntry("spent", 2_000L).containsEntry("squadSize", 1L);
@@ -313,7 +313,7 @@ class RetentionComponentTest {
         assertThat(p2Result.get("result").asString()).isEqualTo("SOLD");
         assertThat(p2Result.get("retained").asBoolean()).isTrue();
         assertThat(p2Result.get("soldPrice").asLong()).isEqualTo(5_000L);
-        assertThat(p2Result.has("captaincy")).as("captaincy null until FEAT-028").isFalse();
+        assertThat(p2Result.get("captaincy").asString()).isEqualTo("RETAINED");
 
         JsonNode mvp = json(send("GET", "/api/v1/auctions/" + auction + "/results/mvp?size=50", token, null));
         for (JsonNode item : mvp.get("items")) {
@@ -323,6 +323,7 @@ class RetentionComponentTest {
         HttpResponse<String> card = send("GET", "/api/v1/auctions/" + auction + "/results/players/" + p2, null, null);
         assertThat(card.statusCode()).as(card.body()).isEqualTo(200);
         assertThat(json(card).get("retained").asBoolean()).isTrue();
+        assertThat(json(card).get("captaincy").asString()).isEqualTo("RETAINED");
         assertThat(json(card).get("bidCount").asInt()).isZero();
         assertThat(json(card).get("soldPrice").asLong()).isEqualTo(5_000L);
     }
@@ -397,7 +398,8 @@ class RetentionComponentTest {
         HttpResponse<String> cleared = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
                 "{\"price\":3000,\"captaincy\":null}");
         assertThat(cleared.statusCode()).as(cleared.body()).isEqualTo(200);
-        assertThat(json(cleared).get("captaincy").isNull()).isTrue();
+        assertThat(json(cleared).get("captaincy").asString()).isEqualTo("RETAINED");
+        assertThat(captaincyOf(p1)).as("RETAINED is never stored").isNull();
         HttpResponse<String> moved = send("PUT", retainedPath(auction, teamA) + "/" + p3, token,
                 "{\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
         assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
@@ -411,6 +413,57 @@ class RetentionComponentTest {
                 "{\"price\":3000,\"captaincy\":\"VICE_CAPTAIN\"}");
         assertThat(viceAgain.statusCode()).as(viceAgain.body()).isEqualTo(200);
         assertThat(captaincyOf(p1)).isEqualTo("VICE_CAPTAIN");
+    }
+
+    @Test
+    void retainedTagIsShownAndSendableButNeverStored() throws Exception {
+        String token = token(USER_SEQ.getAndIncrement(), "AUCTIONEER");
+        String auction = createDraftAuction(token, "Tag Cup", 3);
+        long auctionId = auctionDirectory.find(auction).id();
+        long teamA = insertTwoAcceptedTeams(auctionId).get(0);
+        long p1 = createPlayer(token, auction, "T1");
+        long p2 = createPlayer(token, auction, "T2");
+        long p3 = createPlayer(token, auction, "T3");
+        long p4 = createPlayer(token, auction, "T4");
+
+        // AC-12: RETAINED in the retain body is accepted, takes no slot, and is shown
+        HttpResponse<String> plain = send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p1 + ",\"price\":2000,\"captaincy\":\"RETAINED\"}");
+        assertThat(plain.statusCode()).as(plain.body()).isEqualTo(201);
+        assertThat(json(plain).get("captaincy").asString()).isEqualTo("RETAINED");
+        assertThat(captaincyOf(p1)).isNull();
+        assertThat(send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p2 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}").statusCode()).isEqualTo(201);
+
+        // AC-2: detail read; AC-7: a player that is not retained has null
+        JsonNode detail = json(send("GET", "/api/v1/auctions/" + auction + "/players/" + p1, token, null));
+        assertThat(detail.get("retained").asBoolean()).isTrue();
+        assertThat(detail.get("captaincy").asString()).isEqualTo("RETAINED");
+        JsonNode available = json(send("GET", "/api/v1/auctions/" + auction + "/players/" + p3, token, null));
+        assertThat(available.get("retained").asBoolean()).isFalse();
+        assertThat(available.get("captaincy").isNull()).isTrue();
+
+        // AC-13: the captain changed to RETAINED frees the slot; other spellings are 400
+        HttpResponse<String> demote = send("PUT", retainedPath(auction, teamA) + "/" + p2, token,
+                "{\"price\":2000,\"captaincy\":\"RETAINED\"}");
+        assertThat(demote.statusCode()).as(demote.body()).isEqualTo(200);
+        assertThat(json(demote).get("captaincy").asString()).isEqualTo("RETAINED");
+        assertThat(captaincyOf(p2)).isNull();
+        HttpResponse<String> newCaptain = send("POST", retainedPath(auction, teamA), token,
+                "{\"playerId\":" + p4 + ",\"price\":2000,\"captaincy\":\"CAPTAIN\"}");
+        assertThat(newCaptain.statusCode()).as(newCaptain.body()).isEqualTo(201);
+        for (String bad : List.of("\"retained\"", "\"captain\"", "\"\"")) {
+            HttpResponse<String> rejected = send("PUT", retainedPath(auction, teamA) + "/" + p1, token,
+                    "{\"price\":2000,\"captaincy\":" + bad + "}");
+            assertThat(rejected.statusCode()).as(bad).isEqualTo(400);
+            assertThat(errorCode(rejected)).isEqualTo("VALIDATION_FAILED");
+        }
+
+        // AC-6: release goes back to null
+        assertThat(send("DELETE", retainedPath(auction, teamA) + "/" + p1, token, null).statusCode()).isEqualTo(204);
+        JsonNode released = json(send("GET", "/api/v1/auctions/" + auction + "/players/" + p1, token, null));
+        assertThat(released.get("retained").asBoolean()).isFalse();
+        assertThat(released.get("captaincy").isNull()).isTrue();
     }
 
     private String captaincyOf(long playerId) {

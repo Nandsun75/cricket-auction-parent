@@ -87,6 +87,9 @@ final class RetentionValidator {
         if (raw == null) {
             return null;
         }
+        if ("RETAINED".equals(raw)) {
+            return null; // FEAT-036 BR-9: RETAINED is an alias of null (no badge, no slot)
+        }
         if (raw instanceof String s) {
             for (Captaincy value : Captaincy.values()) {
                 if (value.name().equals(s)) {
@@ -94,7 +97,7 @@ final class RetentionValidator {
                 }
             }
         }
-        errors.add(error("captaincy", "must be CAPTAIN, VICE_CAPTAIN or null"));
+        errors.add(error("captaincy", "must be CAPTAIN, VICE_CAPTAIN, RETAINED or null"));
         return null;
     }
 

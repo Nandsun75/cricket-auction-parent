@@ -4,6 +4,7 @@ import com.cricketauction.auction.AuctionDirectory;
 import com.cricketauction.auction.AuctionRef;
 import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.common.web.ApiException;
+import com.cricketauction.player.Captaincy;
 import com.cricketauction.player.PlayerStatus;
 import com.cricketauction.team.TeamDirectory;
 import com.cricketauction.team.TeamSummary;
@@ -102,7 +103,7 @@ class AuctionResultsService {
                 sold ? row.soldPrice() : null,
                 sold ? resolveTeam(teams, row.soldTeamId(), auction.id()) : null,
                 row.retained(),
-                row.captaincy());
+                Captaincy.shown(row.retained(), row.captaincy()));
     }
 
     private static SoldTeamItem resolveTeam(Map<Long, TeamSummary> teams, Long teamId, long auctionId) {
