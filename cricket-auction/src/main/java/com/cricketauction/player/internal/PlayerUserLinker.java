@@ -1,13 +1,10 @@
 package com.cricketauction.player.internal;
 
-import com.cricketauction.auction.AuctionDirectory;
-import com.cricketauction.auction.AuctionStatus;
 import com.cricketauction.auth.UserDirectory;
 import com.cricketauction.auth.UserRegistered;
 import com.cricketauction.auth.UserSummary;
 import com.cricketauction.common.logging.FinalLog;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +17,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Links player rows to the registered user with the same phone (FEAT-021): on every add or edit (BR-1, BR-2)
- * and, for players added before the user existed, when that user registers (BR-3).
+ * and, for players added before the user existed, when that user registers (FEAT-021 BR-3, amended by
+ * FEAT-032 BR-1 to auctions of every status).
  */
 @Component
 class PlayerUserLinker {
@@ -33,14 +31,12 @@ class PlayerUserLinker {
 
     private final PlayerRepository repository;
     private final UserDirectory userDirectory;
-    private final AuctionDirectory auctionDirectory;
     private final TransactionTemplate newTransaction;
 
-    PlayerUserLinker(PlayerRepository repository, UserDirectory userDirectory, AuctionDirectory auctionDirectory,
+    PlayerUserLinker(PlayerRepository repository, UserDirectory userDirectory,
                      PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.userDirectory = userDirectory;
-        this.auctionDirectory = auctionDirectory;
         this.newTransaction = new TransactionTemplate(transactionManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -57,10 +53,11 @@ class PlayerUserLinker {
     }
 
     /**
-     * Links the unlinked players with the new user's phone in DRAFT and LIVE auctions (BR-3). Runs after the
-     * registration commits, in its own transaction, so the user's next auction list already shows them. The
-     * transaction is opened inside the {@code try} so that no failure, not even one at commit, reaches the
-     * registration.
+     * Links the unlinked players with the new user's phone in auctions of every status, COMPLETED included
+     * (FEAT-032 BR-1). Only {@code user_id} is set, so sale data (status, team, price) never changes (FEAT-032
+     * BR-2). Runs after the registration commits, in its own transaction, so the user's next auction list
+     * already shows them. The transaction is opened inside the {@code try} so that no failure, not even one at
+     * commit, reaches the registration.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onUserRegistered(UserRegistered event) {
@@ -81,14 +78,7 @@ class PlayerUserLinker {
         if (candidates.isEmpty()) {
             return 0;
         }
-        Map<Long, AuctionStatus> statuses = auctionDirectory.findStatusesByIds(candidates);
-        List<Long> open = candidates.stream()
-                .filter(id -> {
-                    AuctionStatus status = statuses.get(id);
-                    return status == AuctionStatus.DRAFT || status == AuctionStatus.LIVE;
-                })
-                .toList();
-        return repository.linkUnlinked(open, phone, userId);
+        return repository.linkUnlinked(candidates, phone, userId);
     }
 
     private static String localPhone(String phoneE164) {
