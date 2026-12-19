@@ -40,8 +40,9 @@ class AuthController {
     @Operation(summary = "Confirm a registration with the OTP and get tokens",
             description = "201 when a new user is created, 200 when the number was already registered. "
                     + "A new user is linked, after the registration commits, to every unlinked player with "
-                    + "the same number in a DRAFT or LIVE auction, so those auctions are already in the "
-                    + "user's auction list (FEAT-021). A linking failure never fails the registration.")
+                    + "the same number in an auction of any status, COMPLETED included, so those auctions "
+                    + "are already in the user's auction list (FEAT-021, FEAT-032). A linking failure never "
+                    + "fails the registration.")
     ResponseEntity<SessionResponse> verify(@RequestBody VerifyRequest request) {
         Verified verified = otp.verifyRegistration(InputValidator.verification(request));
         return ResponseEntity.status(verified.created() ? HttpStatus.CREATED : HttpStatus.OK)

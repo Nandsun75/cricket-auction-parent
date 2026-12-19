@@ -43,10 +43,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Developer component test for FEAT-021 on real PostgreSQL: players linked to registered users on add and edit,
- * on a later registration (synchronously, before the verify response), the PLAYER role in the auction list with
- * mixed roles, view-only access for a linked player, no link details in player responses, and the
- * {@code player.linked} final_log event without the phone.
+ * Developer component test for FEAT-021 and FEAT-032 on real PostgreSQL: players linked to registered users on add
+ * and edit, on a later registration in auctions of every status (synchronously, before the verify response), sale
+ * data untouched by linking, the PLAYER role in the auction list with mixed roles, view-only access for a linked
+ * player, no link details in player responses, and the {@code player.linked} final_log event without the phone.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
@@ -181,7 +181,7 @@ class PlayerUserLinkComponentTest {
     }
 
     @Test
-    void laterRegistrationSkipsCompletedAuctionsAndASecondDeliveryChangesNothing() throws Exception {
+    void laterRegistrationLinksCompletedAuctionsKeepsSaleDataAndASecondDeliveryChangesNothing() throws Exception {
         User a = createUser("Kiran");
         String tokenA = token(a.id());
         String phone = nextPhone();
@@ -189,26 +189,46 @@ class PlayerUserLinkComponentTest {
         String done = createAuction(tokenA, "Done Cup");
         json(send("POST", players(draft), tokenA, "req-c-1",
                 "{\"firstName\":\"Open\",\"role\":\"BATSMAN\",\"phone\":\"" + phone + "\"}"), 201);
-        json(send("POST", players(done), tokenA, "req-c-2",
-                "{\"firstName\":\"Done\",\"role\":\"BATSMAN\",\"phone\":\"" + phone + "\"}"), 201);
+        long soldPlayer = json(send("POST", players(done), tokenA, "req-c-2",
+                "{\"firstName\":\"Done\",\"role\":\"BATSMAN\",\"phone\":\"" + phone + "\"}"), 201)
+                .get("id").asLong();
         jdbc.sql("UPDATE auction_auction SET status = 'COMPLETED', started_at = now(), completed_at = now() "
                         + "WHERE public_id = :id")
                 .param("id", done)
                 .update();
+        // FEAT-032 AC-3: the player in the COMPLETED auction was SOLD before the user registered
+        jdbc.sql("UPDATE player_player SET status = 'SOLD', sold_price = 5000, sold_team_id = 424242, "
+                        + "sold_at = now() WHERE id = :id")
+                .param("id", soldPlayer)
+                .update();
+        Sale before = sale(soldPlayer);
 
         String tokenU = registerAndVerify("Late", phone, "req-c-verify");
 
-        assertThat(ids(list(tokenU, ""))).containsExactly(draft);
+        // FEAT-032 AC-1, AC-2: the COMPLETED auction is linked as well as the DRAFT one
+        assertThat(ids(list(tokenU, ""))).containsExactlyInAnyOrder(draft, done);
+        assertThat(roles(item(tokenU, "", done))).containsExactly("PLAYER");
         assertThat(jdbc.sql("SELECT count(*) FROM player_player WHERE phone = :p AND user_id IS NULL")
-                .param("p", phone).query(Long.class).single()).isEqualTo(1L);
+                .param("p", phone).query(Long.class).single()).isZero();
+        // FEAT-032 AC-3, BR-2: sold team, price, time, status and version are unchanged
+        assertThat(sale(soldPlayer)).isEqualTo(before);
 
         // The same UserRegistered delivered a second time changes nothing
         long userId = jdbc.sql("SELECT id FROM auth_user WHERE phone_e164 = :p")
                 .param("p", "+91" + phone).query(Long.class).single();
         linker.onUserRegistered(new UserRegistered(userId, "+91" + phone));
-        assertThat(ids(list(tokenU, ""))).containsExactly(draft);
+        assertThat(ids(list(tokenU, ""))).containsExactlyInAnyOrder(draft, done);
         assertThat(jdbc.sql("SELECT count(*) FROM player_player WHERE phone = :p AND user_id = :u")
-                .param("p", phone).param("u", userId).query(Long.class).single()).isEqualTo(1L);
+                .param("p", phone).param("u", userId).query(Long.class).single()).isEqualTo(2L);
+        assertThat(sale(soldPlayer)).isEqualTo(before);
+    }
+
+    private Sale sale(long playerId) {
+        return jdbc.sql("SELECT status, sold_price, sold_team_id, sold_at, version FROM player_player WHERE id = :id")
+                .param("id", playerId)
+                .query((rs, n) -> new Sale(rs.getString("status"), rs.getLong("sold_price"),
+                        rs.getLong("sold_team_id"), rs.getTimestamp("sold_at").toInstant(), rs.getLong("version")))
+                .single();
     }
 
     private long edit(String token, String auctionId, long playerId, String phone, long version) throws Exception {
@@ -345,5 +365,8 @@ class PlayerUserLinkComponentTest {
     }
 
     private record User(long id, String phone) {
+    }
+
+    private record Sale(String status, long soldPrice, long soldTeamId, Instant soldAt, long version) {
     }
 }
