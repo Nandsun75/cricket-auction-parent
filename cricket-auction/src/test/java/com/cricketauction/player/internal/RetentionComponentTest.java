@@ -85,6 +85,48 @@ class RetentionComponentTest {
     }
 
     @Test
+    void limitZeroMeansOffIsEchoedAsZeroAndCanBeTurnedOnAndOff() throws Exception {
+        String token = token(USER_SEQ.getAndIncrement(), "AUCTIONEER");
+        String auction = createDraftAuction(token, "Zero Cup", 0);
+        long auctionId = auctionDirectory.find(auction).id();
+        List<Long> teams = insertTwoAcceptedTeams(auctionId);
+        long p1 = createPlayer(token, auction, "Z1");
+        long p2 = createPlayer(token, auction, "Z2");
+        String body = "{\"playerId\":%d,\"price\":2000}";
+
+        assertThat(json(send("GET", "/api/v1/auctions/" + auction, token, null))
+                .get("maxRetainedPerTeam").asInt()).isZero();
+        HttpResponse<String> off = send("POST", retainedPath(auction, teams.get(0)), token, body.formatted(p1));
+        assertThat(off.statusCode()).isEqualTo(409);
+        assertThat(errorCode(off)).isEqualTo("RETENTION_NOT_ENABLED");
+
+        long version = json(send("GET", "/api/v1/auctions/" + auction, token, null)).get("version").asLong();
+        HttpResponse<String> on = send("PUT", "/api/v1/auctions/" + auction, token,
+                auctionBody("Zero Cup", 15_000L, 1_000L, 3, version));
+        assertThat(on.statusCode()).as(on.body()).isEqualTo(200);
+        assertThat(send("POST", retainedPath(auction, teams.get(0)), token, body.formatted(p1)).statusCode())
+                .isEqualTo(201);
+
+        version = json(send("GET", "/api/v1/auctions/" + auction, token, null)).get("version").asLong();
+        HttpResponse<String> refused = send("PUT", "/api/v1/auctions/" + auction, token,
+                auctionBody("Zero Cup", 15_000L, 1_000L, 0, version));
+        assertThat(refused.statusCode()).isEqualTo(409);
+        assertThat(errorCode(refused)).isEqualTo("VALIDATION_FAILED");
+        assertThat(json(send("GET", "/api/v1/auctions/" + auction, token, null))
+                .get("maxRetainedPerTeam").asInt()).isEqualTo(3);
+
+        assertThat(send("DELETE", retainedPath(auction, teams.get(0)) + "/" + p1, token, null).statusCode())
+                .isEqualTo(204);
+        version = json(send("GET", "/api/v1/auctions/" + auction, token, null)).get("version").asLong();
+        HttpResponse<String> zeroed = send("PUT", "/api/v1/auctions/" + auction, token,
+                auctionBody("Zero Cup", 15_000L, 1_000L, 0, version));
+        assertThat(zeroed.statusCode()).as(zeroed.body()).isEqualTo(200);
+        assertThat(json(zeroed).get("maxRetainedPerTeam").asInt()).isZero();
+        assertThat(errorCode(send("POST", retainedPath(auction, teams.get(0)), token, body.formatted(p2))))
+                .isEqualTo("RETENTION_NOT_ENABLED");
+    }
+
+    @Test
     void retainChangeReleaseMoveMoneyThroughThePurseAndAreGuarded() throws Exception {
         String token = token(USER_SEQ.getAndIncrement(), "AUCTIONEER");
         String otherToken = token(USER_SEQ.getAndIncrement(), "AUCTIONEER");
