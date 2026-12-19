@@ -71,9 +71,9 @@ class FEAT030LoginMergeFT extends GuestUpgradeTestBase {
 
         loginWith(guest.accessToken(), account.phone()).then().statusCode(200);
 
-        // which 401 errorCode is not in the story (pending question 3): status only
-        assertThat(me(guest.accessToken()).statusCode()).isEqualTo(401);
-        assertThat(postAuction(guest.accessToken(), validCreateBody()).statusCode()).isEqualTo(401);
+        // agreed with the user (question 3, 2026-12-19): 401 UNAUTHENTICATED for the access token
+        assertProblem(me(guest.accessToken()), 401, "UNAUTHENTICATED");
+        assertProblem(postAuction(guest.accessToken(), validCreateBody()), 401, "UNAUTHENTICATED");
     }
 
     @Test
@@ -85,7 +85,48 @@ class FEAT030LoginMergeFT extends GuestUpgradeTestBase {
 
         loginWith(guest.accessToken(), account.phone()).then().statusCode(200);
 
-        assertThat(refresh(guest.refreshToken()).statusCode()).isEqualTo(401);
+        // agreed with the user (question 3, 2026-12-19): 401 INVALID_REFRESH_TOKEN for the refresh token
+        assertProblem(refresh(guest.refreshToken()), 401, "INVALID_REFRESH_TOKEN");
+    }
+
+    // ------------------------------------------------------------------ question 5: /register with an existing phone
+
+    @Test
+    @Tag("AC-2")
+    @Tag("BR-3")
+    void guestRegisteringAPhoneThatAlreadyHasAnAccountMergesLikeALogin() {
+        // agreed with the user (question 5, 2026-12-19): register for an existing account merges like login
+        TestUser account = registerUserAccount("Asha", "Rao");
+        String accountId = sub(account.accessToken());
+        Guest guest = freshGuestSession();
+        String guestDraft = createAuctionId(guest.accessToken(), validCreateBody());
+        sleepMillis(GuestUpgradeTestHelper.RESEND_PAUSE_MS);
+
+        Response verified = GuestUpgradeTestHelper.registerWith(guest.accessToken(), "Kiran", "Das", account.phone());
+
+        verified.then().statusCode(200);
+        String access = verified.path("accessToken");
+        assertThat(sub(access)).isEqualTo(accountId);
+        awaitManages(access, guestDraft);
+        assertProblem(me(guest.accessToken()), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
+    @Tag("AC-3")
+    @Tag("BR-4")
+    void guestRegisteringAnExistingPhoneWhenBothAreLiveIsRefusedWith409() {
+        TestUser account = registerUserAccount("Asha", "Rao");
+        Fixture accountLive = liveFixture(account);
+        Guest guest = freshGuestSession();
+        Fixture guestLive = liveFixture(asUser(guest));
+        sleepMillis(GuestUpgradeTestHelper.RESEND_PAUSE_MS);
+
+        Response refused = GuestUpgradeTestHelper.registerWith(guest.accessToken(), "Kiran", "Das", account.phone());
+
+        assertProblem(refused, 409, "GUEST_MERGE_LIVE_CONFLICT");
+        waitOutMoveWindow();
+        assertThat(canManage(guest.accessToken(), guestLive.id())).isTrue();
+        assertThat(listedIds(account.accessToken())).containsExactly(accountLive.id());
     }
 
     @Test
@@ -189,7 +230,7 @@ class FEAT030LoginMergeFT extends GuestUpgradeTestBase {
         String access = login.path("accessToken");
         waitOutMoveWindow();
         assertThat(listedIds(access)).containsExactly(accountDraft);
-        assertThat(me(guest.accessToken()).statusCode()).isEqualTo(401);
+        assertProblem(me(guest.accessToken()), 401, "UNAUTHENTICATED");
     }
 
     @Test

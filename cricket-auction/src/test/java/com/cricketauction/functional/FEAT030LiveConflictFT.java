@@ -29,8 +29,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FEAT-030 BR-4 and AC-3: when the guest and the existing account both have a LIVE auction, the login is refused
- * with 409 GUEST_MERGE_LIVE_CONFLICT and nothing changes. The story says "when the guest logs in", so the refusal
- * is accepted at /login or at /login/verify (which step is pending question 4; the design says verify).
+ * with 409 GUEST_MERGE_LIVE_CONFLICT and nothing changes. Agreed with the user (question 4, 2026-12-19): /login still
+ * answers 202, the 409 comes at /login/verify, the code is used up, the guest stays signed in and the account's own
+ * session is not signed out.
  */
 @Tag("FEAT-030")
 class FEAT030LiveConflictFT extends GuestUpgradeTestBase {
@@ -45,15 +46,11 @@ class FEAT030LiveConflictFT extends GuestUpgradeTestBase {
         return new Conflict(account, guest, accountLive, guestLive);
     }
 
-    /** The guest's login attempt: the 409 at /login if refused there, otherwise the /login/verify response. */
+    /** The guest's login attempt: /login (expects 202), then the /login/verify response. */
     private static Response attemptLogin(Guest guest, String phone) {
         sleepMillis(RESEND_PAUSE_MS);
-        Response start = sendLogin(guest.accessToken(), phone);
-        if (start.statusCode() == 409) {
-            return start;
-        }
-        start.then().statusCode(202);
-        return sendLoginVerify(guest.accessToken(), start.path("challengeId"), latestCode(phone));
+        String challenge = sendLogin(guest.accessToken(), phone).then().statusCode(202).extract().path("challengeId");
+        return sendLoginVerify(guest.accessToken(), challenge, latestCode(phone));
     }
 
     // ------------------------------------------------------------------ AC-3 / BR-4
@@ -114,6 +111,43 @@ class FEAT030LiveConflictFT extends GuestUpgradeTestBase {
         me(c.account().accessToken()).then().statusCode(200);
         assertThat(listedIds(c.account().accessToken())).containsExactly(c.accountLive().id());
         assertThat(canManage(c.account().accessToken(), c.guestLive().id())).isFalse();
+    }
+
+    @Test
+    @Tag("AC-3")
+    @Tag("BR-4")
+    void theLoginRequestItselfIsAcceptedAndTheRefusalComesAtVerify() {
+        Conflict c = bothLive();
+        sleepMillis(RESEND_PAUSE_MS);
+
+        Response start = sendLogin(c.guest().accessToken(), c.account().phone());
+
+        start.then().statusCode(202);
+        Response refused = sendLoginVerify(c.guest().accessToken(), start.path("challengeId"), latestCode(c.account().phone()));
+        assertProblem(refused, 409, "GUEST_MERGE_LIVE_CONFLICT");
+    }
+
+    @Test
+    @Tag("AC-3")
+    @Tag("BR-4")
+    void theRefusedCodeIsUsedUpEvenOnceTheConflictIsGone() {
+        Conflict c = bothLive();
+        sleepMillis(RESEND_PAUSE_MS);
+        String challenge = sendLogin(c.guest().accessToken(), c.account().phone())
+                .then()
+                .statusCode(202)
+                .extract()
+                .path("challengeId");
+        String code = latestCode(c.account().phone());
+        sendLoginVerify(c.guest().accessToken(), challenge, code).then().statusCode(409);
+        complete(c.guest().accessToken(), c.guestLive().id()).then().statusCode(200);
+
+        Response again = sendLoginVerify(c.guest().accessToken(), challenge, code);
+
+        // the story names no error code for a used-up code: a 401 refusal without a session
+        assertThat(again.statusCode()).isEqualTo(401);
+        assertThat(again.asString()).doesNotContain("accessToken");
+        assertThat(canManage(c.guest().accessToken(), c.guestLive().id())).isTrue();
     }
 
     @Test

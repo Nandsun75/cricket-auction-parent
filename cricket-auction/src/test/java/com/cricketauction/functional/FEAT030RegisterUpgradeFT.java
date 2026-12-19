@@ -195,6 +195,51 @@ class FEAT030RegisterUpgradeFT extends GuestUpgradeTestBase {
         assertThat(canManage(stranger, auctionId)).isFalse();
     }
 
+    // ------------------------------------------------------------------ questions 2, 3 and 7 (agreed 2026-12-19)
+
+    @Test
+    @Tag("AC-1")
+    @Tag("BR-2")
+    void afterRegisteringTheOldGuestAccessTokenNoLongerWorks() {
+        // question 2: the guest session ends on upgrade, as AC-2 says for login; question 3: 401 UNAUTHENTICATED
+        Guest guest = freshGuestSession();
+        createAuctionId(guest.accessToken(), validCreateBody());
+
+        registerWith(guest.accessToken(), "Asha", "Rao", freshPhone()).then().statusCode(201);
+
+        assertProblem(me(guest.accessToken()), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
+    @Tag("AC-1")
+    @Tag("BR-2")
+    void afterRegisteringTheOldGuestRefreshTokenNoLongerWorks() {
+        // question 3: 401 INVALID_REFRESH_TOKEN for the refresh token
+        Guest guest = freshGuestSession();
+
+        registerWith(guest.accessToken(), "Asha", "Rao", freshPhone()).then().statusCode(201);
+
+        assertProblem(refresh(guest.refreshToken()), 401, "INVALID_REFRESH_TOKEN");
+    }
+
+    @Test
+    @Tag("AC-1")
+    @Tag("BR-2")
+    void theNamesTypedAtRegistrationReplaceTheGuestsName() {
+        // question 7: the guest opened the session as "Ravi" (no last name); registration names win
+        Guest guest = freshGuestSession();
+        String phone = freshPhone();
+
+        Response verified = registerWith(guest.accessToken(), "Asha", "Rao", phone);
+
+        verified.then().statusCode(201).body("firstName", equalTo("Asha")).body("lastName", equalTo("Rao"));
+        loginWith(null, phone)
+                .then()
+                .statusCode(200)
+                .body("firstName", equalTo("Asha"))
+                .body("lastName", equalTo("Rao"));
+    }
+
     // ------------------------------------------------------------------ BR-1: the OTP flow works as today
 
     @Test
