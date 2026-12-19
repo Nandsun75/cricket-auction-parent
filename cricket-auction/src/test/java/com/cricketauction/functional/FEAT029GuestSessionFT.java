@@ -25,7 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * FEAT-029 "Guest auctioneer session without registering": the guest session itself (BR-1, AC-1), its validation
- * (422 VALIDATION_FAILED), refresh and logout (BR-5) and {@code GET /api/v1/me} (AC-7). Auction limits are in
+ * (400 VALIDATION_FAILED, Q68), refresh and logout (BR-5) and {@code GET /api/v1/me} (AC-7). Auction limits are in
  * FEAT029GuestAuctionLimitFT, lookup limits in FEAT029GuestLookupLimitFT, the per-IP limit in FEAT029GuestRateLimitFT.
  */
 @Tag("FEAT-029")
@@ -97,23 +97,23 @@ class FEAT029GuestSessionFT extends FunctionalTestBase {
                 .header("X-Request-Id", equalTo("ft-feat029-201"));
 
         given().contentType(ContentType.JSON)
-                .header("X-Request-Id", "ft-feat029-422")
+                .header("X-Request-Id", "ft-feat029-400")
                 .body(Map.of())
                 .post(GUEST)
                 .then()
-                .statusCode(422)
-                .header("X-Request-Id", equalTo("ft-feat029-422"))
-                .body("requestId", equalTo("ft-feat029-422"));
+                .statusCode(400)
+                .header("X-Request-Id", equalTo("ft-feat029-400"))
+                .body("requestId", equalTo("ft-feat029-400"));
     }
 
-    // ------------------------------------------------------------------ BR-1 validation (422 VALIDATION_FAILED)
+    // ------------------------------------------------------------------ BR-1 validation (400 VALIDATION_FAILED, Q68)
 
     @Test
     @Tag("AC-1")
     void missingFirstNameIsValidationFailed() {
         Response response = postGuest(Map.of("lastName", "Kumar"));
 
-        assertProblem(response, 422, "VALIDATION_FAILED");
+        assertProblem(response, 400, "VALIDATION_FAILED");
         response.then().body("fieldErrors[*].field", hasItem("firstName"));
     }
 
@@ -122,7 +122,7 @@ class FEAT029GuestSessionFT extends FunctionalTestBase {
     void emptyBodyObjectIsValidationFailed() {
         Response response = postGuest(Map.of());
 
-        assertProblem(response, 422, "VALIDATION_FAILED");
+        assertProblem(response, 400, "VALIDATION_FAILED");
         response.then().body("fieldErrors[*].field", hasItem("firstName"));
     }
 
@@ -131,7 +131,7 @@ class FEAT029GuestSessionFT extends FunctionalTestBase {
     void nullFirstNameIsValidationFailed() {
         Response response = postGuest(guestBody(null, "Kumar"));
 
-        assertProblem(response, 422, "VALIDATION_FAILED");
+        assertProblem(response, 400, "VALIDATION_FAILED");
         response.then().body("fieldErrors[*].field", hasItem("firstName"));
     }
 
@@ -141,7 +141,7 @@ class FEAT029GuestSessionFT extends FunctionalTestBase {
     void blankFirstNameIsValidationFailed(String blank) {
         Response response = postGuest(guestBody(blank, null));
 
-        assertProblem(response, 422, "VALIDATION_FAILED");
+        assertProblem(response, 400, "VALIDATION_FAILED");
         response.then().body("fieldErrors[*].field", hasItem("firstName"));
     }
 
