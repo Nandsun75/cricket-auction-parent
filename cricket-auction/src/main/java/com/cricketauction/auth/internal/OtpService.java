@@ -62,10 +62,11 @@ class OtpService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final AuthMetrics metrics;
+    private final GuestAccounts guests;
 
     OtpService(OtpRequestRepository requests, UserRepository users, TokenService tokens, OtpProvider provider,
                TwilioCircuitBreaker breaker, OtpProperties props, SmsProperties sms, TransactionTemplate tx,
-               ApplicationEventPublisher events, Clock clock, AuthMetrics metrics) {
+               ApplicationEventPublisher events, Clock clock, AuthMetrics metrics, GuestAccounts guests) {
         this.requests = requests;
         this.users = users;
         this.tokens = tokens;
@@ -77,13 +78,19 @@ class OtpService {
         this.events = events;
         this.clock = clock;
         this.metrics = metrics;
+        this.guests = guests;
     }
 
     ChallengeResponse requestRegistration(ValidRegistration reg, String clientIp) {
-        return countRequest(REGISTER, () -> startRegistration(reg, clientIp));
+        return requestRegistration(reg, clientIp, null);
     }
 
-    private ChallengeResponse startRegistration(ValidRegistration reg, String clientIp) {
+    /** {@code guestUserId}: the guest whose valid token came with the request (FEAT-030), or {@code null}. */
+    ChallengeResponse requestRegistration(ValidRegistration reg, String clientIp, Long guestUserId) {
+        return countRequest(REGISTER, () -> startRegistration(reg, clientIp, guestUserId));
+    }
+
+    private ChallengeResponse startRegistration(ValidRegistration reg, String clientIp, Long guestUserId) {
         boolean testNumber = checkRequestPreconditions(reg.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
@@ -100,7 +107,7 @@ class OtpService {
             }
             requests.supersedeLiveChallenges(phone, now);
             requests.insert(challengeId, REGISTER, phone, reg.firstName(), reg.lastName(), clientIp,
-                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts);
+                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts, guestUserId);
         });
 
         return finishRequest(REGISTER, challengeId, phone, testNumber);
@@ -108,10 +115,15 @@ class OtpService {
 
     /** Login (FEAT-011): an unknown number is refused with a committed NOT_REGISTERED row and nothing is sent. */
     ChallengeResponse requestLogin(ValidLogin login, String clientIp) {
-        return countRequest(LOGIN, () -> startLogin(login, clientIp));
+        return requestLogin(login, clientIp, null);
     }
 
-    private ChallengeResponse startLogin(ValidLogin login, String clientIp) {
+    /** {@code guestUserId}: the guest whose valid token came with the request (FEAT-030), or {@code null}. */
+    ChallengeResponse requestLogin(ValidLogin login, String clientIp, Long guestUserId) {
+        return countRequest(LOGIN, () -> startLogin(login, clientIp, guestUserId));
+    }
+
+    private ChallengeResponse startLogin(ValidLogin login, String clientIp, Long guestUserId) {
         boolean testNumber = checkRequestPreconditions(login.phone());
         Instant now = clock.instant();
         UUID challengeId = UUID.randomUUID();
@@ -132,7 +144,7 @@ class OtpService {
             }
             requests.supersedeLiveChallenges(phone, now);
             requests.insert(challengeId, LOGIN, phone, null, null, clientIp,
-                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts);
+                    testNumber ? TEST_CODE : PENDING, now, now.plus(props.validity()), maxAttempts, guestUserId);
             return true;
         });
         if (!Boolean.TRUE.equals(registered)) {
@@ -204,18 +216,31 @@ class OtpService {
     }
 
     Verified verifyRegistration(ValidVerification verification) {
-        return verify(verification, REGISTER);
+        return verifyRegistration(verification, null);
+    }
+
+    /**
+     * {@code guestUserId}: the guest whose valid token came with the verify, or {@code null}; then the guest
+     * remembered from the request applies, if any (FEAT-030).
+     */
+    Verified verifyRegistration(ValidVerification verification, Long guestUserId) {
+        return verify(verification, REGISTER, guestUserId);
     }
 
     Verified verifyLogin(ValidVerification verification) {
-        return verify(verification, LOGIN);
+        return verifyLogin(verification, null);
+    }
+
+    /** See {@link #verifyRegistration(ValidVerification, Long)}. */
+    Verified verifyLogin(ValidVerification verification, Long guestUserId) {
+        return verify(verification, LOGIN, guestUserId);
     }
 
     /** Counts every check by outcome and, once the session is committed, the new account or the login. */
-    private Verified verify(ValidVerification verification, String purpose) {
+    private Verified verify(ValidVerification verification, String purpose, Long guestUserId) {
         Verified verified;
         try {
-            verified = check(verification, purpose);
+            verified = check(verification, purpose, guestUserId);
         } catch (ApiException e) {
             metrics.otpVerified(purpose, BusinessMetrics.outcome(e.errorCode()));
             throw e;
@@ -229,7 +254,7 @@ class OtpService {
         return verified;
     }
 
-    private Verified check(ValidVerification verification, String purpose) {
+    private Verified check(ValidVerification verification, String purpose, Long guestUserId) {
         Instant now = clock.instant();
         String existingOutcome = requests.findOutcome(verification.challengeId()).orElse(null);
         if (!TEST_CODE.equals(existingOutcome)) {
@@ -251,7 +276,8 @@ class OtpService {
             case EXPIRED -> throw expired();
             case LOCKED -> throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_RATE_LIMITED",
                     "Too many wrong codes. Please try again later.").withRetryAfter(LOCK_RETRY_AFTER_SECONDS);
-            case APPROVED -> complete(verification.challengeId(), counted, now, purpose);
+            case APPROVED -> complete(verification.challengeId(), counted, now, purpose,
+                    guestUserId != null ? guestUserId : counted.guestUserId());
         };
     }
 
@@ -283,16 +309,26 @@ class OtpService {
         }
     }
 
-    private Verified complete(UUID challengeId, CountedTry counted, Instant now, String purpose) {
+    /** {@code guestUserId} is the guest to keep (FEAT-030), or {@code null} for a plain register or login. */
+    private Verified complete(UUID challengeId, CountedTry counted, Instant now, String purpose, Long guestUserId) {
         return tx.execute(status -> {
             if (!requests.consume(challengeId, now)) {
                 throw expired();
             }
-            var inserted = LOGIN.equals(purpose) ? Optional.<UserRow>empty()
-                    : users.insertIfAbsent(counted.phoneE164(), counted.firstName(), counted.lastName(), now);
-            boolean created = inserted.isPresent();
-            UserRow user = inserted.orElseGet(() -> users.touchLogin(counted.phoneE164(), now)
-                    .orElseThrow(OtpService::expired));
+            Optional<GuestAccounts.Result> viaGuest = guestUserId == null ? Optional.empty()
+                    : guests.apply(guestUserId, purpose, counted, now);
+            boolean created;
+            UserRow user;
+            if (viaGuest.isPresent()) {
+                created = viaGuest.get().created();
+                user = viaGuest.get().user();
+            } else {
+                var inserted = LOGIN.equals(purpose) ? Optional.<UserRow>empty()
+                        : users.insertIfAbsent(counted.phoneE164(), counted.firstName(), counted.lastName(), now);
+                created = inserted.isPresent();
+                user = inserted.orElseGet(() -> users.touchLogin(counted.phoneE164(), now)
+                        .orElseThrow(OtpService::expired));
+            }
             TokenService.Tokens issued = tokens.openSession(user.id(), now);
             if (created) {
                 events.publishEvent(new UserRegistered(user.id(), counted.phoneE164()));
