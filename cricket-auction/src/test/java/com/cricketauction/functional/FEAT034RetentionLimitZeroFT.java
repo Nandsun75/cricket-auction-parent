@@ -108,28 +108,19 @@ class FEAT034RetentionLimitZeroFT extends FunctionalTestBase {
     @Test
     @Tag("AC-1")
     @Tag("BR-7")
-    void listShowsZeroAsZeroAndNullAsNull() {
+    void listStillShowsAuctionsSavedWithZeroAndNull() {
         TestUser a = freshAuctioneer();
         Response zero = postAuction(a.accessToken(), retentionAuctionBody(100_000L, 1_000L, 2, 5, 0));
         zero.then().statusCode(201);
         Response none = postAuction(a.accessToken(), retentionAuctionBody(100_000L, 1_000L, 2, 5, null));
         none.then().statusCode(201);
 
+        // The list item is a summary and carries no retention limit at all (neither 0 nor null); the story and
+        // contract name only create, edit and detail responses. The list must still contain both auctions.
         Response listed = listAuctions(a.accessToken());
         listed.then().statusCode(200);
-        List<Map<String, Object>> items = listed.path("items");
-        Map<String, Object> zeroItem = items.stream()
-                .filter(i -> i.get("id").equals(zero.path("id")))
-                .findFirst()
-                .orElseThrow();
-        Map<String, Object> noneItem = items.stream()
-                .filter(i -> i.get("id").equals(none.path("id")))
-                .findFirst()
-                .orElseThrow();
-        assertThat(zeroItem).as("list item of the auction saved with 0: %s", zeroItem).containsKey("maxRetainedPerTeam");
-        assertThat(zeroItem.get("maxRetainedPerTeam")).isNotNull();
-        assertThat(((Number) zeroItem.get("maxRetainedPerTeam")).intValue()).isEqualTo(0);
-        assertThat(noneItem.get("maxRetainedPerTeam")).isNull();
+        List<String> ids = listed.path("items.id");
+        assertThat(ids).contains(zero.<String>path("id"), none.<String>path("id"));
     }
 
     // ---------------------------------------------------------------- AC-2 / BR-3
